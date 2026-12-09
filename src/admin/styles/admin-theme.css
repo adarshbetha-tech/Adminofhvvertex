@@ -1,0 +1,329 @@
+/**
+ * HV VERTEX Admin Portal — Scoped Design Tokens & Theme System
+ * Strictly scoped to [data-admin-theme] so storefront :root/.dark tokens remain untouched.
+ */
+
+[data-admin-theme] {
+  --font-sans: "Barlow", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Archivo", "Barlow", sans-serif;
+  --font-mono: "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+
+  --adm-font-sans: var(--font-sans);
+  --adm-font-display: var(--font-display);
+  --adm-font-mono: var(--font-mono);
+
+  /* 4/8px spacing scale & 8px base radius */
+  --radius: 0.5rem;
+  --adm-space-1: 0.25rem;
+  --adm-space-2: 0.5rem;
+  --adm-space-3: 0.75rem;
+  --adm-space-4: 1rem;
+  --adm-space-6: 1.5rem;
+  --adm-space-8: 2rem;
+
+  --adm-radius-sm: calc(var(--radius) - 4px);
+  --adm-radius: var(--radius);
+  --adm-radius-lg: calc(var(--radius) + 2px);
+  --adm-radius-xl: calc(var(--radius) + 4px);
+
+  font-family: var(--font-sans);
+  overflow-x: clip;
+}
+
+/* Light Theme (Default) */
+[data-admin-theme="light"] {
+  --background: oklch(0.985 0.002 247.8);
+  --foreground: oklch(0.145 0.015 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0.015 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0.015 260);
+
+  /* Brand Green primary token */
+  --primary: oklch(0.62 0.17 145);
+  --primary-foreground: oklch(0.14 0.03 145);
+
+  --secondary: oklch(0.955 0.004 247.8);
+  --secondary-foreground: oklch(0.21 0.015 260);
+  --muted: oklch(0.955 0.004 247.8);
+  --muted-foreground: oklch(0.42 0.015 255);
+
+  /* Single accent color (subtle tint of brand green) */
+  --accent: oklch(0.95 0.03 145);
+  --accent-foreground: oklch(0.28 0.1 145);
+
+  --destructive: oklch(0.53 0.22 25);
+  --destructive-foreground: oklch(0.99 0 0);
+
+  --border: oklch(0.89 0.006 250);
+  --input: oklch(0.86 0.008 250);
+  --ring: oklch(0.52 0.16 145);
+
+  --chart-1: oklch(0.55 0.16 145);
+  --chart-2: oklch(0.45 0.08 195);
+  --chart-3: oklch(0.62 0.12 145);
+  --chart-4: oklch(0.70 0.14 85);
+  --chart-5: oklch(0.38 0.02 250);
+
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.18 0.015 260);
+  --sidebar-primary: oklch(0.62 0.17 145);
+  --sidebar-primary-foreground: oklch(0.14 0.03 145);
+  --sidebar-accent: oklch(0.95 0.03 145);
+  --sidebar-accent-foreground: oklch(0.32 0.12 145);
+  --sidebar-border: oklch(0.90 0.006 250);
+  --sidebar-ring: oklch(0.52 0.16 145);
+
+  /* Map legacy --adm-* variables onto scoped tokens (WCAG AA contrast) */
+  --adm-bg: var(--background);
+  --adm-surface: var(--card);
+  --adm-surface-alt: var(--muted);
+  --adm-sidebar-bg: var(--sidebar);
+  --adm-sidebar-foreground: var(--sidebar-foreground);
+  --adm-sidebar-hover: var(--sidebar-accent);
+  --adm-sidebar-active-bg: #15803d;
+  --adm-sidebar-active-text: #ffffff;
+
+  --adm-border: var(--border);
+  --adm-border-dark: var(--input);
+  --adm-border-input: var(--input);
+  --adm-border-hover: #15803d;
+
+  --adm-text-primary: var(--foreground);
+  --adm-text-secondary: var(--secondary-foreground);
+  --adm-text-muted: var(--muted-foreground);
+
+  --adm-primary: #15803d;
+  --adm-primary-hover: #166534;
+  --adm-primary-active: #14532d;
+  --adm-primary-light: #e8f5ea;
+  --adm-primary-foreground: #ffffff;
+
+  --adm-accent: #15803d;
+  --adm-accent-hover: #166534;
+  --adm-accent-active: #14532d;
+  --adm-accent-light: #e8f5ea;
+  --adm-accent-foreground: #0f172a;
+  --adm-orange: #b45309;
+  --adm-orange-hover: #92400e;
+
+  --adm-success: #15803d;
+  --adm-success-bg: #ecfdf5;
+  --adm-success-border: #bbf7d0;
+  --adm-success-text: #166534;
+
+  --adm-warning: #b45309;
+  --adm-warning-bg: #fffbeb;
+  --adm-warning-border: #fde68a;
+  --adm-warning-text: #92400e;
+
+  --adm-danger: #b91c1c;
+  --adm-danger-bg: #fef2f2;
+  --adm-danger-border: #fecaca;
+  --adm-danger-text: #991b1b;
+
+  --adm-th-bg: #f8fafc;
+  --adm-tr-hover: #f1f5f9;
+  --adm-code-color: #15803d;
+  --adm-input-bg: #ffffff;
+  --adm-input-disabled-bg: #f1f5f9;
+  --adm-notice-info-text: #166534;
+  --adm-notice-warning-text: #92400e;
+  --adm-notice-danger-text: #991b1b;
+
+  --admin-bg: var(--adm-bg);
+  --admin-surface: var(--adm-surface);
+  --admin-surface-alt: var(--adm-surface-alt);
+  --admin-text: var(--adm-text-primary);
+  --admin-text-muted: var(--adm-text-muted);
+  --admin-border: var(--adm-border);
+  --admin-input-bg: var(--adm-input-bg);
+  --admin-link: var(--adm-primary);
+  --admin-accent: var(--adm-accent);
+}
+
+/* Dark Theme */
+[data-admin-theme="dark"] {
+  --background: oklch(0.145 0.008 260);
+  --foreground: oklch(0.96 0.004 250);
+  --card: oklch(0.185 0.008 260);
+  --card-foreground: oklch(0.96 0.004 250);
+  --popover: oklch(0.20 0.008 260);
+  --popover-foreground: oklch(0.96 0.004 250);
+
+  --primary: oklch(0.62 0.17 145);
+  --primary-foreground: oklch(0.14 0.03 145);
+
+  --secondary: oklch(0.24 0.008 260);
+  --secondary-foreground: oklch(0.92 0.005 250);
+  --muted: oklch(0.23 0.008 260);
+  --muted-foreground: oklch(0.74 0.01 255);
+
+  --accent: oklch(0.25 0.045 145);
+  --accent-foreground: oklch(0.88 0.09 145);
+
+  --destructive: oklch(0.58 0.21 25);
+  --destructive-foreground: oklch(0.98 0 0);
+
+  --border: oklch(0.29 0.008 260);
+  --input: oklch(0.31 0.008 260);
+  --ring: oklch(0.62 0.17 145);
+
+  --chart-1: oklch(0.68 0.16 145);
+  --chart-2: oklch(0.65 0.10 195);
+  --chart-3: oklch(0.76 0.14 145);
+  --chart-4: oklch(0.78 0.14 85);
+  --chart-5: oklch(0.72 0.02 250);
+
+  --sidebar: oklch(0.165 0.008 260);
+  --sidebar-foreground: oklch(0.93 0.005 250);
+  --sidebar-primary: oklch(0.62 0.17 145);
+  --sidebar-primary-foreground: oklch(0.14 0.03 145);
+  --sidebar-accent: oklch(0.24 0.04 145);
+  --sidebar-accent-foreground: oklch(0.86 0.11 145);
+  --sidebar-border: oklch(0.27 0.008 260);
+  --sidebar-ring: oklch(0.62 0.17 145);
+
+  --adm-bg: var(--background);
+  --adm-surface: var(--card);
+  --adm-surface-alt: var(--muted);
+  --adm-sidebar-bg: var(--sidebar);
+  --adm-sidebar-foreground: var(--sidebar-foreground);
+  --adm-sidebar-hover: var(--sidebar-accent);
+  --adm-sidebar-active-bg: #16a34a;
+  --adm-sidebar-active-text: #07120a;
+
+  --adm-border: var(--border);
+  --adm-border-dark: var(--input);
+  --adm-border-input: var(--input);
+  --adm-border-hover: #22c55e;
+
+  --adm-text-primary: var(--foreground);
+  --adm-text-secondary: var(--secondary-foreground);
+  --adm-text-muted: var(--muted-foreground);
+
+  --adm-primary: #22c55e;
+  --adm-primary-hover: #4ade80;
+  --adm-primary-active: #16a34a;
+  --adm-primary-light: rgba(34, 197, 94, 0.14);
+  --adm-primary-foreground: #07120a;
+
+  --adm-accent: #22c55e;
+  --adm-accent-hover: #4ade80;
+  --adm-accent-active: #16a34a;
+  --adm-accent-light: rgba(34, 197, 94, 0.14);
+  --adm-accent-foreground: #f1f5f9;
+  --adm-orange: #f59e0b;
+  --adm-orange-hover: #fbbf24;
+
+  --adm-success: #4ade80;
+  --adm-success-bg: rgba(34, 197, 94, 0.14);
+  --adm-success-border: rgba(74, 222, 128, 0.3);
+  --adm-success-text: #86efac;
+
+  --adm-warning: #fbbf24;
+  --adm-warning-bg: rgba(245, 158, 11, 0.14);
+  --adm-warning-border: rgba(251, 191, 36, 0.3);
+  --adm-warning-text: #fde68a;
+
+  --adm-danger: #f87171;
+  --adm-danger-bg: rgba(239, 68, 68, 0.14);
+  --adm-danger-border: rgba(248, 113, 113, 0.3);
+  --adm-danger-text: #fca5a5;
+
+  --adm-th-bg: oklch(0.21 0.008 260);
+  --adm-tr-hover: oklch(0.22 0.008 260);
+  --adm-code-color: #86efac;
+  --adm-input-bg: oklch(0.16 0.008 260);
+  --adm-input-disabled-bg: oklch(0.22 0.008 260);
+  --adm-notice-info-text: #86efac;
+  --adm-notice-warning-text: #fde68a;
+  --adm-notice-danger-text: #fca5a5;
+
+  --admin-bg: var(--adm-bg);
+  --admin-surface: var(--adm-surface);
+  --admin-surface-alt: var(--adm-surface-alt);
+  --admin-text: var(--adm-text-primary);
+  --admin-text-muted: var(--adm-text-muted);
+  --admin-border: var(--adm-border);
+  --admin-input-bg: var(--adm-input-bg);
+  --admin-link: var(--adm-primary);
+  --admin-accent: var(--adm-accent);
+}
+
+/* Readable 14px table body text & clean dark-theme compatibility for legacy .adm-* controls */
+[data-admin-theme] .adm-table {
+  font-size: 0.875rem;
+}
+
+[data-admin-theme] .adm-table th {
+  font-size: 0.75rem;
+}
+
+[data-admin-theme] .adm-table td {
+  font-size: 0.875rem;
+}
+
+[data-admin-theme="dark"] .adm-card,
+[data-admin-theme="dark"] .adm-modal,
+[data-admin-theme="dark"] .adm-modal-content,
+[data-admin-theme="dark"] .adm-kpi-card,
+[data-admin-theme="dark"] .adm-customer-kpi-card {
+  background-color: var(--adm-surface);
+  color: var(--adm-text-primary);
+  border-color: var(--adm-border);
+}
+
+[data-admin-theme="dark"] .adm-input,
+[data-admin-theme="dark"] .adm-select,
+[data-admin-theme="dark"] .adm-textarea {
+  background-color: var(--adm-input-bg);
+  color: var(--adm-text-primary);
+  border-color: var(--adm-border-input);
+}
+
+[data-admin-theme="dark"] .adm-btn-primary {
+  background-color: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+[data-admin-theme="dark"] .adm-btn-secondary,
+[data-admin-theme="dark"] .adm-btn-outline {
+  background-color: var(--adm-surface-alt);
+  color: var(--adm-text-primary);
+  border-color: var(--adm-border);
+}
+
+/* Ensure subtle transitions and full reduced-motion respect inside admin scope */
+[data-admin-theme] button,
+[data-admin-theme] a,
+[data-admin-theme] input,
+[data-admin-theme] select {
+  transition-duration: 150ms;
+}
+
+[data-admin-theme] :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  [data-admin-theme] [role="dialog"]:not([class*="inset-y-0"]),
+  [data-admin-theme] .adm-modal {
+    max-width: calc(100vw - 1.5rem) !important;
+    max-height: 90vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-admin-theme],
+  [data-admin-theme] *,
+  [data-admin-theme] *::before,
+  [data-admin-theme] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
