@@ -95,7 +95,7 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     });
     vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValue(300);
     vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValue(0);
-    vi.spyOn(refundRepo, "findRefundByCfRefundId").mockResolvedValue(null);
+    vi.spyOn(refundRepo, "findRefundByIdempotencyKey").mockResolvedValue(null);
     vi.spyOn(refundRepo, "createRefundRecord").mockResolvedValue({ id: "rfnd_qr" } as any);
     vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({ cfOrderId: "CF_QR_1" } as any);
     vi.spyOn(refundRepo, "updateRefundStatus").mockResolvedValue({ id: "rfnd_qr", status: "FAILED" } as any);

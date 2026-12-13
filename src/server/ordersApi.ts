@@ -22,6 +22,7 @@ import {
   getCustomerDetailsAsync,
 } from "./customersServerApi";
 import * as userRepo from "./db/repositories/userRepository";
+import * as sessionRepo from "./db/repositories/sessionRepository";
 import * as auditLogRepo from "./db/repositories/auditLogRepository";
 import {
   requireAdmin,
@@ -734,6 +735,128 @@ export function buildClearSessionCookieHeader(
   return `vertex_admin_session_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isHttps ? "; Secure" : ""}`;
 }
 
+const CUSTOMER_ROLE_RANK: Record<string, number> = {
+  CUSTOMER: 0,
+  USER: 0,
+  ADMIN: 1,
+  SUPER_ADMIN: 2,
+};
+
+function sanitizeCustomerPatchPayload(rawBody: any): {
+  patch: userRepo.UpdateUserProfileInput;
+  error?: string;
+} {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return { patch: {}, error: "Invalid customer update payload." };
+  }
+  const patch: userRepo.UpdateUserProfileInput = {};
+  if (typeof rawBody.name === "string") patch.name = rawBody.name;
+  if (typeof rawBody.fullName === "string") patch.fullName = rawBody.fullName;
+  if (typeof rawBody.phone === "string") patch.phone = rawBody.phone;
+  if (typeof rawBody.company === "string" || rawBody.company === null) patch.company = rawBody.company ?? "";
+  if (typeof rawBody.companyName === "string" || rawBody.companyName === null) patch.companyName = rawBody.companyName ?? "";
+  if (typeof rawBody.gstin === "string" || rawBody.gstin === null) patch.gstin = rawBody.gstin ?? "";
+  if (rawBody.role !== undefined) {
+    const normalizedRole = String(rawBody.role || "").trim().toUpperCase();
+    if (!["CUSTOMER", "ADMIN", "SUPER_ADMIN"].includes(normalizedRole)) {
+      return { patch: {}, error: "Invalid role value." };
+    }
+    patch.role = normalizedRole as NonNullable<userRepo.UpdateUserProfileInput["role"]>;
+  }
+  if (rawBody.status !== undefined) {
+    const normalizedStatus = String(rawBody.status || "").trim().toUpperCase();
+    if (!["ACTIVE", "INACTIVE", "SUSPENDED"].includes(normalizedStatus)) {
+      return { patch: {}, error: "Invalid status value." };
+    }
+    patch.status = normalizedStatus as NonNullable<userRepo.UpdateUserProfileInput["status"]>;
+  }
+  if (typeof rawBody.isActive === "boolean") {
+    patch.isActive = rawBody.isActive;
+  }
+  return { patch };
+}
+
+async function applyCustomerPatchWithRbac(
+  customerId: string,
+  body: any,
+  auth: { user: { id: string; email: string; role?: string } },
+): Promise<{ status: number; payload: Record<string, any> }> {
+  const { patch, error } = sanitizeCustomerPatchPayload(body);
+  if (error) {
+    return { status: 400, payload: { success: false, error } };
+  }
+
+  let target = await userRepo.findUserById(customerId);
+  if (!target && customerId.includes("@")) {
+    target = await userRepo.findUserByEmail(customerId);
+  }
+  if (!target) {
+    return { status: 404, payload: { success: false, error: `Customer not found: ${customerId}` } };
+  }
+
+  const actorRole = String(auth.user.role || "").toUpperCase();
+  const prevRole = String(target.role || "CUSTOMER").toUpperCase();
+  const isRoleChange = patch.role !== undefined && patch.role !== prevRole;
+
+  if (isRoleChange) {
+    if (actorRole !== "SUPER_ADMIN") {
+      return {
+        status: 403,
+        payload: { success: false, error: "Only SUPER_ADMIN may change user roles." },
+      };
+    }
+    if (prevRole === "SUPER_ADMIN" && target.id !== auth.user.id) {
+      return {
+        status: 403,
+        payload: { success: false, error: "Cannot change the role of another SUPER_ADMIN." },
+      };
+    }
+  }
+
+  const updated = await userRepo.updateUserProfile(target.id, patch, true);
+  if (!updated) {
+    return { status: 404, payload: { success: false, error: `Customer not found: ${customerId}` } };
+  }
+
+  const nextRole = String(updated.role || prevRole).toUpperCase();
+  const isSuspended =
+    patch.status === "SUSPENDED" ||
+    patch.isActive === false ||
+    updated.status === "SUSPENDED" ||
+    updated.isActive === false;
+  const isRoleDowngrade =
+    (CUSTOMER_ROLE_RANK[nextRole] ?? 0) < (CUSTOMER_ROLE_RANK[prevRole] ?? 0);
+
+  if (isSuspended || isRoleDowngrade) {
+    await sessionRepo.deleteUserSessions(target.id).catch(() => {});
+  }
+
+  await auditLogRepo
+    .recordAuditLog({
+      action: isRoleChange
+        ? "CUSTOMER_ROLE_CHANGED"
+        : patch.status
+          ? "CUSTOMER_STATUS_CHANGED"
+          : "CUSTOMER_UPDATED",
+      entityType: "USER",
+      entityId: target.id,
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      actorRole: auth.user.role,
+      details: patch,
+    })
+    .catch(() => {});
+
+  return {
+    status: 200,
+    payload: {
+      success: true,
+      customer: updated,
+      message: "Customer updated successfully.",
+    },
+  };
+}
+
 export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse): boolean {
   const rawUrl = req.url || "";
   const [rawPath, searchStr] = rawUrl.split("?");
@@ -1292,33 +1415,8 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
             if (err)
               return sendJson(400, { success: false, error: "Invalid JSON payload." });
             try {
-              const updated = await userRepo.updateUserProfile(customerId, body, true);
-              if (!updated) {
-                return sendJson(404, {
-                  success: false,
-                  error: `Customer not found: ${customerId}`,
-                });
-              }
-              await auditLogRepo
-                .recordAuditLog({
-                  action: body.role
-                    ? "CUSTOMER_ROLE_CHANGED"
-                    : body.status
-                      ? "CUSTOMER_STATUS_CHANGED"
-                      : "CUSTOMER_UPDATED",
-                  entityType: "USER",
-                  entityId: customerId,
-                  actorId: auth.user.id,
-                  actorEmail: auth.user.email,
-                  actorRole: auth.user.role,
-                  details: body,
-                })
-                .catch(() => { });
-              sendJson(200, {
-                success: true,
-                customer: updated,
-                message: "Customer updated successfully.",
-              });
+              const result = await applyCustomerPatchWithRbac(customerId, body, auth);
+              sendJson(result.status, result.payload);
             } catch (updateErr: any) {
               sendJson(400, {
                 success: false,
@@ -1828,30 +1926,8 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
     if (request.method === "PATCH" && customerId) {
       try {
         const body = await request.json();
-        const updated = await userRepo.updateUserProfile(customerId, body, true);
-        if (!updated) {
-          return jsonResponse(404, { success: false, error: `Customer not found: ${customerId}` });
-        }
-        await auditLogRepo
-          .recordAuditLog({
-            action: body.role
-              ? "CUSTOMER_ROLE_CHANGED"
-              : body.status
-                ? "CUSTOMER_STATUS_CHANGED"
-                : "CUSTOMER_UPDATED",
-            entityType: "USER",
-            entityId: customerId,
-            actorId: auth.user.id,
-            actorEmail: auth.user.email,
-            actorRole: auth.user.role,
-            details: body,
-          })
-          .catch(() => { });
-        return jsonResponse(200, {
-          success: true,
-          customer: updated,
-          message: "Customer updated successfully.",
-        });
+        const result = await applyCustomerPatchWithRbac(customerId, body, auth);
+        return jsonResponse(result.status, result.payload);
       } catch (err: unknown) {
         if (err instanceof SyntaxError) {
           return jsonResponse(400, { success: false, error: "Invalid JSON payload." });

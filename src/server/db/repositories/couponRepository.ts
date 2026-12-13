@@ -919,7 +919,7 @@ export async function validateCouponForOrder(
   if (coupon.discountType === "free_shipping") {
     isFreeShipping = true;
     finalShipping = 0;
-    discountAmount = rawShipping; // Visual discount reflects waived delivery charge
+    discountAmount = 0;
   } else if (coupon.discountType === "percentage") {
     discountAmount = (subtotal * coupon.discountValue) / 100;
     if (coupon.maxDiscountAmount && discountAmount > coupon.maxDiscountAmount) {

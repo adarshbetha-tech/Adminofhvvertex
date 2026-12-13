@@ -958,19 +958,22 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
           const packQty = packSize.toLowerCase().includes("1 piece")
             ? 1
             : parseInt(packSize.replace(/\D/g, ""), 10) || 1;
-          await client.query(
+          const insertedVar = await client.query<{ id: string }>(
             `INSERT INTO product_variants (id, product_id, name, sku, pack_size, pack_quantity, price, mrp, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
-             ON CONFLICT (sku) DO NOTHING;`,
+             ON CONFLICT (sku) DO NOTHING
+             RETURNING id;`,
             [newVarId, id, v.name.trim(), v.sku.trim(), packSize, packQty, insertPrice, insertMrp, now],
           );
-          const stockQty = v.stockQuantity !== undefined ? Math.max(0, Math.floor(Number(v.stockQuantity))) : 50;
-          await client.query(
-            `INSERT INTO inventory (variant_id, quantity_available, quantity_reserved, reorder_threshold, updated_at)
-             VALUES ($1, $2, 0, 10, $3)
-             ON CONFLICT (variant_id) DO UPDATE SET quantity_available = EXCLUDED.quantity_available, updated_at = EXCLUDED.updated_at;`,
-            [newVarId, stockQty, now],
-          );
+          if ((insertedVar.rowCount ?? insertedVar.rows.length) > 0 && insertedVar.rows[0]?.id) {
+            const stockQty = v.stockQuantity !== undefined ? Math.max(0, Math.floor(Number(v.stockQuantity))) : 50;
+            await client.query(
+              `INSERT INTO inventory (variant_id, quantity_available, quantity_reserved, reorder_threshold, updated_at)
+               VALUES ($1, $2, 0, 10, $3)
+               ON CONFLICT (variant_id) DO UPDATE SET quantity_available = EXCLUDED.quantity_available, updated_at = EXCLUDED.updated_at;`,
+              [insertedVar.rows[0].id, stockQty, now],
+            );
+          }
         }
       }
     } else if (updates.applyPriceToAllVariants && updates.price !== undefined && Number.isFinite(Number(updates.price))) {

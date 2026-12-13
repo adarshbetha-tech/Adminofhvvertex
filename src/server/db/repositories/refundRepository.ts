@@ -106,6 +106,20 @@ export async function findRefundByCfRefundId(
 }
 
 /**
+ * Finds a refund by internal idempotency key stored in gateway_response.idempotencyKey.
+ */
+export async function findRefundByIdempotencyKey(
+  idempotencyKey: string,
+): Promise<StoredRefundRecord | null> {
+  const res = await query<any>(
+    "SELECT * FROM refunds WHERE gateway_response->>'idempotencyKey' = $1 LIMIT 1;",
+    [idempotencyKey],
+  );
+  if (res.rowCount === 0 || !res.rows[0]) return null;
+  return mapRefundRow(res.rows[0]);
+}
+
+/**
  * Returns all refunds for a given order.
  */
 export async function findRefundsByOrderId(orderId: string): Promise<StoredRefundRecord[]> {

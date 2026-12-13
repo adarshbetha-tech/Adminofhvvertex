@@ -532,33 +532,38 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
 
         const targetItem = (order.items || []).find((it) => it.id === claim.orderItemId);
         const itemUnitPrice = Number(targetItem?.unitPrice || targetItem?.price || 0);
-        const refundAmount = Number(
-          body.refundAmount || itemUnitPrice * claim.quantity || remainingBalance,
-        );
+        const hasExplicitRefundAmount =
+          body.refundAmount !== undefined &&
+          body.refundAmount !== null &&
+          String(body.refundAmount).trim() !== "";
+        const refundAmount = hasExplicitRefundAmount
+          ? Number(body.refundAmount)
+          : Number(itemUnitPrice * claim.quantity || remainingBalance);
 
-        if (refundAmount <= 0 || refundAmount > remainingBalance) {
+        if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > remainingBalance) {
           return jsonResponse(400, {
             success: false,
-            error: `Refund amount (₹${refundAmount}) exceeds remaining refundable balance (₹${remainingBalance}).`,
+            error: `Refund amount must be a valid positive number up to the remaining refundable balance (₹${remainingBalance}).`,
           });
         }
 
-        // Deterministic refund ID for claim exception idempotency
-        const cfRefundId = `ref_claim_${claim.id}`;
+        // Deterministic idempotency key for claim exception; cf_refund_id is populated only by Cashfree
+        const idempotencyKey = `ref_claim_${claim.id}`;
 
         // Check if refund already exists for this claim (idempotency check against repeated API requests)
-        const existingRefund = await refundRepo.findRefundByCfRefundId(cfRefundId);
+        const existingRefund = await refundRepo.findRefundByIdempotencyKey(idempotencyKey);
         let refundRecord: refundRepo.StoredRefundRecord | null = existingRefund;
 
         if (!existingRefund) {
           refundRecord = await refundRepo.createRefundRecord({
             id: `rfnd_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
             orderId: order.id,
-            cfRefundId,
+            cfRefundId: null,
             amount: refundAmount,
             currency: "INR",
             reason: `Damage claim refund exception: ${adminNotes || "Replacement unavailable"}`,
             status: "PENDING",
+            gatewayResponse: { idempotencyKey },
             initiatedBy: validAdminId,
             initiatedByRole: auth.user.role,
           });
@@ -569,7 +574,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
             const gatewayOrderId = paymentRecord?.cfOrderId || order.id;
             const cfRes = await createCashfreeRefund({
               orderId: gatewayOrderId,
-              refundId: cfRefundId,
+              refundId: idempotencyKey,
               refundAmount,
               refundNote: `Damage claim refund exception (${claim.id})`,
             });
@@ -577,7 +582,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
             if (!cfRes.success || !cfRes.data) {
               await refundRepo.updateRefundStatus(refundRecord.id, {
                 status: "FAILED",
-                gatewayResponse: { error: cfRes.error || "Gateway refund request failed" },
+                gatewayResponse: {
+                  idempotencyKey,
+                  error: cfRes.error || "Gateway refund request failed",
+                },
               });
               return jsonResponse(502, {
                 success: false,
@@ -588,15 +596,19 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
 
             await refundRepo.updateRefundStatus(refundRecord.id, {
               status: cfRes.data.refundStatus,
-              cfRefundId: cfRes.data.cfRefundId,
+              cfRefundId: cfRes.data.cfRefundId || null,
               gatewayReference: cfRes.data.refundArn || null,
-              gatewayResponse: cfRes.data.rawResponse || null,
+              gatewayResponse: {
+                ...(cfRes.data.rawResponse || {}),
+                idempotencyKey,
+              },
             });
           } else {
             // COD refund exception recorded for offline merchant settlement
             await refundRepo.updateRefundStatus(refundRecord.id, {
               status: "SUCCESS",
               gatewayReference: `OFFLINE-COD-CLAIM-${Date.now()}`,
+              gatewayResponse: { idempotencyKey },
             });
           }
         }
@@ -837,9 +849,14 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       const paymentRecord = await paymentRepo.getSuccessfulPaymentForOrder(refund.orderId);
       const gatewayOrderId = paymentRecord?.cfOrderId || refund.orderId;
 
+      const idempotencyKey =
+        (typeof refund.gatewayResponse?.["idempotencyKey"] === "string" &&
+          refund.gatewayResponse["idempotencyKey"].trim()) ||
+        `ref_${refund.id}`;
+
       const cfRes = await createCashfreeRefund({
         orderId: gatewayOrderId,
-        refundId: refund.cfRefundId || `ref_${refund.id}`,
+        refundId: idempotencyKey,
         refundAmount: refund.amount,
         refundNote: refund.reason,
       });
@@ -847,7 +864,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       if (!cfRes.success || !cfRes.data) {
         const failed = await refundRepo.updateRefundStatus(refund.id, {
           status: "FAILED",
-          gatewayResponse: { error: cfRes.error || "Cashfree refund failed" },
+          gatewayResponse: {
+            idempotencyKey,
+            error: cfRes.error || "Cashfree refund failed",
+          },
         });
         return jsonResponse(502, {
           success: false,
@@ -862,7 +882,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         status: finalStatus,
         cfRefundId: (cfRes.data.cfRefundId || refund.cfRefundId) ?? null,
         gatewayReference: cfRes.data.refundArn || null,
-        gatewayResponse: cfRes.data.rawResponse || null,
+        gatewayResponse: {
+          ...(cfRes.data.rawResponse || {}),
+          idempotencyKey,
+        },
       });
 
       await auditLogRepo
@@ -991,18 +1014,38 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       }
 
       const effectiveRef = settlementRef || detail.transactionRef || detail.paymentId;
+      const isSyntheticId = detail.id.startsWith("pay-") || paymentId.startsWith("pay-");
 
-      // Update payment record in PostgreSQL
-      await paymentRepo.updatePaymentStatus(detail.id, {
-        status: newStatus,
-        transactionRef: effectiveRef,
-        errorDetails: notes ? `Reconciliation Note: ${notes}` : null,
-      });
+      // Update payment record in PostgreSQL (upsert a real payments row for synthetic pay-* ids)
+      if (isSyntheticId) {
+        await paymentRepo.upsertPaymentForReconcile({
+          id: detail.id,
+          orderId: detail.orderId,
+          customerId:
+            detail.customer?.id && detail.customer.id !== "GUEST" ? detail.customer.id : null,
+          method: detail.paymentMethod || "COD",
+          amount: Number(detail.amount) || 0,
+          status: newStatus,
+          transactionRef: effectiveRef,
+          currency: detail.currency || "INR",
+          gatewayName:
+            (detail.paymentMethod || "").toUpperCase() === "COD" ? "OFFLINE_COD" : "CASHFREE",
+          environment: detail.environment || "sandbox",
+          errorDetails: notes ? `Reconciliation Note: ${notes}` : null,
+        });
+      } else {
+        await paymentRepo.updatePaymentStatus(detail.id, {
+          status: newStatus,
+          transactionRef: effectiveRef,
+          errorDetails: notes ? `Reconciliation Note: ${notes}` : null,
+        });
+      }
 
       // Update linked order payment status
       if (detail.orderId) {
         await orderRepo.updateOrderStatusInDb(detail.orderId, {
           paymentStatus: newStatus,
+          transactionReference: effectiveRef,
         });
       }
 

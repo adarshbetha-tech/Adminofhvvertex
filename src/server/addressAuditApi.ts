@@ -118,7 +118,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
 
       let resolvedUserId: string;
 
-      if (auth.user.role !== "ADMIN") {
+      if (auth.user.role !== "ADMIN" && auth.user.role !== "SUPER_ADMIN") {
         // IDOR Protection: Customers may retrieve ONLY their own addresses
         if (qUserId && qUserId !== auth.user.id) {
           return jsonResponse(403, { success: false, error: "Access denied. You do not have permission to view another customer's addresses." }, request);
@@ -140,7 +140,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       if (addressId) {
         const addr = await addressRepo.getAddressById(
           addressId,
-          auth.user.role === "ADMIN" ? undefined : auth.user.id
+          auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN" ? undefined : auth.user.id
         );
         if (!addr) {
           return jsonResponse(404, { success: false, error: `Address not found: ${addressId}` }, request);
@@ -162,7 +162,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
         const body = await request.json().catch(() => ({}));
 
         if (addressId && subAction === "default-shipping") {
-          const targetUserId = auth.user.role === "ADMIN"
+          const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
             ? (body.userId || url.searchParams.get("userId") || auth.user.id)
             : auth.user.id;
           const updated = await addressRepo.setDefaultShippingAddress(addressId, targetUserId);
@@ -179,7 +179,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
         }
 
         if (addressId && subAction === "default-billing") {
-          const targetUserId = auth.user.role === "ADMIN"
+          const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
             ? (body.userId || url.searchParams.get("userId") || auth.user.id)
             : auth.user.id;
           const updated = await addressRepo.setDefaultBillingAddress(addressId, targetUserId);
@@ -201,7 +201,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
 
         // Add new address - customer cannot specify another user's ID
         let targetUserId: string;
-        if (auth.user.role !== "ADMIN") {
+        if (auth.user.role !== "ADMIN" && auth.user.role !== "SUPER_ADMIN") {
           targetUserId = auth.user.id;
         } else {
           targetUserId = body.userId || body.customerId || auth.user.id;
@@ -250,7 +250,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
     if ((request.method === "PUT" || request.method === "PATCH") && addressId) {
       try {
         const body = await request.json().catch(() => ({}));
-        const targetUserId = auth.user.role === "ADMIN"
+        const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
           ? (body.userId || body.customerId || url.searchParams.get("userId") || auth.user.id)
           : auth.user.id;
 
@@ -301,7 +301,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
     if (request.method === "DELETE" && addressId) {
       try {
         const body: any = await request.json().catch(() => ({}));
-        const targetUserId = auth.user.role === "ADMIN"
+        const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
           ? (body.userId || body.customerId || url.searchParams.get("userId") || auth.user.id)
           : auth.user.id;
 
@@ -380,7 +380,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       try {
         const body = await request.json();
         let target: string;
-        if (auth.user.role !== "ADMIN") {
+        if (auth.user.role !== "ADMIN" && auth.user.role !== "SUPER_ADMIN") {
           target = auth.user.id;
         } else {
           target = body.userId || body.id || body.email || auth.user.id;

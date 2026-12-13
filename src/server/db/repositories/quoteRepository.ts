@@ -578,6 +578,12 @@ export async function convertQuoteToOrder(
 ): Promise<{ success: boolean; orderId?: string; orderNumber?: string; error?: string }> {
   const quote = await findQuoteById(quoteId);
   if (!quote) return { success: false, error: "Quote request not found." };
+  if (quote.status === "CONVERTED_TO_ORDER" || quote.orderId) {
+    return {
+      success: false,
+      error: "Quote has already been converted to an order.",
+    };
+  }
   if (!quote.quotedPrice || quote.quotedPrice <= 0) {
     return { success: false, error: "Cannot convert quote: No quoted unit price has been configured." };
   }

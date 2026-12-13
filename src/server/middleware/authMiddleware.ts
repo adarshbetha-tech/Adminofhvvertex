@@ -124,12 +124,12 @@ export function extractToken(request: Request): string | null {
   const authHeader = request.headers.get("Authorization") || request.headers.get("authorization") || "";
   if (authHeader.toLowerCase().startsWith("bearer ")) {
     const token = authHeader.slice(7).trim();
-    if (token) return token;
+    if (token && token !== "__cookie_session__") return token;
   }
 
   // 2. X-Session-Token: <token>
   const sessionHeader = request.headers.get("X-Session-Token") || request.headers.get("x-session-token");
-  if (sessionHeader && sessionHeader.trim()) {
+  if (sessionHeader && sessionHeader.trim() && sessionHeader.trim() !== "__cookie_session__") {
     return sessionHeader.trim();
   }
 
@@ -160,8 +160,9 @@ export async function validateSessionToken(token: string): Promise<AuthResult> {
 
   const cleanToken = token.trim();
 
-  // Reject legacy demo/mock tokens in all environments
+  // Reject legacy demo/mock tokens and sentinel placeholders in all environments
   if (
+    cleanToken === "__cookie_session__" ||
     cleanToken === "admin-test-token" ||
     cleanToken === "mock-admin-token" ||
     cleanToken.startsWith("test_admin_")

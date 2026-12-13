@@ -117,7 +117,7 @@ export async function createUser(input: CreateUserInput): Promise<StoredUser> {
         input.role,
         input.status || "ACTIVE",
         input.isActive ?? true,
-        input.mfaEnabled ?? (input.role === "ADMIN"),
+        input.mfaEnabled ?? (input.role === "ADMIN" || input.role === "SUPER_ADMIN"),
         input.emailVerified ?? true,
         now,
         now,
@@ -290,7 +290,7 @@ export async function seedUsersIfEmpty(fallbackUsers: StoredUser[]): Promise<num
         role: u.role || "CUSTOMER",
         status: u.status || "ACTIVE",
         isActive: u.isActive ?? true,
-        mfaEnabled: u.mfaEnabled ?? (u.role === "ADMIN"),
+        mfaEnabled: u.mfaEnabled ?? (u.role === "ADMIN" || u.role === "SUPER_ADMIN"),
         emailVerified: u.emailVerified ?? true,
         passwordHash: safeHash,
       });

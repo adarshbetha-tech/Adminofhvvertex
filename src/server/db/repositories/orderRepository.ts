@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { adminQuery, normalizeAdminPagination, query, withTransaction } from "../index";
 import type { OrderLineItem, StoredOrder, OrderStatusUpdates } from "../../ordersApi";
 import { releaseStockForOrder, confirmDeductionForOrder } from "./inventoryRepository";
@@ -747,6 +748,7 @@ export async function getAllOrdersAdmin(
 export async function updateOrderStatusInDb(
   id: string,
   updates: OrderStatusUpdates,
+  externalClient?: PoolClient,
 ): Promise<{ success: boolean; order?: StoredOrder; error?: string }> {
   const current = await findOrderById(id);
   if (!current.order) {
@@ -802,7 +804,7 @@ export async function updateOrderStatusInDb(
         ? new Date(existing.deliveredAt)
         : null;
 
-  return withTransaction(async (client) => {
+  const execute = async (client: PoolClient): Promise<{ success: boolean; order?: StoredOrder; error?: string }> => {
     // If order transitioned to CANCELLED, release reserved stock back to available stock
     if (nextStatus === "CANCELLED" && existing.orderStatus !== "CANCELLED") {
       await releaseStockForOrder(
@@ -864,7 +866,9 @@ export async function updateOrderStatusInDb(
       .catch(() => {});
 
     return { success: true, order: updatedOrder };
-  });
+  };
+
+  return externalClient ? execute(externalClient) : withTransaction(execute);
 }
 
 /**

@@ -1009,7 +1009,8 @@ export async function getAdminPaymentDetail(paymentId: string): Promise<any> {
 }
 
 export async function reconcileAdminPayment(paymentId: string, payload: any = {}): Promise<any> {
-  const settlementRef = payload.settlementRef || payload.reference || `REC-${Date.now()}`;
+  const settlementRef =
+    payload.settlementReference || payload.settlementRef || payload.reference || `REC-${Date.now()}`;
   const res = await fetchStoreApi(`/admin/payments/${encodeURIComponent(paymentId)}/reconcile`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

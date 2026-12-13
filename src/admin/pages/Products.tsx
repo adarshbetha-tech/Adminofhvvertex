@@ -4011,7 +4011,16 @@ export default function AdminProducts() {
                             sku: `${editingProduct.slug ? editingProduct.slug.toUpperCase() : "SKU"}-${editVariants.length + 1}`,
                             name: `Variant ${editVariants.length + 1}`,
                             dimensions: "",
-                            packSize: editingProduct.category?.toLowerCase().includes("screw") ? "1 Piece" : "1 Unit",
+                            packSize: (() => {
+                              const rawCat: any = editingProduct.category;
+                              const catText =
+                                typeof rawCat === "string"
+                                  ? rawCat
+                                  : rawCat && typeof rawCat === "object"
+                                    ? String(rawCat.name || rawCat.slug || "")
+                                    : "";
+                              return catText.toLowerCase().includes("screw") ? "1 Piece" : "1 Unit";
+                            })(),
                             price: editForm.price || "100",
                             stockQuantity: editForm.stockQuantity || "50",
                             inStock: true,

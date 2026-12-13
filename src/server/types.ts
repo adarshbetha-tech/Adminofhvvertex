@@ -8,7 +8,7 @@ export interface StoredUser {
   companyName?: string | undefined;
   address?: string | undefined;
   gstin?: string | undefined;
-  role: "CUSTOMER" | "B2B" | "STAFF" | "ADMIN";
+  role: "CUSTOMER" | "B2B" | "STAFF" | "ADMIN" | "SUPER_ADMIN";
   status: "ACTIVE" | "SUSPENDED";
   isActive?: boolean | undefined;
   mfaEnabled?: boolean | undefined;
@@ -31,7 +31,7 @@ export interface SanitizedUser {
   companyName?: string | undefined;
   address?: string | undefined;
   gstin?: string | undefined;
-  role: "CUSTOMER" | "B2B" | "STAFF" | "ADMIN";
+  role: "CUSTOMER" | "B2B" | "STAFF" | "ADMIN" | "SUPER_ADMIN";
   status: "ACTIVE" | "SUSPENDED";
   isActive: boolean;
   mfaEnabled: boolean;

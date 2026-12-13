@@ -197,6 +197,50 @@ export async function updatePaymentStatus(
 }
 
 /**
+ * Upserts a payments row when reconciling a synthetic `pay-*` order record that has no payments row yet.
+ */
+export async function upsertPaymentForReconcile(input: {
+  id: string;
+  orderId: string;
+  customerId?: string | null;
+  method: string;
+  amount: number;
+  status: StoredPaymentRecord["status"];
+  transactionRef?: string | null;
+  currency?: string;
+  gatewayName?: string;
+  environment?: string;
+  errorDetails?: string | null;
+}): Promise<StoredPaymentRecord> {
+  const res = await query<any>(
+    `INSERT INTO payments (
+      id, order_id, customer_id, method, amount, status, transaction_ref,
+      currency, gateway_name, environment, error_details, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW())
+    ON CONFLICT (id) DO UPDATE SET
+      status = EXCLUDED.status,
+      transaction_ref = COALESCE(EXCLUDED.transaction_ref, payments.transaction_ref),
+      error_details = COALESCE(EXCLUDED.error_details, payments.error_details),
+      updated_at = NOW()
+    RETURNING *;`,
+    [
+      input.id,
+      input.orderId,
+      input.customerId || null,
+      input.method,
+      input.amount,
+      input.status,
+      input.transactionRef || null,
+      input.currency || "INR",
+      input.gatewayName || "OFFLINE_COD",
+      input.environment || "sandbox",
+      input.errorDetails || null,
+    ],
+  );
+  return mapPaymentRow(res.rows[0]);
+}
+
+/**
  * Retrieves the successfully captured payment for an order if one exists.
  */
 export async function getSuccessfulPaymentForOrder(
@@ -895,24 +939,188 @@ export async function listAdminPayments(
 }
 
 /**
- * Retrieves the full detail of a single payment for inspection in the Admin Portal.
+ * Retrieves the full detail of a single payment using indexed lookups (no 50-row list slice).
  */
 export async function getAdminPaymentDetail(
   paymentIdOrOrderId: string,
 ): Promise<AdminPaymentDetailItem | null> {
-  const list = await listAdminPayments({ search: paymentIdOrOrderId, limit: 50 });
-  const match = list.payments.find(
-    (p) =>
-      p.id === paymentIdOrOrderId ||
-      p.orderId === paymentIdOrOrderId ||
-      p.orderNumber === paymentIdOrOrderId ||
-      p.cfPaymentId === paymentIdOrOrderId ||
-      p.cfOrderId === paymentIdOrOrderId ||
-      p.paymentId === paymentIdOrOrderId ||
-      p.transactionRef === paymentIdOrOrderId
+  const key = String(paymentIdOrOrderId || "").trim();
+  if (!key) return null;
+
+  // 1. Direct indexed lookup on payments table
+  const paymentRes = await adminQuery<any>(
+    `SELECT
+        p.id AS payment_id,
+        COALESCE(p.cf_payment_id, p.transaction_ref, p.id) AS display_payment_id,
+        COALESCE(p.order_id, o.id) AS order_id,
+        o.order_number,
+        o.order_status,
+        o.created_at AS order_created_at,
+        p.status AS payment_status,
+        p.method AS payment_method,
+        COALESCE(p.payment_method_type, p.method) AS payment_method_type,
+        COALESCE(p.gateway_name, 'CASHFREE') AS gateway,
+        COALESCE(p.environment, 'sandbox') AS environment,
+        p.amount,
+        o.subtotal,
+        o.shipping_fee,
+        o.tax_amount,
+        o.discount_amount,
+        COALESCE(p.currency, 'INR') AS currency,
+        COALESCE(p.cf_order_id, o.cf_order_id) AS cf_order_id,
+        p.cf_payment_id,
+        p.transaction_ref,
+        p.bank_reference,
+        p.masked_payment_detail,
+        p.payment_completion_time,
+        p.created_at,
+        p.updated_at,
+        p.error_details,
+        COALESCE(p.customer_id, o.customer_id, u.id, 'GUEST') AS customer_id,
+        COALESCE(u.full_name, o.customer_name, 'Guest Customer') AS customer_name,
+        COALESCE(u.email, o.customer_email, '—') AS customer_email,
+        COALESCE(u.phone, o.customer_phone, '—') AS customer_phone,
+        COALESCE(o.shipping_recipient, o.customer_name, 'Guest Customer') AS recipient_name,
+        COALESCE(o.shipping_phone, o.customer_phone, '—') AS shipping_phone,
+        COALESCE(o.shipping_city, '—') AS city,
+        COALESCE(o.shipping_state, '—') AS state,
+        COALESCE(o.shipping_postal_code, '—') AS postal_code,
+        COALESCE(o.shipping_line1, '—') AS line1,
+        o.shipping_line2 AS line2
+      FROM payments p
+      LEFT JOIN orders o ON o.id = p.order_id
+      LEFT JOIN users u ON u.id = COALESCE(p.customer_id, o.customer_id)
+      WHERE p.id = $1 OR p.order_id = $1 OR p.cf_payment_id = $1 OR p.cf_order_id = $1 OR p.transaction_ref = $1
+      ORDER BY p.created_at DESC
+      LIMIT 1;`,
+    [key],
   );
 
-  if (!match) return null;
+  let r = paymentRes.rows[0] || null;
+
+  // 2. Fallback for standalone orders without a payments row (including synthetic pay-* ids)
+  if (!r) {
+    const orderIdKey = key.startsWith("pay-") ? key.slice(4) : key;
+    const orderRes = await adminQuery<any>(
+      `SELECT
+          'pay-' || o.id AS payment_id,
+          COALESCE(o.transaction_reference, 'ORD-' || o.order_number) AS display_payment_id,
+          o.id AS order_id,
+          o.order_number,
+          o.order_status,
+          o.created_at AS order_created_at,
+          o.payment_status,
+          o.payment_method,
+          o.payment_method AS payment_method_type,
+          CASE WHEN o.payment_method = 'COD' THEN 'OFFLINE_COD' ELSE 'CASHFREE' END AS gateway,
+          'sandbox' AS environment,
+          o.total_amount AS amount,
+          o.subtotal,
+          o.shipping_fee,
+          o.tax_amount,
+          o.discount_amount,
+          'INR' AS currency,
+          o.cf_order_id,
+          NULL AS cf_payment_id,
+          o.transaction_reference AS transaction_ref,
+          NULL AS bank_reference,
+          NULL AS masked_payment_detail,
+          NULL AS payment_completion_time,
+          o.created_at,
+          o.updated_at,
+          NULL AS error_details,
+          COALESCE(o.customer_id, u.id, 'GUEST') AS customer_id,
+          COALESCE(u.full_name, o.customer_name, 'Guest Customer') AS customer_name,
+          COALESCE(u.email, o.customer_email, '—') AS customer_email,
+          COALESCE(u.phone, o.customer_phone, '—') AS customer_phone,
+          o.shipping_recipient AS recipient_name,
+          o.shipping_phone,
+          o.shipping_city AS city,
+          o.shipping_state AS state,
+          o.shipping_postal_code AS postal_code,
+          o.shipping_line1 AS line1,
+          o.shipping_line2 AS line2
+        FROM orders o
+        LEFT JOIN users u ON u.id = o.customer_id
+        WHERE o.id = $1 OR o.order_number = $1 OR o.cf_order_id = $1 OR o.transaction_reference = $1
+        LIMIT 1;`,
+      [orderIdKey],
+    );
+    r = orderRes.rows[0] || null;
+  }
+
+  if (!r) return null;
+
+  // Load order items for this single order
+  let items: AdminPaymentDetailItem["items"] = [];
+  if (r.order_id) {
+    try {
+      const itemsRes = await adminQuery<any>(
+        `SELECT id, order_id, product_name, variant_name, sku, pack_size, quantity, unit_price, line_total
+         FROM order_items
+         WHERE order_id = $1
+         ORDER BY id ASC;`,
+        [r.order_id],
+      );
+      items = (itemsRes.rows || []).map((oi: any) => ({
+        id: oi.id,
+        productName: oi.product_name,
+        variantName: oi.variant_name,
+        sku: oi.sku,
+        packSize: oi.pack_size,
+        quantity: Number(oi.quantity || 0),
+        unitPrice: Number(oi.unit_price || 0),
+        lineTotal: Number(oi.line_total || 0),
+      }));
+    } catch {
+      items = [];
+    }
+  }
+
+  const isTest = String(r.environment || "sandbox").toLowerCase() !== "production";
+  const match: AdminPaymentDetailItem = {
+    id: r.payment_id,
+    paymentId: r.display_payment_id || r.cf_payment_id || r.transaction_ref || r.payment_id,
+    orderId: r.order_id,
+    orderNumber: r.order_number,
+    orderStatus: r.order_status,
+    orderCreatedAt: r.order_created_at ? new Date(r.order_created_at).toISOString() : new Date().toISOString(),
+    paymentStatus: r.payment_status,
+    paymentMethod: r.payment_method,
+    paymentMethodType: r.payment_method_type,
+    gateway: r.gateway ? (String(r.gateway).toUpperCase() === "CASHFREE" ? "Cashfree" : r.gateway) : "Cashfree",
+    environment: isTest ? "sandbox" : "production",
+    isTest,
+    amount: Number(r.amount) || 0,
+    subtotal: Number(r.subtotal) || 0,
+    shippingFee: Number(r.shipping_fee) || 0,
+    taxAmount: Number(r.tax_amount) || 0,
+    discountAmount: Number(r.discount_amount) || 0,
+    currency: r.currency || "INR",
+    cfOrderId: r.cf_order_id || null,
+    cfPaymentId: r.cf_payment_id || null,
+    transactionRef: r.transaction_ref || null,
+    bankReference: r.bank_reference || null,
+    maskedPaymentDetail: r.masked_payment_detail || null,
+    paymentCompletionTime: r.payment_completion_time ? new Date(r.payment_completion_time).toISOString() : null,
+    createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+    customer: {
+      id: r.customer_id,
+      fullName: r.customer_name,
+      email: r.customer_email,
+      phone: r.customer_phone,
+    },
+    recipientName: r.recipient_name,
+    phone: r.shipping_phone,
+    city: r.city,
+    state: r.state,
+    postalCode: r.postal_code,
+    line1: r.line1,
+    line2: r.line2 || null,
+    items,
+    errorDetails: r.error_details || null,
+  };
 
   // Retrieve linked audit logs
   try {

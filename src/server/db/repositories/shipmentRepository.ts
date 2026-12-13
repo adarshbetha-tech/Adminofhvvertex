@@ -1,4 +1,5 @@
-import { query } from "../index";
+import { query, withTransaction } from "../index";
+import * as orderRepo from "./orderRepository";
 import { randomUUID } from "node:crypto";
 
 export interface StoredShipment {
@@ -181,29 +182,40 @@ export async function updateShipmentStatus(
   const deliveredAt = status === "DELIVERED" ? now : null;
   const dispatchedAt = status === "IN_TRANSIT" || status === "PICKED_UP" ? now : null;
 
-  const res = await query<any>(
-    `UPDATE shipments SET
-      status = $1,
-      notes = COALESCE($2, notes),
-      dispatched_at = COALESCE(dispatched_at, $3),
-      delivered_at = COALESCE($4, delivered_at),
-      updated_at = $5
-    WHERE id = $6 RETURNING *;`,
-    [status, notes || null, dispatchedAt, deliveredAt, now, id],
-  );
+  return withTransaction(async (client) => {
+    const res = await client.query<any>(
+      `UPDATE shipments SET
+        status = $1,
+        notes = COALESCE($2, notes),
+        dispatched_at = COALESCE(dispatched_at, $3),
+        delivered_at = COALESCE($4, delivered_at),
+        updated_at = $5
+      WHERE id = $6 RETURNING *;`,
+      [status, notes || null, dispatchedAt, deliveredAt, now, id],
+    );
 
-  if (res.rowCount === 0) return null;
+    if (res.rowCount === 0) return null;
 
-  const shipment = res.rows[0];
+    const shipment = res.rows[0];
 
-  // Sync order status if transitioned to DELIVERED or OUT_FOR_DELIVERY
-  if (status === "DELIVERED") {
-    await query("UPDATE orders SET order_status = 'DELIVERED', delivered_at = NOW(), updated_at = NOW() WHERE id = $1;", [shipment.order_id]);
-  } else if (status === "OUT_FOR_DELIVERY") {
-    await query("UPDATE orders SET order_status = 'OUT_FOR_DELIVERY', updated_at = NOW() WHERE id = $1;", [shipment.order_id]);
-  } else if (status === "IN_TRANSIT" || status === "PICKED_UP") {
-    await query("UPDATE orders SET order_status = 'SHIPPED', updated_at = NOW() WHERE id = $1;", [shipment.order_id]);
-  }
+    // Sync order status via orderRepo.updateOrderStatusInDb inside this transaction
+    // so confirmDeductionForOrder runs on DELIVERED. Map OUT_FOR_DELIVERY to SHIPPED
+    // to satisfy orders_order_status_check.
+    const mappedOrderStatus =
+      status === "DELIVERED"
+        ? "DELIVERED"
+        : status === "OUT_FOR_DELIVERY" || status === "IN_TRANSIT" || status === "PICKED_UP"
+          ? "SHIPPED"
+          : null;
 
-  return mapShipmentRow(shipment);
+    if (mappedOrderStatus) {
+      await orderRepo.updateOrderStatusInDb(
+        shipment.order_id,
+        { orderStatus: mappedOrderStatus },
+        client,
+      );
+    }
+
+    return mapShipmentRow(shipment);
+  });
 }

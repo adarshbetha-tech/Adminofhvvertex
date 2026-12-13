@@ -385,7 +385,7 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
           fileName: saved.fileName,
           fileType: saved.fileType,
           fileSize: saved.fileSize,
-          fileUrl: `/api/admin/rfq/attachments/${saved.id}`,
+          fileUrl: `/api/admin/quotes/attachments/${saved.id}`,
         },
       });
     } catch (err: any) {
