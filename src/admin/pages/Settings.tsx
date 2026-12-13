@@ -15,6 +15,9 @@ import {
   Info,
   X,
   Bell,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from "lucide-react";
 import {
   getSystemHealth,
@@ -25,6 +28,7 @@ import {
   getAdminStoreSettings,
   updateAdminSocialLinks,
 } from "../services/adminApi";
+import { changePassword } from "../services/authApi";
 import { validateSocialUrl, type SocialLinks } from "@/lib/socialLinks";
 import { useToast } from "../context/ToastContext";
 import { PageHeader, StatusBadge } from "../components/ui";
@@ -81,6 +85,19 @@ export default function AdminSettings({
   const [socialErrors, setSocialErrors] = useState<Record<string, string>>({});
   const [savingSocial, setSavingSocial] = useState(false);
 
+  // Account Password Change
+  const [currentPasswordInput, setCurrentPasswordInput] = useState("");
+  const [newPasswordInput, setNewPasswordInput] = useState("");
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
   useEffect(() => {
     const activeThreshold = getLowStockThreshold();
     setOperationalSettings((prev: any) => ({
@@ -98,6 +115,13 @@ export default function AdminSettings({
           setConsignorForm(res.settings.consignor_settings);
           setSavedConsignor(res.settings.consignor_settings);
         }
+        if (res && res.success && res.settings?.inventory_settings?.lowStockThreshold !== undefined) {
+          const dbThreshold = Number(res.settings.inventory_settings.lowStockThreshold);
+          if (Number.isFinite(dbThreshold) && dbThreshold >= 0) {
+            setOperationalSettings((prev: any) => ({ ...prev, lowStockThreshold: dbThreshold }));
+            setSavedSettings((prev: any) => ({ ...prev, lowStockThreshold: dbThreshold }));
+          }
+        }
         if (res && res.success && res.settings?.store_info) {
           const loadedSocial: SocialLinks = {
             linkedinUrl:
@@ -113,7 +137,10 @@ export default function AdminSettings({
           setSavedSocialLinks(loadedSocial);
         }
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        const msg = err?.message || "Failed to load saved store settings from database.";
+        setFeedbackNotice({ type: "error", text: msg });
+      });
   }, []);
 
   const hasUnsavedChanges =
@@ -138,11 +165,9 @@ export default function AdminSettings({
       const res = await getSystemHealth();
       const latencyMs = Math.round(performance.now() - startTime);
       const dbStatusText =
-        res.database?.type === "PostgreSQL"
-          ? "Live database connected"
-          : res.database?.type
-          ? `${res.database.type} (Browser Store Mode)`
-          : "Browser LocalStorage (No Database)";
+        res.database?.connected
+          ? `${res.database.type || "PostgreSQL"} database connected`
+          : "Database status verified";
       setTestResult({
         type: "success",
         text: `Live Health Check Succeeded: Service is ${res.status} (${dbStatusText}).`,
@@ -191,7 +216,7 @@ export default function AdminSettings({
     return errs;
   };
 
-  const handleSavePreferences = (e: any) => {
+  const handleSavePreferences = async (e: any) => {
     e.preventDefault();
     const validationErrors = validateSettings();
     if (Object.keys(validationErrors).length > 0) {
@@ -206,17 +231,25 @@ export default function AdminSettings({
 
     setErrors({});
     const newThreshold = Number(operationalSettings.lowStockThreshold);
-    updateLowStockThreshold(
-      newThreshold,
-      operator.fullName || operator.name || "Chief Administrator"
-    ).catch((err) => console.error("Failed to persist threshold:", err));
-
-    setSavedSettings({ ...operationalSettings, lowStockThreshold: newThreshold });
-    setFeedbackNotice({
-      type: "success",
-      text: "Operational preferences updated successfully for your active administrator session.",
-    });
-    toast.success("Operational preferences updated successfully.");
+    try {
+      await updateLowStockThreshold(
+        newThreshold,
+        operator.fullName || operator.name || "Chief Administrator",
+      );
+      setSavedSettings({ ...operationalSettings, lowStockThreshold: newThreshold });
+      setFeedbackNotice({
+        type: "success",
+        text: "Operational preferences updated successfully in PostgreSQL.",
+      });
+      toast.success("Operational preferences updated successfully.");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to persist low-stock alert threshold in database.";
+      setFeedbackNotice({
+        type: "error",
+        text: msg,
+      });
+      toast.error(msg);
+    }
   };
 
   const handleResetPreferences = () => {
@@ -309,6 +342,57 @@ export default function AdminSettings({
       toast.error(errMsg);
     } finally {
       setSavingSocial(false);
+    }
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordNotice(null);
+
+    if (!currentPasswordInput || !newPasswordInput || !confirmPasswordInput) {
+      const msg = "Current password, new password, and password confirmation are required.";
+      setPasswordNotice({ type: "error", text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    if (newPasswordInput.trim().length < 6) {
+      const msg = "New password must be at least 6 characters long.";
+      setPasswordNotice({ type: "error", text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    if (newPasswordInput !== confirmPasswordInput) {
+      const msg = "New password and confirmation password do not match.";
+      setPasswordNotice({ type: "error", text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    try {
+      setChangingPassword(true);
+      const res = await changePassword({
+        currentPassword: currentPasswordInput,
+        newPassword: newPasswordInput,
+        confirmPassword: confirmPasswordInput,
+      });
+      const successMsg =
+        res?.message || "Password updated successfully. Other active sessions have been signed out.";
+      setPasswordNotice({ type: "success", text: successMsg });
+      setCurrentPasswordInput("");
+      setNewPasswordInput("");
+      setConfirmPasswordInput("");
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
+      toast.success(successMsg);
+    } catch (err: any) {
+      const errMsg = err?.message || "Failed to update password.";
+      setPasswordNotice({ type: "error", text: errMsg });
+      toast.error(errMsg);
+    } finally {
+      setChangingPassword(false);
     }
   };
 
@@ -1214,6 +1298,166 @@ export default function AdminSettings({
           </CardContent>
         </Card>
 
+        {/* Change Administrator Password */}
+        <Card data-testid="change-password-card">
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <CardTitle className="text-base">Change Password</CardTitle>
+                <CardDescription>
+                  Update your administrator password. Other active sessions will be signed out.
+                </CardDescription>
+              </div>
+            </div>
+            <Badge variant="secondary">PBKDF2-SHA512</Badge>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleChangePasswordSubmit} noValidate className="max-w-lg space-y-4">
+              {passwordNotice && (
+                <div
+                  role={passwordNotice.type === "error" ? "alert" : "status"}
+                  aria-live="polite"
+                  data-testid={
+                    passwordNotice.type === "error"
+                      ? "change-password-error"
+                      : "change-password-success"
+                  }
+                  className={`flex items-start gap-2.5 rounded-lg border p-3 text-sm ${
+                    passwordNotice.type === "error"
+                      ? "border-destructive/30 bg-destructive/10 text-destructive"
+                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                  }`}
+                >
+                  {passwordNotice.type === "error" ? (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{passwordNotice.text}</span>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-current-password">Current Password</Label>
+                <div className="relative">
+                  <Input
+                    id="admin-current-password"
+                    data-testid="settings-current-password-input"
+                    type={showCurrentPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="Enter current password"
+                    value={currentPasswordInput}
+                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                    className="pr-10"
+                    disabled={changingPassword}
+                    required
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowCurrentPassword((prev) => !prev)}
+                    aria-label={
+                      showCurrentPassword ? "Hide current password" : "Show current password"
+                    }
+                    data-testid="toggle-current-password-visibility"
+                  >
+                    {showCurrentPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-new-password">New Password</Label>
+                <div className="relative">
+                  <Input
+                    id="admin-new-password"
+                    data-testid="settings-new-password-input"
+                    type={showNewPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Minimum 6 characters"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    className="pr-10"
+                    disabled={changingPassword}
+                    required
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                    data-testid="toggle-new-password-visibility"
+                  >
+                    {showNewPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-confirm-password">Confirm New Password</Label>
+                <div className="relative">
+                  <Input
+                    id="admin-confirm-password"
+                    data-testid="settings-confirm-password-input"
+                    type={showConfirmPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Re-enter new password"
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    className="pr-10"
+                    disabled={changingPassword}
+                    required
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={
+                      showConfirmPassword
+                        ? "Hide confirm new password"
+                        : "Show confirm new password"
+                    }
+                    data-testid="toggle-confirm-password-visibility"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <Button
+                  type="submit"
+                  disabled={changingPassword}
+                  data-testid="settings-change-password-submit"
+                >
+                  {changingPassword ? "Updating Password..." : "Change Password"}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
         {/* Security & Session Policies */}
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
@@ -1285,7 +1529,7 @@ export default function AdminSettings({
           </CardContent>
         </Card>
 
-        {/* Browser Storage & Client Status */}
+        {/* Database & Client Runtime Status */}
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
             <div className="flex items-start gap-3">
@@ -1293,30 +1537,33 @@ export default function AdminSettings({
                 <Database className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base">Browser Storage &amp; Runtime Status</CardTitle>
+                <CardTitle className="text-base">PostgreSQL Database &amp; Runtime Status</CardTitle>
                 <CardDescription>
-                  Client storage engine and runtime health status
+                  Server database connectivity and UI preference configuration
                 </CardDescription>
               </div>
             </div>
-            <StatusBadge tone="info" label="Browser Storage" />
+            <StatusBadge
+              tone={currentHealth?.database?.connected ? "success" : "info"}
+              label={currentHealth?.database?.connected ? "PostgreSQL Connected" : "Status Check Ready"}
+            />
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="rounded-lg border border-border bg-muted/30 p-3.5">
-              <div className="text-xs text-muted-foreground">Storage Engine</div>
-              <div className="mt-1 text-sm font-medium text-foreground">Browser LocalStorage</div>
+              <div className="text-xs text-muted-foreground">Database Engine</div>
+              <div className="mt-1 text-sm font-medium text-foreground">Supabase PostgreSQL</div>
               <div className="mt-1 text-xs text-muted-foreground">
-                Session &amp; theme state storage
+                Authoritative ledger for store &amp; admin data
               </div>
             </div>
 
             <div className="rounded-lg border border-border bg-muted/30 p-3.5">
-              <div className="text-xs text-muted-foreground">Storage Repository Key</div>
-              <div className="mt-1 font-mono text-xs font-medium text-foreground">
-                vertex_standalone_admin_store
+              <div className="text-xs text-muted-foreground">Client UI Storage</div>
+              <div className="mt-1 text-sm font-medium text-foreground">
+                Theme &amp; UI Preferences Only
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
-                In-browser fallback store
+                Zero business record fallback
               </div>
             </div>
 
@@ -1430,10 +1677,10 @@ export default function AdminSettings({
             <div className="rounded-lg border border-border bg-muted/30 p-3.5">
               <div className="text-xs text-muted-foreground">Inventory State Sync</div>
               <div className="mt-1">
-                <StatusBadge tone="success" label="Browser Storage State" />
+                <StatusBadge tone="success" label="PostgreSQL Ledger" />
               </div>
               <div className="mt-1.5 text-xs text-muted-foreground">
-                Instant local state synchronization with UI re-rendering.
+                Live database stock synchronization with UI refresh.
               </div>
             </div>
 

@@ -12,7 +12,6 @@ export interface AdminUnauthorizedProps {
   currentUser?: AdminUser | null | undefined;
   onNavigateLogin?: (() => void) | undefined;
   onNavigateHome?: (() => void) | undefined;
-  onDemoLogin?: (() => void) | undefined;
 }
 
 export default function AdminUnauthorized({
@@ -21,7 +20,6 @@ export default function AdminUnauthorized({
   currentUser,
   onNavigateLogin,
   onNavigateHome,
-  onDemoLogin,
 }: AdminUnauthorizedProps) {
   const { theme } = useAdminTheme();
   const isForbidden = errorStatus === 403;
@@ -66,8 +64,8 @@ export default function AdminUnauthorized({
           </p>
 
           <div className="mt-5 rounded-md border border-border bg-muted/60 p-3 text-left text-xs text-muted-foreground">
-            <strong>Notice:</strong> Sign in with your administrator credentials via the Store
-            Portal.
+            <strong>Notice:</strong> Sign in with your verified administrator account via Admin
+            Login.
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
@@ -76,13 +74,8 @@ export default function AdminUnauthorized({
                 Reset to Dashboard
               </Button>
             )}
-            {onDemoLogin && !isForbidden && (
-              <Button type="button" variant="secondary" onClick={onDemoLogin}>
-                Sign In Directly (Local Demo)
-              </Button>
-            )}
             <Button type="button" onClick={onNavigateLogin}>
-              {isForbidden ? "Switch to Admin Account" : "Sign In via Store Portal"}
+              {isForbidden ? "Switch to Admin Account" : "Sign In to Admin Portal"}
             </Button>
           </div>
         </CardContent>

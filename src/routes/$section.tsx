@@ -1,7 +1,6 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { adminSections } from "@/lib/admin";
 import AdminShell from "@/admin/layouts/AdminShell";
-import { getStoredSession } from "@/admin/services/authApi";
 
 export const Route = createFileRoute("/$section")({
   validateSearch: (s: Record<string, unknown>): { status?: string | undefined } => ({
@@ -26,23 +25,34 @@ export const Route = createFileRoute("/$section")({
 
 function navigateToStorefront() {
   if (typeof window === "undefined") return;
-  const storeUrl =
+  const configured =
     (typeof import.meta !== "undefined" &&
       (import.meta as { env?: Record<string, string | undefined> }).env?.["VITE_STORE_URL"]) ||
-    "http://localhost:3000";
+    "";
+  const isLocalHost =
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname === "[::1]";
+  const cleanConfigured = configured.trim();
+  const isConfiguredLocal = /localhost|127\.0\.0\.1/i.test(cleanConfigured);
+  const storeUrl =
+    cleanConfigured && (isLocalHost || !isConfiguredLocal)
+      ? cleanConfigured
+      : isLocalHost
+        ? "http://localhost:3000"
+        : "https://hvvertex.in";
   window.location.assign(storeUrl);
 }
 
 function AdminSectionPage() {
   const { section } = Route.useParams();
   const navigate = useNavigate();
-  const session = getStoredSession();
 
   return (
     <AdminShell
       key={section}
       initialSection={section}
-      currentUser={session}
+      currentUser={null}
       onNavigateHome={navigateToStorefront}
       onNavigateLogin={(dest) => {
         navigate({

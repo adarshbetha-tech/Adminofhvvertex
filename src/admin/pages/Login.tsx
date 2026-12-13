@@ -16,9 +16,9 @@ import {
   loginUser,
   resendMfaLogin,
   requestPasswordReset,
+  confirmPasswordReset,
   verifyMfaLogin,
 } from "../services/authApi";
-import { DEV_ADMIN_CREDENTIALS } from "../config/authConfig";
 import type { AdminUser } from "../types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,8 +33,8 @@ interface LoginProps {
 
 export default function Login({ onLoginSuccess }: LoginProps) {
   const [viewMode, setViewMode] = useState<"login" | "mfa" | "forgot">("login");
-  const [email, setEmail] = useState(DEV_ADMIN_CREDENTIALS.email || "");
-  const [password, setPassword] = useState(DEV_ADMIN_CREDENTIALS.password || "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [twoFactorError, setTwoFactorError] = useState<string | null>(null);
@@ -64,6 +64,10 @@ export default function Login({ onLoginSuccess }: LoginProps) {
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotSubmitted, setForgotSubmitted] = useState(false);
   const [forgotMessage, setForgotMessage] = useState("");
+  const [resetChallengeId, setResetChallengeId] = useState<string | null>(null);
+  const [resetCode, setResetCode] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetCompleted, setResetCompleted] = useState(false);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,10 +147,51 @@ export default function Login({ onLoginSuccess }: LoginProps) {
     setLoading(true);
     try {
       const res = await requestPasswordReset({ email: forgotEmail });
-      setForgotSubmitted(true);
       setForgotMessage(res.message);
+      if (res.challengeId) {
+        setResetChallengeId(res.challengeId);
+        setForgotSubmitted(false);
+      } else {
+        setResetChallengeId(null);
+        setForgotSubmitted(true);
+      }
     } catch (err: any) {
       setError((err as any)?.message || "Password reset request failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetConfirmSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!resetChallengeId) {
+      setError("Missing password reset challenge. Please request a new code.");
+      return;
+    }
+    if (!resetCode.trim()) {
+      setError("Please enter the 6-digit verification code.");
+      return;
+    }
+    if (resetNewPassword.trim().length < 6) {
+      setError("New password must be at least 6 characters long.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await confirmPasswordReset({
+        challengeId: resetChallengeId,
+        code: resetCode,
+        newPassword: resetNewPassword,
+      });
+      setForgotMessage(res.message);
+      setResetCompleted(true);
+      setForgotSubmitted(true);
+      setResetChallengeId(null);
+      setResetCode("");
+      setResetNewPassword("");
+    } catch (err: any) {
+      setError((err as any)?.message || "Failed to reset password.");
     } finally {
       setLoading(false);
     }
@@ -208,33 +253,6 @@ export default function Login({ onLoginSuccess }: LoginProps) {
             {/* Step 1: Standard Login Form */}
             {viewMode === "login" && (
               <div role="region" aria-label="Sign In Form" className="space-y-4">
-                {/* Demo Credentials Card */}
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-800 dark:text-emerald-300">
-                      Demo Credentials
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-6 px-2.5 text-[11px]"
-                      onClick={() => {
-                        setEmail(DEV_ADMIN_CREDENTIALS.email);
-                        setPassword(DEV_ADMIN_CREDENTIALS.password);
-                        setError(null);
-                      }}
-                    >
-                      Auto-Fill
-                    </Button>
-                  </div>
-                  <p className="text-muted-foreground">
-                    Sign in with your configured administrator email and password.
-                  </p>
-                  <p className="mt-1 text-[11px] italic text-muted-foreground">
-                    Frontend demo authentication only. Not for production use.
-                  </p>
-                </div>
-
                 {error && (
                   <div
                     role="alert"
@@ -485,7 +503,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                 </form>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                  {challengeId ? (
+                  {challengeId && (
                     <button
                       type="button"
                       data-testid="mfa-resend-btn"
@@ -515,19 +533,6 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                         : resending
                         ? "Sending new code..."
                         : "Didn't receive code? Resend OTP"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="font-medium text-primary hover:underline"
-                      onClick={() => {
-                        setUseRecoveryCode(!useRecoveryCode);
-                        setError(null);
-                      }}
-                    >
-                      {useRecoveryCode
-                        ? "Use verification code instead"
-                        : "Use recovery code instead"}
                     </button>
                   )}
 
@@ -568,10 +573,58 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                   >
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <div>
-                      <strong>Reset Request Sent</strong>
+                      <strong>{resetCompleted ? "Password Updated" : "Reset Request Sent"}</strong>
                       <p className="mt-1 text-xs">{forgotMessage}</p>
                     </div>
                   </div>
+                ) : resetChallengeId ? (
+                  <form onSubmit={handleResetConfirmSubmit} noValidate className="space-y-4">
+                    {error && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                      >
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{error}</span>
+                      </div>
+                    )}
+
+                    <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                      {forgotMessage}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="reset-otp-code">6-Digit Reset Code</Label>
+                      <Input
+                        id="reset-otp-code"
+                        data-testid="reset-otp-input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="000000"
+                        value={resetCode}
+                        onChange={(e) => setResetCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="reset-new-password">New Password</Label>
+                      <Input
+                        id="reset-new-password"
+                        data-testid="reset-password-input"
+                        type="password"
+                        placeholder="Minimum 6 characters"
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <Button type="submit" className="w-full" disabled={loading}>
+                      {loading ? "Resetting Password..." : "Verify Code & Reset Password"}
+                    </Button>
+                  </form>
                 ) : (
                   <form onSubmit={handleForgotSubmit} noValidate className="space-y-4">
                     {error && (
@@ -604,7 +657,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                     </div>
 
                     <Button type="submit" className="w-full" disabled={loading}>
-                      {loading ? "Sending Request..." : "Send Reset Link"}
+                      {loading ? "Sending Request..." : "Send Reset Code"}
                     </Button>
                   </form>
                 )}
@@ -617,6 +670,10 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                       setViewMode("login");
                       setError(null);
                       setForgotSubmitted(false);
+                      setResetChallengeId(null);
+                      setResetCode("");
+                      setResetNewPassword("");
+                      setResetCompleted(false);
                     }}
                   >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

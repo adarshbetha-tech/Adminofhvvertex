@@ -59,6 +59,7 @@ const STATUS_OPTIONS = [
   { value: "UNDER_REVIEW", label: "Under Review" },
   { value: "QUOTATION_SENT", label: "Quotation Sent" },
   { value: "ACCEPTED", label: "Accepted by Customer" },
+  { value: "CONVERTED_TO_ORDER", label: "Converted to Order" },
   { value: "REJECTED", label: "Rejected" },
   { value: "CLOSED", label: "Closed" },
   { value: "EXPIRED", label: "Expired" },
@@ -131,8 +132,8 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
           page: pagination.page,
           limit: pagination.limit,
         }),
-        getAdminQuoteMetrics().catch(() => null),
-        getAdminQuoteAttachments().catch(() => null),
+        getAdminQuoteMetrics(),
+        getAdminQuoteAttachments(),
       ]);
 
       if (res && res.quotes) {
@@ -1013,44 +1014,61 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                       </p>
                     )}
 
-                    {storedAttachments.length > 0 && (
-                      <div className="mt-4 border-t border-border pt-3">
-                        <h5 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          Uploaded RFQ Files (Database Repository)
-                        </h5>
-                        <div className="space-y-2">
-                          {storedAttachments.map((att: any) => (
-                            <div
-                              key={att.id}
-                              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3.5 py-2"
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                                <div>
-                                  <div className="text-sm font-medium text-foreground">
-                                    {att.fileName || att.id}
-                                  </div>
-                                  <div className="text-xs text-muted-foreground">
-                                    {att.fileSize ? `${(att.fileSize / 1024).toFixed(1)} KB · ` : ""}
-                                    {att.fileType || "Document"}
+                    {(() => {
+                      const linkedIds = new Set(
+                        (inspectingQuote.attachments || [])
+                          .map((a: any) => String(a?.id || "").trim())
+                          .filter(Boolean),
+                      );
+                      const linkedNames = new Set(
+                        (inspectingQuote.attachments || [])
+                          .map((a: any) => String(a?.fileName || "").trim())
+                          .filter(Boolean),
+                      );
+                      const scopedStoredAttachments = storedAttachments.filter((att: any) =>
+                        linkedIds.has(String(att.id || "")) ||
+                        (linkedIds.size === 0 && linkedNames.has(String(att.fileName || ""))),
+                      );
+                      if (scopedStoredAttachments.length === 0) return null;
+                      return (
+                        <div className="mt-4 border-t border-border pt-3">
+                          <h5 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            Uploaded RFQ Files (Database Repository)
+                          </h5>
+                          <div className="space-y-2">
+                            {scopedStoredAttachments.map((att: any) => (
+                              <div
+                                key={att.id}
+                                className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3.5 py-2"
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                                  <div>
+                                    <div className="text-sm font-medium text-foreground">
+                                      {att.fileName || att.id}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground">
+                                      {att.fileSize ? `${(att.fileSize / 1024).toFixed(1)} KB · ` : ""}
+                                      {att.fileType || "Document"}
+                                    </div>
                                   </div>
                                 </div>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={downloadingAttachmentId === att.id}
+                                  onClick={() => handleDownloadStoredAttachment(att)}
+                                >
+                                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                                  {downloadingAttachmentId === att.id ? "Loading..." : "Download / View"}
+                                </Button>
                               </div>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={downloadingAttachmentId === att.id}
-                                onClick={() => handleDownloadStoredAttachment(att)}
-                              >
-                                <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                                {downloadingAttachmentId === att.id ? "Loading..." : "Download / View"}
-                              </Button>
-                            </div>
-                          ))}
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 </TabsContent>
 

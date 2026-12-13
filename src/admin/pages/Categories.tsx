@@ -254,11 +254,12 @@ export default function AdminCategories() {
         setModalMessage(null);
       }, 1200);
     } catch (err: any) {
+      const msg = err?.message || "Failed to create category.";
       setModalMessage({
-        type: "warning",
-        text: "Operating in frontend demo mode. Category validated and saved to browser storage.",
+        type: "error",
+        text: msg,
       });
-      toast.error(err?.message || "Failed to create category.");
+      toast.error(msg);
     } finally {
       setModalSubmitting(false);
     }
@@ -741,7 +742,10 @@ export default function AdminCategories() {
                       /{inspectData?.category?.slug || selectedCategorySlug}
                     </div>
                     <div className="flex flex-wrap gap-2 pt-0.5">
-                      <StatusBadge tone="success" label="Active" />
+                      <StatusBadge
+                        tone={inspectData?.category?.isActive === false ? "neutral" : "success"}
+                        label={inspectData?.category?.isActive === false ? "Inactive" : "Active"}
+                      />
                       <StatusBadge
                         tone="info"
                         label={`${inspectData?.products?.length || 0} Products`}

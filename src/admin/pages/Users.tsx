@@ -124,15 +124,9 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
         }
         setError(null);
 
-        let customerList: any[] = [];
-        try {
-          const res = await getAdminCustomers({ page: 1, limit: 50 });
-          if (res?.customers && Array.isArray(res.customers)) {
-            customerList = res.customers;
-          }
-        } catch (err: any) {
-          console.warn("User directory fetch notice:", (err as any)?.message);
-        }
+        const res = await getAdminCustomers({ page: 1, limit: 50 });
+        const customerList: any[] =
+          res?.customers && Array.isArray(res.customers) ? res.customers : [];
 
         // Merge current active admin user with loaded accounts
         const unified: any[] = [];
@@ -199,6 +193,7 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
 
       await updateAdminUserRole(inspectingUser.id, {
         role: selectedRole,
+        status: selectedStatus === "ACTIVE" ? "ACTIVE" : "SUSPENDED",
         isActive: selectedStatus === "ACTIVE",
       });
 
@@ -244,10 +239,11 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
         (u.companyName && u.companyName.toLowerCase().includes(term));
 
       const matchesRole = roleFilter === "all" || u.role === roleFilter;
+      const isInactiveUser = u.status === "INACTIVE" || u.status === "SUSPENDED" || u.isActive === false;
       const matchesStatus =
         statusFilter === "all" ||
-        (statusFilter === "ACTIVE" && u.status !== "INACTIVE") ||
-        (statusFilter === "INACTIVE" && u.status === "INACTIVE");
+        (statusFilter === "ACTIVE" && !isInactiveUser) ||
+        (statusFilter === "INACTIVE" && isInactiveUser);
 
       return matchesSearch && matchesRole && matchesStatus;
     });
@@ -341,12 +337,18 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
       {
         id: "status",
         header: "Status",
-        cell: ({ row }) => (
-          <StatusBadge
-            tone={row.original.status === "INACTIVE" ? "neutral" : "success"}
-            label={row.original.status === "INACTIVE" ? "Inactive" : "Active"}
-          />
-        ),
+        cell: ({ row }) => {
+          const inactive =
+            row.original.status === "INACTIVE" ||
+            row.original.status === "SUSPENDED" ||
+            row.original.isActive === false;
+          return (
+            <StatusBadge
+              tone={inactive ? "neutral" : "success"}
+              label={inactive ? "Suspended" : "Active"}
+            />
+          );
+        },
       },
       {
         id: "actions",

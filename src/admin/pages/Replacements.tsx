@@ -6,10 +6,13 @@ import {
   CheckCircle2,
   Info,
   AlertCircle,
+  Truck,
+  Paperclip,
 } from "lucide-react";
 import {
   getAdminReplacements,
   reviewAdminReplacement,
+  dispatchAdminReplacement,
 } from "../services/adminApi";
 import { useToast } from "../context/ToastContext";
 import {
@@ -23,6 +26,7 @@ import {
 } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -38,6 +42,14 @@ interface AdminReplacementsProps {
   onNavigateOrders?: (filter?: string) => void;
 }
 
+function formatFileSize(bytes?: number): string {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return "0 KB";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export default function AdminReplacements({ onNavigateOrders }: AdminReplacementsProps) {
   const toast = useToast();
   const [searchQuery, setSearchQuery] = useState("");
@@ -46,82 +58,87 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
   // Pagination states
   const [replPage, setReplPage] = useState(1);
   const [replPageSize, setReplPageSize] = useState(10);
+  const [pagination, setPagination] = useState<{
+    totalItems: number;
+    totalPages: number;
+    limit: number;
+  }>({ totalItems: 0, totalPages: 1, limit: 10 });
 
   // Replacement Requests state
   const [replacements, setReplacements] = useState<any[]>([]);
+  const [summaryCounts, setSummaryCounts] = useState<Record<string, number> | null>(null);
   const [replacementsLoading, setReplacementsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedReplacement, setSelectedReplacement] = useState<any>(null);
-  const [reviewStatus, setReviewStatus] = useState("APPROVED_FOR_DISPATCH");
+  const [reviewStatus, setReviewStatus] = useState("APPROVED");
   const [reviewAdminNotes, setReviewAdminNotes] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
-  const [reviewFeedback, setReviewFeedback] = useState<{ type: string; message: string } | null>(null);
+  const [reviewFeedback, setReviewFeedback] = useState<{ type: string; message: string } | null>(
+    null,
+  );
 
-  const fetchReplacements = useCallback(() => {
+  // Dispatch form state
+  const [dispatchCarrier, setDispatchCarrier] = useState("");
+  const [dispatchTracking, setDispatchTracking] = useState("");
+  const [dispatchNotes, setDispatchNotes] = useState("");
+  const [isDispatching, setIsDispatching] = useState(false);
+
+  const fetchReplacements = useCallback(async () => {
     setReplacementsLoading(true);
     setError(null);
     try {
-      const p = typeof getAdminReplacements === "function" ? getAdminReplacements() : null;
-      if (p && typeof p.then === "function") {
-        p.then((res) => {
-          if (res && res.replacements && Array.isArray(res.replacements)) {
-            setReplacements(res.replacements);
-          }
-        })
-          .catch((err: any) => {
-            setError(err?.message || "Failed to load replacement requests.");
-          })
-          .finally(() => setReplacementsLoading(false));
-      } else {
-        setReplacementsLoading(false);
-      }
-    } catch {
+      const res = await getAdminReplacements({
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        search: searchQuery.trim() || undefined,
+        page: replPage,
+        limit: replPageSize,
+      });
+      const list = res && Array.isArray(res.replacements) ? res.replacements : [];
+      setReplacements(list);
+      setSummaryCounts(res?.counts || null);
+      setPagination(
+        res?.pagination || {
+          totalItems: Number(res?.total ?? list.length),
+          totalPages: Math.max(1, Math.ceil(Number(res?.total ?? list.length) / replPageSize)),
+          limit: replPageSize,
+        },
+      );
+    } catch (err: any) {
+      setReplacements([]);
+      setSummaryCounts(null);
+      setError(err?.message || "Failed to load replacement claims.");
+    } finally {
       setReplacementsLoading(false);
     }
-  }, []);
+  }, [statusFilter, searchQuery, replPage, replPageSize]);
 
   useEffect(() => {
     fetchReplacements();
   }, [fetchReplacements]);
 
-  const filteredReplacements = useMemo(() => {
-    return replacements.filter((r: any) => {
-      const custName = r.customerName || r.customer?.fullName || r.customer?.email || r.customerEmail || "";
-      const matchesSearch =
-        (r.orderNumber || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        custName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (r.productName || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (r.reason || "").toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesStatus = statusFilter === "all" || r.status === statusFilter;
-      return matchesSearch && matchesStatus;
-    });
-  }, [replacements, searchQuery, statusFilter]);
-
-  const paginatedReplacements = useMemo(() => {
-    return filteredReplacements.slice(
-      (replPage - 1) * replPageSize,
-      replPage * replPageSize
-    );
-  }, [filteredReplacements, replPage, replPageSize]);
-
   const handleOpenReviewModal = (repl: any) => {
     setSelectedReplacement(repl);
-    setReviewStatus(repl.status === "PENDING_REVIEW" ? "APPROVED_FOR_DISPATCH" : repl.status);
+    const current = String(repl.status || "PENDING").toUpperCase();
+    setReviewStatus(current === "PENDING" ? "APPROVED" : current);
     setReviewAdminNotes(repl.adminNotes || "");
+    setDispatchCarrier(repl.carrier || "");
+    setDispatchTracking(repl.trackingNumber || "");
+    setDispatchNotes(repl.replacementAdminNotes || "");
     setReviewFeedback(null);
   };
 
   const handleCloseReviewModal = () => {
-    if (isSubmittingReview) return;
+    if (isSubmittingReview || isDispatching) return;
     setSelectedReplacement(null);
     setReviewFeedback(null);
   };
 
-  const handleSubmitReview = async (e?: any) => {
+  const handleSubmitReview = async (e?: React.FormEvent) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (!selectedReplacement || isSubmittingReview) return;
+    if (!selectedReplacement || isSubmittingReview || isDispatching) return;
 
-    if (!reviewAdminNotes.trim() || reviewAdminNotes.trim().length < 2) {
+    const trimmedNotes = reviewAdminNotes.trim();
+    if (!trimmedNotes || trimmedNotes.length < 2) {
       setReviewFeedback({
         type: "error",
         message: "Please enter at least 2 characters for administrative review notes.",
@@ -133,42 +150,127 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
     setReviewFeedback(null);
 
     try {
-      const res = await reviewAdminReplacement(selectedReplacement.orderNumber, {
+      const claimId = String(selectedReplacement.claimId || selectedReplacement.id);
+      const res = await reviewAdminReplacement(claimId, {
         status: reviewStatus,
-        adminNotes: reviewAdminNotes.trim(),
+        adminNotes: trimmedNotes,
       });
 
       if (res && res.success) {
-        setReviewFeedback({
-          type: "success",
-          message: `Replacement request for Order #${selectedReplacement.orderNumber} successfully updated to ${reviewStatus}.`,
-        });
-        toast.success(`Replacement request for Order #${selectedReplacement.orderNumber} successfully updated.`);
-        fetchReplacements();
-        setTimeout(() => {
-          setSelectedReplacement(null);
-          setReviewFeedback(null);
-        }, 1200);
+        const updatedClaim = res.claim || {};
+        const createdReplacement = res.replacement || null;
+        setSelectedReplacement((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                ...updatedClaim,
+                status: updatedClaim.status || reviewStatus,
+                adminNotes: updatedClaim.adminNotes ?? trimmedNotes,
+                replacementId:
+                  updatedClaim.replacementId || createdReplacement?.id || prev.replacementId || null,
+                replacementStatus:
+                  updatedClaim.replacementStatus ||
+                  createdReplacement?.status ||
+                  prev.replacementStatus ||
+                  null,
+              }
+            : null,
+        );
+        const msg =
+          res.message ||
+          `Claim ${claimId} for Order #${selectedReplacement.orderNumber} updated to ${reviewStatus}.`;
+        setReviewFeedback({ type: "success", message: msg });
+        toast.success(msg);
+        await fetchReplacements();
       } else {
-        setReviewFeedback({
-          type: "error",
-          message: res?.message || "Failed to update replacement status.",
-        });
-        toast.error(res?.message || "Failed to update replacement status.");
+        const errMsg = res?.error || res?.message || "Failed to update replacement status.";
+        setReviewFeedback({ type: "error", message: errMsg });
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setReviewFeedback({
-        type: "error",
-        message: (err as any)?.message || "An error occurred while updating replacement status.",
-      });
-      toast.error((err as any)?.message || "An error occurred while updating replacement status.");
+      const errMsg = err?.message || "An error occurred while updating replacement status.";
+      setReviewFeedback({ type: "error", message: errMsg });
+      toast.error(errMsg);
     } finally {
       setIsSubmittingReview(false);
     }
   };
 
-  const pendingCount = replacements.filter((r) => r.status === "PENDING_REVIEW").length;
-  const approvedCount = replacements.filter((r) => r.status === "APPROVED_FOR_DISPATCH").length;
+  const handleDispatchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReplacement?.replacementId || isDispatching || isSubmittingReview) return;
+
+    const carrier = dispatchCarrier.trim();
+    const trackingNumber = dispatchTracking.trim();
+    if (carrier.length < 2) {
+      setReviewFeedback({
+        type: "error",
+        message: "Please enter a valid courier carrier name (at least 2 characters).",
+      });
+      return;
+    }
+    if (trackingNumber.length < 3) {
+      setReviewFeedback({
+        type: "error",
+        message: "Please enter a valid tracking / AWB number (at least 3 characters).",
+      });
+      return;
+    }
+
+    setIsDispatching(true);
+    setReviewFeedback(null);
+
+    try {
+      const res = await dispatchAdminReplacement(selectedReplacement.replacementId, {
+        carrier,
+        trackingNumber,
+        notes: dispatchNotes.trim(),
+      });
+
+      if (res && res.success) {
+        const updatedRep = res.replacement || {};
+        setSelectedReplacement((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                status: "REPLACED",
+                replacementStatus: updatedRep.status || "DISPATCHED",
+                carrier: updatedRep.carrier || carrier,
+                trackingNumber: updatedRep.trackingNumber || trackingNumber,
+                dispatchedAt: updatedRep.dispatchedAt || new Date().toISOString(),
+              }
+            : null,
+        );
+        const msg = res.message || `Replacement dispatched via ${carrier} (AWB: ${trackingNumber}).`;
+        setReviewFeedback({ type: "success", message: msg });
+        toast.success(msg);
+        await fetchReplacements();
+      } else {
+        const errMsg = res?.error || res?.message || "Failed to dispatch replacement.";
+        setReviewFeedback({ type: "error", message: errMsg });
+        toast.error(errMsg);
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || "An error occurred while dispatching replacement.";
+      setReviewFeedback({ type: "error", message: errMsg });
+      toast.error(errMsg);
+    } finally {
+      setIsDispatching(false);
+    }
+  };
+
+  const totalClaimsCount = summaryCounts?.["all"] ?? pagination.totalItems ?? replacements.length;
+  const pendingCount =
+    summaryCounts?.["PENDING"] ??
+    replacements.filter((r) => String(r.status || "").toUpperCase() === "PENDING").length;
+  const fulfilledCount =
+    summaryCounts !== null
+      ? Number(summaryCounts["APPROVED"] ?? 0) + Number(summaryCounts["REPLACED"] ?? 0)
+      : replacements.filter((r) => {
+          const st = String(r.status || "").toUpperCase();
+          return st === "APPROVED" || st === "REPLACED";
+        }).length;
+
   const hasActiveFilters = Boolean(searchQuery || statusFilter !== "all");
 
   const clearAllFilters = () => {
@@ -181,18 +283,21 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
     () => [
       {
         id: "orderNumber",
-        header: "Order Number",
+        header: "Order & Claim",
         cell: ({ row }) => {
           const repl = row.original;
           return (
-            <button
-              type="button"
-              className="font-mono text-xs font-semibold text-primary hover:underline"
-              onClick={() => onNavigateOrders && onNavigateOrders(repl.orderNumber)}
-              title="Navigate to Order Details"
-            >
-              {repl.orderNumber}
-            </button>
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                className="font-mono text-xs font-semibold text-primary hover:underline"
+                onClick={() => onNavigateOrders && onNavigateOrders(repl.orderNumber)}
+                title="Navigate to Order Details"
+              >
+                {repl.orderNumber}
+              </button>
+              <div className="font-mono text-[11px] text-muted-foreground">{repl.id}</div>
+            </div>
           );
         },
       },
@@ -208,14 +313,17 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
             repl.customerEmail ||
             "Verified Customer";
           const customerEmail = repl.customerEmail || repl.customer?.email || "";
+          const customerPhone = repl.customerPhone || repl.customer?.phone || "";
+          const companyName = repl.companyName || repl.customer?.companyName || "";
           return (
             <div className="space-y-0.5">
               <div className="font-medium text-foreground">{customerName}</div>
-              {repl.customer?.companyName && (
-                <div className="text-xs text-muted-foreground">{repl.customer.companyName}</div>
-              )}
+              {companyName && <div className="text-xs text-muted-foreground">{companyName}</div>}
               {customerEmail && (
                 <div className="text-xs text-muted-foreground">{customerEmail}</div>
+              )}
+              {customerPhone && (
+                <div className="text-xs text-muted-foreground">{customerPhone}</div>
               )}
             </div>
           );
@@ -230,7 +338,7 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
             <span className="whitespace-nowrap text-xs text-muted-foreground">
               {repl.deliveryDate
                 ? new Date(repl.deliveryDate).toLocaleDateString("en-IN")
-                : "Unverified"}
+                : repl.orderStatus || "Pending Delivery"}
             </span>
           );
         },
@@ -240,6 +348,9 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         header: "7-Day Eligibility",
         cell: ({ row }) => {
           const repl = row.original;
+          if (!repl.deliveryDate) {
+            return <StatusBadge tone="neutral" label="Pre-Delivery" />;
+          }
           return repl.isWithinWindow ? (
             <StatusBadge tone="success" label="Within 7 Days" />
           ) : (
@@ -252,17 +363,26 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         header: "Reason & Items",
         cell: ({ row }) => {
           const repl = row.original;
+          const evidenceCount = Array.isArray(repl.evidence) ? repl.evidence.length : 0;
           return (
-            <div className="max-w-[240px] space-y-0.5 text-sm">
-              <div className="font-medium text-foreground">{repl.reason}</div>
+            <div className="max-w-[260px] space-y-1 text-sm">
+              <div className="font-medium text-foreground">{repl.reason || repl.description}</div>
               {repl.productName && (
                 <div className="text-xs text-muted-foreground">
-                  {repl.productName} {repl.quantity ? `(×${repl.quantity})` : ""}
+                  {repl.productName}
+                  {repl.sku ? ` (${repl.sku})` : ""}
+                  {repl.quantity ? ` ×${repl.quantity}` : ""}
                 </div>
               )}
-              {repl.items && repl.items.length > 0 && (
-                <div className="text-xs text-muted-foreground">
-                  {repl.items.map((it: any) => `${it.productName} (×${it.quantity})`).join(", ")}
+              {repl.trackingNumber && (
+                <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400">
+                  {repl.carrier || "Courier"}: {repl.trackingNumber}
+                </div>
+              )}
+              {evidenceCount > 0 && (
+                <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <Paperclip className="h-3 w-3" aria-hidden="true" />
+                  <span>{evidenceCount} evidence file{evidenceCount === 1 ? "" : "s"}</span>
                 </div>
               )}
             </div>
@@ -273,15 +393,22 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         id: "status",
         header: "Status",
         cell: ({ row }) => (
-          <StatusBadge
-            status={row.original.status}
-            label={String(row.original.status || "").replace(/_/g, " ")}
-          />
+          <div className="space-y-1">
+            <StatusBadge
+              status={row.original.status}
+              label={String(row.original.status || "").replace(/_/g, " ")}
+            />
+            {row.original.replacementStatus && (
+              <div className="text-[11px] font-medium text-muted-foreground">
+                Dispatch: {row.original.replacementStatus}
+              </div>
+            )}
+          </div>
         ),
       },
       {
         id: "requestedAt",
-        header: "Requested At",
+        header: "Submitted At",
         cell: ({ row }) => {
           const repl = row.original;
           return (
@@ -305,7 +432,7 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                 variant="outline"
                 size="sm"
                 onClick={() => handleOpenReviewModal(repl)}
-                data-testid={`review-replacement-btn-${repl.orderNumber}`}
+                data-testid={`review-replacement-btn-${repl.id}`}
               >
                 Review
               </Button>
@@ -314,14 +441,23 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         },
       },
     ],
-    [onNavigateOrders]
+    [onNavigateOrders],
+  );
+
+  const canDispatch = Boolean(
+    selectedReplacement &&
+      selectedReplacement.replacementId &&
+      selectedReplacement.status === "APPROVED" &&
+      selectedReplacement.replacementStatus !== "DISPATCHED" &&
+      selectedReplacement.replacementStatus !== "DELIVERED" &&
+      selectedReplacement.replacementStatus !== "CANCELLED",
   );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Component Replacements"
-        description="Manage 7-day hardware replacement requests, inspect damage documentation, and issue warehouse dispatch approvals."
+        description="Manage 7-day hardware replacement claims, inspect customer damage evidence, and authorize warehouse dispatch."
         actions={
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="font-medium">
@@ -331,7 +467,7 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
               type="button"
               variant="outline"
               size="sm"
-              onClick={fetchReplacements}
+              onClick={() => void fetchReplacements()}
               disabled={replacementsLoading}
             >
               <RefreshCw
@@ -349,9 +485,12 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         role="status"
         className="flex items-start gap-3 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3.5 text-sm text-foreground"
       >
-        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+        <ShieldCheck
+          className="mt-0.5 h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400"
+          aria-hidden="true"
+        />
         <div className="leading-relaxed">
-          <strong className="font-semibold">HV VERTEX Replacement-Only Policy:</strong> Customers are entitled to component replacements within 7 days of verified delivery. HV VERTEX operates exclusively on a component replacement model and does not issue financial refunds. All approved claims are fulfilled through expedited warehouse replacement dispatch.
+          <strong className="font-semibold">HV VERTEX Replacement-Only Policy:</strong> Customers are entitled to component replacements within 7 days of verified delivery. Approved damage claims generate a warehouse replacement consignment that is tracked through courier dispatch.
         </div>
       </div>
 
@@ -359,8 +498,8 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
           label="Total Replacement Claims"
-          value={replacements.length.toLocaleString("en-IN")}
-          hint="Lifetime registered claims"
+          value={totalClaimsCount.toLocaleString("en-IN")}
+          hint="Live claims in PostgreSQL"
           icon={RefreshCw}
           loading={replacementsLoading && !replacements.length}
         />
@@ -372,9 +511,9 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
           loading={replacementsLoading && !replacements.length}
         />
         <StatCard
-          label="Approved for Dispatch"
-          value={approvedCount.toLocaleString("en-IN")}
-          hint="Warehouse consignment authorized"
+          label="Approved & Replaced"
+          value={fulfilledCount.toLocaleString("en-IN")}
+          hint="Authorized or dispatched consignments"
           icon={CheckCircle2}
           changeTone="positive"
           loading={replacementsLoading && !replacements.length}
@@ -388,12 +527,12 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
           setSearchQuery(val);
           setReplPage(1);
         }}
-        searchPlaceholder="Search by order number (VTX-...), customer name, or reason..."
+        searchPlaceholder="Search by order number (VTX-...), customer, SKU, tracking, or reason..."
         searchLabel="Search replacement records"
         hasActiveFilters={hasActiveFilters}
         onClearFilters={clearAllFilters}
         filters={
-          <div className="w-full sm:w-[220px]">
+          <div className="w-full sm:w-[230px]">
             <select
               className="h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
               value={statusFilter}
@@ -403,11 +542,12 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
               }}
               aria-label="Filter replacements by status"
             >
-              <option value="all">All Request Statuses</option>
-              <option value="PENDING_REVIEW">Pending Review</option>
-              <option value="IN_REVIEW">In Review</option>
-              <option value="APPROVED_FOR_DISPATCH">Approved for Dispatch</option>
+              <option value="all">All Claim Statuses</option>
+              <option value="PENDING">Pending Review</option>
+              <option value="APPROVED">Approved (Dispatch Pending)</option>
+              <option value="REPLACED">Replaced / Dispatched</option>
               <option value="REJECTED">Rejected</option>
+              <option value="REFUNDED">Refunded Exception</option>
             </select>
           </div>
         }
@@ -417,14 +557,14 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         <ErrorState
           title="Could not load replacement requests"
           message={error}
-          onRetry={fetchReplacements}
+          onRetry={() => void fetchReplacements()}
         />
       )}
 
       {/* Replacement Requests Table */}
       <DataTable
         columns={columns}
-        data={paginatedReplacements}
+        data={replacements}
         loading={replacementsLoading}
         skeletonRows={4}
         ariaLabel="Replacements table"
@@ -432,15 +572,15 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         emptyDescription={
           hasActiveFilters
             ? "No replacement requests match the current filters."
-            : "No customer replacement requests are currently registered."
+            : "No customer replacement claims are currently registered in the database."
         }
         onClearFilters={hasActiveFilters ? clearAllFilters : undefined}
         getRowId={(row) => row.id || row.orderNumber}
         pagination={{
           page: replPage,
           limit: replPageSize,
-          totalItems: filteredReplacements.length,
-          totalPages: Math.ceil(filteredReplacements.length / replPageSize) || 1,
+          totalItems: pagination.totalItems,
+          totalPages: pagination.totalPages,
         }}
         pageSizeOptions={[10, 25, 50]}
         onPageChange={setReplPage}
@@ -450,7 +590,7 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
         }}
       />
 
-      {/* Replacement Review Dialog */}
+      {/* Replacement Review & Dispatch Dialog */}
       <Dialog
         open={Boolean(selectedReplacement)}
         onOpenChange={(open) => !open && handleCloseReviewModal()}
@@ -464,10 +604,10 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
             <>
               <DialogHeader className="border-b border-border pb-4">
                 <DialogTitle id="replacement-modal-title">
-                  Review Replacement: Order #{selectedReplacement.orderNumber}
+                  Review Claim {selectedReplacement.id} — Order #{selectedReplacement.orderNumber}
                 </DialogTitle>
                 <DialogDescription>
-                  Inspect customer damage claim details and authorize warehouse replacement dispatch.
+                  Inspect customer damage claim details, evidence references, and dispatch replacement consignments.
                 </DialogDescription>
               </DialogHeader>
 
@@ -498,13 +638,17 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                     <div className="font-semibold text-foreground">
                       {selectedReplacement.customerName ||
                         selectedReplacement.customer?.fullName ||
-                        selectedReplacement.customer?.email ||
                         selectedReplacement.customerEmail ||
                         "Verified Customer"}
                     </div>
                     {(selectedReplacement.customerEmail || selectedReplacement.customer?.email) && (
                       <div className="text-xs text-muted-foreground">
                         {selectedReplacement.customerEmail || selectedReplacement.customer?.email}
+                      </div>
+                    )}
+                    {(selectedReplacement.customerPhone || selectedReplacement.customer?.phone) && (
+                      <div className="text-xs text-muted-foreground">
+                        {selectedReplacement.customerPhone || selectedReplacement.customer?.phone}
                       </div>
                     )}
                   </div>
@@ -517,13 +661,15 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                             month: "short",
                             day: "numeric",
                           })
-                        : "Unverified"}
+                        : selectedReplacement.orderStatus || "Pending Delivery"}
                     </div>
                   </div>
                   <div>
                     <span className="text-xs text-muted-foreground">7-Day Window Status</span>
                     <div className="pt-0.5">
-                      {selectedReplacement.isWithinWindow ? (
+                      {!selectedReplacement.deliveryDate ? (
+                        <StatusBadge tone="neutral" label="Not Yet Delivered" />
+                      ) : selectedReplacement.isWithinWindow ? (
                         <StatusBadge tone="success" label="Within 7-Day Window" />
                       ) : (
                         <StatusBadge tone="danger" label="Expired (Post 7 Days)" />
@@ -533,105 +679,245 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-xs font-medium text-muted-foreground">Customer Reason</span>
-                  <p className="text-sm font-semibold text-foreground">{selectedReplacement.reason}</p>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Customer Reason / Damage Description
+                  </span>
+                  <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground">
+                    {selectedReplacement.description || selectedReplacement.reason}
+                  </p>
                 </div>
 
-                {selectedReplacement.details && (
-                  <div className="space-y-1">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Technical / Defect Description
-                    </span>
-                    <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground">
-                      {selectedReplacement.details}
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Claimed Product &amp; Quantity
+                  </span>
+                  <p className="text-sm text-foreground">
+                    <strong>{selectedReplacement.productName || "Ordered Component"}</strong>
+                    {selectedReplacement.variantName ? ` — ${selectedReplacement.variantName}` : ""}
+                    {selectedReplacement.sku ? (
+                      <>
+                        {" "}
+                        <code className="font-mono text-xs text-muted-foreground">
+                          ({selectedReplacement.sku})
+                        </code>
+                      </>
+                    ) : null}
+                    {" — "}Claimed Quantity: <strong>{selectedReplacement.quantity || 1}</strong>
+                    {selectedReplacement.orderedQuantity
+                      ? ` / ${selectedReplacement.orderedQuantity} ordered`
+                      : ""}
+                  </p>
+                </div>
+
+                {/* Claim Evidence References */}
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Submitted Evidence References
+                  </span>
+                  {Array.isArray(selectedReplacement.evidence) &&
+                  selectedReplacement.evidence.length > 0 ? (
+                    <ul
+                      className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3 text-xs"
+                      data-testid="claim-evidence-list"
+                    >
+                      {selectedReplacement.evidence.map((ev: any) => (
+                        <li
+                          key={ev.id}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="font-medium text-foreground">
+                            {ev.originalName} ({ev.mimeType})
+                          </span>
+                          <span className="flex items-center gap-2 text-muted-foreground">
+                            <span>
+                              {formatFileSize(ev.fileSizeBytes)} ·{" "}
+                              {ev.uploadedAt
+                                ? new Date(ev.uploadedAt).toLocaleDateString("en-IN")
+                                : ""}
+                            </span>
+                            {ev.id && (
+                              <a
+                                href={`/api/admin/claims/evidence/${encodeURIComponent(ev.id)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-medium text-primary hover:underline"
+                              >
+                                View
+                              </a>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      No uploaded evidence attachments recorded for this claim.
                     </p>
-                  </div>
-                )}
+                  )}
+                </div>
 
-                {(selectedReplacement.productName ||
-                  (selectedReplacement.items && selectedReplacement.items.length > 0)) && (
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Items Requested for Replacement
-                    </span>
-                    {selectedReplacement.productName && (
-                      <p className="text-sm text-foreground">
-                        <strong>{selectedReplacement.productName}</strong> — Quantity:{" "}
-                        <strong>{selectedReplacement.quantity || 1} units</strong>
-                      </p>
-                    )}
-                    {selectedReplacement.items && selectedReplacement.items.length > 0 && (
-                      <ul className="list-disc space-y-1 pl-5 text-sm text-foreground">
-                        {selectedReplacement.items.map((it: any, idx: number) => (
-                          <li key={idx}>
-                            <strong>{it.productName}</strong>{" "}
-                            <code className="font-mono text-xs text-muted-foreground">({it.sku})</code>{" "}
-                            — Quantity: <strong>{it.quantity}</strong>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-
-                <form onSubmit={handleSubmitReview} className="space-y-4 border-t border-border pt-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="admin-review-status-select">Review Decision Status</Label>
-                    <select
-                      id="admin-review-status-select"
-                      className="h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                      value={reviewStatus}
-                      onChange={(e) => setReviewStatus(e.target.value)}
-                      disabled={isSubmittingReview}
-                      data-testid="admin-review-status-select"
-                    >
-                      <option value="APPROVED_FOR_DISPATCH">APPROVED FOR DISPATCH</option>
-                      <option value="IN_REVIEW">IN REVIEW (Awaiting Inspection)</option>
-                      <option value="REJECTED">REJECTED</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="admin-review-notes">
-                      Administrative Notes &amp; Dispatch Instructions
-                    </Label>
-                    <Textarea
-                      id="admin-review-notes"
-                      rows={3}
-                      placeholder="Document inspection outcome, consignment tracking, or justification..."
-                      value={reviewAdminNotes}
-                      onChange={(e) => setReviewAdminNotes(e.target.value)}
-                      disabled={isSubmittingReview}
-                      data-testid="admin-review-notes-input"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-foreground">
-                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-                    <div>
-                      <strong className="font-semibold">Warehouse Replacement Dispatch:</strong> Approving this request authorizes warehouse packaging and courier dispatch of replacement components. Under HV VERTEX policy, no financial refunds are processed.
+                {/* Linked Warehouse Shipment Details */}
+                {(selectedReplacement.replacementId || selectedReplacement.trackingNumber) && (
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
+                    <div className="flex items-center gap-2 font-semibold text-foreground">
+                      <Truck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        Replacement Record {selectedReplacement.replacementId || ""} —{" "}
+                        {selectedReplacement.replacementStatus || "PROCESSING"}
+                      </span>
                     </div>
+                    {selectedReplacement.trackingNumber && (
+                      <div className="mt-1 text-xs text-foreground">
+                        Carrier: <strong>{selectedReplacement.carrier || "Courier"}</strong> · Tracking:{" "}
+                        <code className="font-mono font-semibold">
+                          {selectedReplacement.trackingNumber}
+                        </code>
+                        {selectedReplacement.dispatchedAt
+                          ? ` · Dispatched ${new Date(
+                              selectedReplacement.dispatchedAt,
+                            ).toLocaleString("en-IN")}`
+                          : ""}
+                      </div>
+                    )}
                   </div>
+                )}
 
-                  <DialogFooter className="gap-2 pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleCloseReviewModal}
-                      disabled={isSubmittingReview}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={isSubmittingReview}
-                      data-testid="confirm-admin-review-btn"
-                    >
-                      {isSubmittingReview ? "Saving Decision..." : "Save Review Decision"}
-                    </Button>
-                  </DialogFooter>
-                </form>
+                {selectedReplacement.status === "REFUNDED" ? (
+                  <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground">
+                    This damage claim was already settled as a refund exception and is locked from replacement status changes.
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSubmitReview}
+                    className="space-y-4 border-t border-border pt-4"
+                  >
+                    <div className="space-y-1.5">
+                      <Label htmlFor="admin-review-status-select">Claim Decision Status</Label>
+                      <select
+                        id="admin-review-status-select"
+                        className="h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                        value={reviewStatus}
+                        onChange={(e) => setReviewStatus(e.target.value)}
+                        disabled={isSubmittingReview || isDispatching}
+                        data-testid="admin-review-status-select"
+                      >
+                        <option value="APPROVED">APPROVED (Create Replacement Record)</option>
+                        <option value="PENDING">PENDING (Hold for Review)</option>
+                        <option value="REJECTED">REJECTED (Decline Claim)</option>
+                        {selectedReplacement.status === "REPLACED" && (
+                          <option value="REPLACED">REPLACED (Dispatched)</option>
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="admin-review-notes">
+                        Administrative Notes &amp; Inspection Outcome
+                      </Label>
+                      <Textarea
+                        id="admin-review-notes"
+                        rows={3}
+                        placeholder="Document inspection outcome, consignment instructions, or rejection reason..."
+                        value={reviewAdminNotes}
+                        onChange={(e) => setReviewAdminNotes(e.target.value)}
+                        disabled={isSubmittingReview || isDispatching}
+                        data-testid="admin-review-notes-input"
+                        required
+                      />
+                    </div>
+
+                    <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-foreground">
+                      <Info
+                        className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <strong className="font-semibold">Replacement Decision:</strong> Saving{" "}
+                        <code>APPROVED</code> updates the claim in Supabase and creates a warehouse replacement record ready for courier dispatch.
+                      </div>
+                    </div>
+
+                    <DialogFooter className="gap-2 pt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleCloseReviewModal}
+                        disabled={isSubmittingReview || isDispatching}
+                      >
+                        Close
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={isSubmittingReview || isDispatching}
+                        data-testid="confirm-admin-review-btn"
+                      >
+                        {isSubmittingReview ? "Saving Decision..." : "Save Review Decision"}
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                )}
+
+                {canDispatch && (
+                  <form
+                    onSubmit={handleDispatchSubmit}
+                    className="space-y-3 rounded-lg border border-border bg-muted/20 p-4"
+                    data-testid="replacement-dispatch-form"
+                  >
+                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Truck className="h-4 w-4 text-primary" />
+                      <span>Dispatch Replacement Package</span>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="dispatch-carrier-input">Courier Carrier</Label>
+                        <Input
+                          id="dispatch-carrier-input"
+                          placeholder="e.g. Blue Dart"
+                          value={dispatchCarrier}
+                          onChange={(e) => setDispatchCarrier(e.target.value)}
+                          disabled={isDispatching || isSubmittingReview}
+                          data-testid="dispatch-carrier-input"
+                          required
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="dispatch-tracking-input">Tracking / AWB Number</Label>
+                        <Input
+                          id="dispatch-tracking-input"
+                          placeholder="e.g. BD-AWB-99102"
+                          value={dispatchTracking}
+                          onChange={(e) => setDispatchTracking(e.target.value)}
+                          disabled={isDispatching || isSubmittingReview}
+                          data-testid="dispatch-tracking-input"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label htmlFor="dispatch-notes-input">Dispatch Notes (Optional)</Label>
+                      <Input
+                        id="dispatch-notes-input"
+                        placeholder="Optional warehouse handover notes"
+                        value={dispatchNotes}
+                        onChange={(e) => setDispatchNotes(e.target.value)}
+                        disabled={isDispatching || isSubmittingReview}
+                        data-testid="dispatch-notes-input"
+                      />
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        type="submit"
+                        disabled={isDispatching || isSubmittingReview}
+                        data-testid="confirm-replacement-dispatch-btn"
+                      >
+                        {isDispatching ? "Dispatching..." : "Dispatch Replacement"}
+                      </Button>
+                    </div>
+                  </form>
+                )}
               </div>
             </>
           )}

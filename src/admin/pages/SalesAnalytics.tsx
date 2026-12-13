@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo } from "react";
+import React, { Suspense, lazy, useState, useEffect, useMemo, useCallback } from "react";
 import {
   AlertTriangle,
   Award,
@@ -8,9 +8,11 @@ import {
   Download,
   IndianRupee,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
   TrendingUp,
   Truck,
+  Users,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -37,13 +39,11 @@ import {
   type AdminColumnDef,
 } from "../components/ui";
 import {
-  getAdminOrders,
-  getAdminProducts,
-  getAdminCategories,
+  getAdminAnalyticsSales,
+  getAdminAnalyticsProducts,
 } from "../services/adminApi";
 import { useToast } from "../context/ToastContext";
 import { formatINR } from "../utils/formatters";
-import type { Order, Product, ProductCategory } from "../types";
 
 const DashboardRevenueChart = lazy(
   () => import("../components/DashboardRevenueChart"),
@@ -61,7 +61,7 @@ type DatePreset =
   | "year"
   | "all"
   | "custom";
-type Granularity = "daily" | "weekly" | "monthly";
+type Granularity = "daily" | "weekly" | "monthly" | "yearly";
 
 interface ProductSalesMetric {
   id: string;
@@ -79,9 +79,7 @@ export default function SalesAnalytics({
   onNavigateOrders,
 }: SalesAnalyticsProps) {
   const toast = useToast();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,7 +92,7 @@ export default function SalesAnalytics({
   const [chartGranularity, setChartGranularity] =
     useState<Granularity>("daily");
 
-  // Product Search / Filter / Pagination
+  // Product Search / Filter / Pagination (server-aggregated)
   const [productSearch, setProductSearch] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [productSortBy, setProductSortBy] = useState<
@@ -104,471 +102,176 @@ export default function SalesAnalytics({
   const [productPage, setProductPage] = useState<number>(1);
   const [productPageSize, setProductPageSize] = useState<number>(10);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const [ordRes, prodRes, catRes] = await Promise.all([
-        getAdminOrders({ page: 1, limit: 50 }).catch(() => ({ orders: [] })),
-        getAdminProducts({ limit: 100, officialOnly: true }).catch(() => ({
-          products: [],
-        })),
-        getAdminCategories().catch(() => ({ categories: [] })),
-      ]);
-      const rawProducts: Product[] = prodRes?.products || [];
-      setOrders(ordRes?.orders || []);
-      setProducts(
-        rawProducts.filter((p: any) => p.isOfficialCatalog !== false),
-      );
-      setCategories(catRes?.categories || []);
+      const res = await getAdminAnalyticsSales({
+        preset: datePreset,
+        ...(datePreset === "custom" && customStartDate ? { startDate: customStartDate } : {}),
+        ...(datePreset === "custom" && customEndDate ? { endDate: customEndDate } : {}),
+        granularity: chartGranularity,
+        ...(productSearch.trim() ? { productSearch: productSearch.trim() } : {}),
+        ...(categoryFilter !== "all" ? { category: categoryFilter } : {}),
+        sortBy: productSortBy,
+        sortOrder,
+        page: productPage,
+        limit: productPageSize,
+      });
+      setAnalytics(res);
     } catch (err: any) {
+      setAnalytics(null);
       setError(err?.message || "Failed to load sales analytics data.");
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  // Compute effective date boundary
-  const dateRange = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      0,
-      0,
-      0,
-      0,
-    );
-    const endOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      23,
-      59,
-      59,
-      999,
-    );
-
-    if (datePreset === "today") {
-      return { start: startOfToday, end: endOfToday, label: "Today" };
-    }
-    if (datePreset === "7d") {
-      const d = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      d.setHours(0, 0, 0, 0);
-      return { start: d, end: endOfToday, label: "Last 7 Days" };
-    }
-    if (datePreset === "30d") {
-      const d = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      d.setHours(0, 0, 0, 0);
-      return { start: d, end: endOfToday, label: "Last 30 Days" };
-    }
-    if (datePreset === "month") {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      return { start, end: endOfToday, label: "This Month" };
-    }
-    if (datePreset === "year") {
-      const start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
-      return { start, end: endOfToday, label: "This Year" };
-    }
-    if (datePreset === "custom") {
-      const start = customStartDate
-        ? new Date(`${customStartDate}T00:00:00`)
-        : new Date(0);
-      const end = customEndDate
-        ? new Date(`${customEndDate}T23:59:59.999`)
-        : endOfToday;
-      return {
-        start,
-        end,
-        label: `${customStartDate || "Beginning"} to ${customEndDate || "Present"}`,
-      };
-    }
-    return {
-      start: new Date(0),
-      end: new Date(3000, 0, 1),
-      label: "All Time",
-    };
-  }, [datePreset, customStartDate, customEndDate]);
-
-  // Filter orders by date range
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      const orderDate = new Date(o.createdAt || Date.now());
-      return orderDate >= dateRange.start && orderDate <= dateRange.end;
-    });
-  }, [orders, dateRange]);
-
-  // Core Executive KPIs
-  const kpis = useMemo(() => {
-    let totalRevenue = 0;
-    const totalOrders = filteredOrders.length;
-    let deliveredOrders = 0;
-    let shippedOrders = 0;
-    let pendingOrders = 0;
-    let cancelledOrders = 0;
-
-    for (const o of filteredOrders) {
-      const status = String(o.status || "").toUpperCase();
-      const amount = Number(o.totalAmount || 0);
-
-      if (status === "DELIVERED") {
-        deliveredOrders++;
-        totalRevenue += amount;
-      } else if (status === "SHIPPED") {
-        shippedOrders++;
-        totalRevenue += amount;
-      } else if (status === "CANCELLED") {
-        cancelledOrders++;
-      } else {
-        pendingOrders++;
-        totalRevenue += amount;
-      }
-    }
-
-    const nonCancelledOrders = totalOrders - cancelledOrders;
-    const averageOrderValue =
-      nonCancelledOrders > 0 ? totalRevenue / nonCancelledOrders : 0;
-    const netRevenue = totalRevenue;
-
-    return {
-      totalRevenue,
-      netRevenue,
-      totalOrders,
-      averageOrderValue,
-      deliveredOrders,
-      shippedOrders,
-      pendingOrders,
-      cancelledOrders,
-    };
-  }, [filteredOrders]);
-
-  // Daily, Weekly, Monthly Chart Data Points
-  const chartData = useMemo(() => {
-    const validOrders = filteredOrders.filter(
-      (o) => String(o.status || "").toUpperCase() !== "CANCELLED",
-    );
-
-    if (validOrders.length === 0) {
-      return [];
-    }
-
-    const groups = new Map<
-      string,
-      {
-        key: string;
-        label: string;
-        revenue: number;
-        orderCount: number;
-        timestamp: number;
-      }
-    >();
-
-    for (const o of validOrders) {
-      const d = new Date(o.createdAt || Date.now());
-      let key = "";
-      let label = "";
-
-      if (chartGranularity === "daily") {
-        key = d.toISOString().slice(0, 10);
-        label = d.toLocaleDateString("en-IN", {
-          month: "short",
-          day: "numeric",
-        });
-      } else if (chartGranularity === "weekly") {
-        const day = d.getDay();
-        const diff = d.getDate() - day;
-        const weekStart = new Date(d);
-        weekStart.setDate(diff);
-        key = weekStart.toISOString().slice(0, 10);
-        label = `Wk ${weekStart.toLocaleDateString("en-IN", {
-          month: "short",
-          day: "numeric",
-        })}`;
-      } else {
-        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-        label = d.toLocaleDateString("en-IN", {
-          month: "short",
-          year: "2-digit",
-        });
-      }
-
-      const existing = groups.get(key) || {
-        key,
-        label,
-        revenue: 0,
-        orderCount: 0,
-        timestamp: d.getTime(),
-      };
-      existing.revenue += Number(o.totalAmount || 0);
-      existing.orderCount += 1;
-      groups.set(key, existing);
-    }
-
-    return Array.from(groups.values()).sort((a, b) =>
-      a.key.localeCompare(b.key),
-    );
-  }, [filteredOrders, chartGranularity]);
-
-  // Product Sales, Category contribution, Best & Least selling
-  const productAnalytics = useMemo(() => {
-    const productMap = new Map<
-      string,
-      {
-        id: string;
-        name: string;
-        sku: string;
-        categoryName: string;
-        unitsSold: number;
-        revenue: number;
-        orderCount: number;
-      }
-    >();
-
-    for (const p of products) {
-      productMap.set(p.id, {
-        id: p.id,
-        name: p.name,
-        sku: p.sku || (p.variants && p.variants[0]?.sku) || "SKU-GEN",
-        categoryName: p.category?.name || "General",
-        unitsSold: 0,
-        revenue: 0,
-        orderCount: 0,
-      });
-    }
-
-    const validOrders = filteredOrders.filter(
-      (o) => String(o.status || "").toUpperCase() !== "CANCELLED",
-    );
-
-    let totalCatalogRevenue = 0;
-    let totalUnitsSold = 0;
-
-    for (const o of validOrders) {
-      for (const it of o.items || []) {
-        const qty = Number(it.quantity) || 1;
-        const price = Number(it.unitPrice) || Number(it.price) || 0;
-        const lineTot = Number(it.lineTotal) || qty * price;
-
-        totalUnitsSold += qty;
-        totalCatalogRevenue += lineTot;
-
-        let prodId = it.productId;
-        if (!prodId || !productMap.has(prodId)) {
-          const match = products.find(
-            (p) =>
-              p.name.toLowerCase() ===
-                String(it.productName || "").toLowerCase() ||
-              (it.sku && p.sku?.toLowerCase() === it.sku.toLowerCase()),
-          );
-          if (match) prodId = match.id;
-        }
-
-        if (prodId && productMap.has(prodId)) {
-          const record = productMap.get(prodId)!;
-          record.unitsSold += qty;
-          record.revenue += lineTot;
-          record.orderCount += 1;
-        } else {
-          const customKey = it.sku || it.productName || `item-${Date.now()}`;
-          const existing = productMap.get(customKey) || {
-            id: customKey,
-            name: it.productName || "Component",
-            sku: it.sku || "SKU-GEN",
-            categoryName: "Industrial Supplies",
-            unitsSold: 0,
-            revenue: 0,
-            orderCount: 0,
-          };
-          existing.unitsSold += qty;
-          existing.revenue += lineTot;
-          existing.orderCount += 1;
-          productMap.set(customKey, existing);
-        }
-      }
-    }
-
-    const allProductSales: ProductSalesMetric[] = Array.from(
-      productMap.values(),
-    ).map((p) => ({
-      ...p,
-      averagePrice: p.unitsSold > 0 ? p.revenue / p.unitsSold : 0,
-      sharePercent:
-        totalCatalogRevenue > 0 ? (p.revenue / totalCatalogRevenue) * 100 : 0,
-    }));
-
-    const bestSelling = [...allProductSales]
-      .filter((p) => p.unitsSold > 0)
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
-
-    const leastSelling = [...allProductSales]
-      .sort((a, b) => {
-        if (a.unitsSold !== b.unitsSold) return a.unitsSold - b.unitsSold;
-        return a.revenue - b.revenue;
-      })
-      .slice(0, 5);
-
-    const categoryMap = new Map<
-      string,
-      {
-        categoryName: string;
-        revenue: number;
-        unitsSold: number;
-        orderCount: number;
-      }
-    >();
-    for (const p of allProductSales) {
-      if (p.unitsSold <= 0) continue;
-      const cat = p.categoryName || "General";
-      const existing = categoryMap.get(cat) || {
-        categoryName: cat,
-        revenue: 0,
-        unitsSold: 0,
-        orderCount: 0,
-      };
-      existing.revenue += p.revenue;
-      existing.unitsSold += p.unitsSold;
-      existing.orderCount += p.orderCount;
-      categoryMap.set(cat, existing);
-    }
-
-    const categorySales = Array.from(categoryMap.values())
-      .map((c) => ({
-        ...c,
-        sharePercent:
-          totalCatalogRevenue > 0
-            ? (c.revenue / totalCatalogRevenue) * 100
-            : 0,
-      }))
-      .sort((a, b) => b.revenue - a.revenue);
-
-    return {
-      allProductSales,
-      bestSelling,
-      leastSelling,
-      categorySales,
-      totalCatalogRevenue,
-      totalUnitsSold,
-    };
-  }, [filteredOrders, products]);
-
-  // Filtered and sorted product sales table
-  const displayProductSales = useMemo(() => {
-    let list = [...productAnalytics.allProductSales];
-
-    if (productSearch.trim()) {
-      const q = productSearch.toLowerCase().trim();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
-      );
-    }
-
-    if (categoryFilter !== "all") {
-      list = list.filter(
-        (p) => p.categoryName.toLowerCase() === categoryFilter.toLowerCase(),
-      );
-    }
-
-    list.sort((a, b) => {
-      let cmp = 0;
-      if (productSortBy === "revenue") cmp = a.revenue - b.revenue;
-      else if (productSortBy === "units") cmp = a.unitsSold - b.unitsSold;
-      else cmp = a.name.localeCompare(b.name);
-      return sortOrder === "desc" ? -cmp : cmp;
-    });
-
-    return list;
   }, [
-    productAnalytics.allProductSales,
+    datePreset,
+    customStartDate,
+    customEndDate,
+    chartGranularity,
     productSearch,
     categoryFilter,
     productSortBy,
     sortOrder,
+    productPage,
+    productPageSize,
   ]);
 
-  const paginatedProductSales = useMemo(() => {
-    return displayProductSales.slice(
-      (productPage - 1) * productPageSize,
-      productPage * productPageSize,
-    );
-  }, [displayProductSales, productPage, productPageSize]);
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
-  // Prepaid vs COD Analysis
-  const paymentBreakdown = useMemo(() => {
-    let prepaidOrders = 0;
-    let prepaidRevenue = 0;
-    let codOrders = 0;
-    let codRevenue = 0;
-
-    for (const o of filteredOrders) {
-      if (String(o.status || "").toUpperCase() === "CANCELLED") continue;
-      const method = String(o.paymentMethod || "").toUpperCase();
-      const amount = Number(o.totalAmount || 0);
-
-      if (method.includes("COD") || method.includes("CASH ON DELIVERY")) {
-        codOrders++;
-        codRevenue += amount;
-      } else {
-        prepaidOrders++;
-        prepaidRevenue += amount;
-      }
+  const dateRangeLabel = useMemo(() => {
+    if (analytics?.dateRange?.label) return analytics.dateRange.label;
+    if (datePreset === "today") return "Today";
+    if (datePreset === "7d") return "Last 7 Days";
+    if (datePreset === "30d") return "Last 30 Days";
+    if (datePreset === "month") return "This Month";
+    if (datePreset === "year") return "This Year";
+    if (datePreset === "custom") {
+      return `${customStartDate || "Beginning"} to ${customEndDate || "Present"}`;
     }
+    return "All Time";
+  }, [analytics?.dateRange?.label, datePreset, customStartDate, customEndDate]);
 
-    const totalOrdersCount = prepaidOrders + codOrders;
-    const totalRev = prepaidRevenue + codRevenue;
+  const kpis = analytics?.kpis || {
+    totalOrders: 0,
+    activeOrders: 0,
+    paidOrders: 0,
+    pendingPaymentOrders: 0,
+    deliveredOrders: 0,
+    shippedOrders: 0,
+    pendingOrders: 0,
+    cancelledOrders: 0,
+    refundedOrders: 0,
+    grossRevenue: 0,
+    netRevenue: 0,
+    paidRevenue: 0,
+    pendingRevenue: 0,
+    cancelledAmount: 0,
+    refundedOrderAmount: 0,
+    averageOrderValue: 0,
+    cancellationRate: 0,
+  };
 
-    const prepaidShare = totalRev > 0 ? (prepaidRevenue / totalRev) * 100 : 0;
-    const codShare = totalRev > 0 ? (codRevenue / totalRev) * 100 : 0;
+  const chartData = useMemo(
+    () => (Array.isArray(analytics?.timeSeries) ? analytics.timeSeries : []),
+    [analytics?.timeSeries],
+  );
 
-    return {
-      prepaidOrders,
-      prepaidRevenue,
-      codOrders,
-      codRevenue,
-      prepaidShare,
-      codShare,
-      totalOrdersCount,
-      totalRev,
-    };
-  }, [filteredOrders]);
+  const categorySales = useMemo(
+    () => (Array.isArray(analytics?.categorySales) ? analytics.categorySales : []),
+    [analytics?.categorySales],
+  );
 
-  // Cancellation Analysis
-  const cancellationAnalysis = useMemo(() => {
-    const totalOrdersCount = filteredOrders.length;
-    let cancelledOrdersCount = 0;
-    let lostRevenue = 0;
+  const bestSelling: ProductSalesMetric[] = useMemo(
+    () => (Array.isArray(analytics?.topSelling) ? analytics.topSelling : []),
+    [analytics?.topSelling],
+  );
 
-    for (const o of filteredOrders) {
-      const status = String(o.status || "").toUpperCase();
-      const amount = Number(o.totalAmount || 0);
+  const leastSelling: ProductSalesMetric[] = useMemo(
+    () => (Array.isArray(analytics?.leastSelling) ? analytics.leastSelling : []),
+    [analytics?.leastSelling],
+  );
 
-      if (status === "CANCELLED") {
-        cancelledOrdersCount++;
-        lostRevenue += amount;
-      }
-    }
+  const paginatedProductSales: ProductSalesMetric[] = useMemo(
+    () => (Array.isArray(analytics?.productSales) ? analytics.productSales : []),
+    [analytics?.productSales],
+  );
 
-    const cancellationRate =
-      totalOrdersCount > 0
-        ? (cancelledOrdersCount / totalOrdersCount) * 100
-        : 0;
+  const productPagination = analytics?.productPagination || {
+    page: productPage,
+    limit: productPageSize,
+    totalItems: paginatedProductSales.length,
+    totalPages: Math.max(1, Math.ceil(paginatedProductSales.length / productPageSize)),
+  };
 
-    return {
-      totalOrdersCount,
-      cancelledOrdersCount,
-      lostRevenue,
-      cancellationRate,
-    };
-  }, [filteredOrders]);
+  const allProductSalesCount = Number(
+    analytics?.allProductSalesCount ?? productPagination.totalItems ?? paginatedProductSales.length,
+  );
+
+  const categoriesList: string[] = useMemo(
+    () => (Array.isArray(analytics?.categoriesList) ? analytics.categoriesList : []),
+    [analytics?.categoriesList],
+  );
+
+  const paymentBreakdown = analytics?.paymentBreakdown || {
+    prepaidOrders: 0,
+    prepaidRevenue: 0,
+    prepaidShare: 0,
+    codOrders: 0,
+    codRevenue: 0,
+    codShare: 0,
+    totalOrdersCount: 0,
+    totalRevenue: 0,
+  };
+
+  const refunds = analytics?.refunds || {
+    totalRefunds: 0,
+    successfulRefunds: 0,
+    pendingRefunds: 0,
+    failedRefunds: 0,
+    totalRefundedAmount: 0,
+    pendingRefundAmount: 0,
+    failedRefundAmount: 0,
+  };
+
+  const customers = analytics?.customers || {
+    totalRegisteredCustomers: 0,
+    individualCustomers: 0,
+    b2bCustomers: 0,
+    activeCustomers: 0,
+    newCustomersInRange: 0,
+    orderingCustomersInRange: 0,
+    repeatCustomersInRange: 0,
+    topCustomers: [],
+  };
 
   // Exportable Sales Reports (RFC 4180 Compliant CSV Download)
-  const handleExportSalesReport = () => {
+  const handleExportSalesReport = async () => {
+    let exportProducts = paginatedProductSales;
+    if (productPagination.totalItems > paginatedProductSales.length) {
+      try {
+        const fullProdRes = await getAdminAnalyticsProducts({
+          preset: datePreset,
+          ...(datePreset === "custom" && customStartDate ? { startDate: customStartDate } : {}),
+          ...(datePreset === "custom" && customEndDate ? { endDate: customEndDate } : {}),
+          ...(productSearch.trim() ? { search: productSearch.trim() } : {}),
+          ...(categoryFilter !== "all" ? { category: categoryFilter } : {}),
+          sortBy: productSortBy,
+          sortOrder,
+          page: 1,
+          limit: 200,
+        });
+        if (Array.isArray(fullProdRes?.productSales)) {
+          exportProducts = fullProdRes.productSales;
+        }
+      } catch {
+        // Fall back to currently loaded page rows if export detail fetch fails
+      }
+    }
+
     const escapeCsv = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
     const lines: string[] = [];
 
@@ -577,14 +280,23 @@ export default function SalesAnalytics({
       `${escapeCsv("Generated Date:")},${escapeCsv(new Date().toISOString())}`,
     );
     lines.push(
-      `${escapeCsv("Selected Timeframe:")},${escapeCsv(dateRange.label)}`,
+      `${escapeCsv("Selected Timeframe:")},${escapeCsv(dateRangeLabel)}`,
     );
     lines.push("");
 
     lines.push(escapeCsv("EXECUTIVE METRICS"));
     lines.push(`${escapeCsv("Metric")},${escapeCsv("Value")}`);
     lines.push(
-      `${escapeCsv("Gross Revenue")},${escapeCsv(formatINR(kpis.totalRevenue))}`,
+      `${escapeCsv("Gross Revenue")},${escapeCsv(formatINR(kpis.grossRevenue))}`,
+    );
+    lines.push(
+      `${escapeCsv("Paid Revenue")},${escapeCsv(formatINR(kpis.paidRevenue))}`,
+    );
+    lines.push(
+      `${escapeCsv("Refunded Amount")},${escapeCsv(formatINR(refunds.totalRefundedAmount))}`,
+    );
+    lines.push(
+      `${escapeCsv("Net Revenue")},${escapeCsv(formatINR(kpis.netRevenue))}`,
     );
     lines.push(
       `${escapeCsv("Total Orders Placed")},${escapeCsv(kpis.totalOrders)}`,
@@ -605,10 +317,7 @@ export default function SalesAnalytics({
       `${escapeCsv("Cancelled Orders")},${escapeCsv(kpis.cancelledOrders)}`,
     );
     lines.push(
-      `${escapeCsv("Cancellation Rate (%)")},${escapeCsv(`${cancellationAnalysis.cancellationRate.toFixed(2)}%`)}`,
-    );
-    lines.push(
-      `${escapeCsv("Net Revenue")},${escapeCsv(formatINR(kpis.netRevenue))}`,
+      `${escapeCsv("Cancellation Rate (%)")},${escapeCsv(`${Number(kpis.cancellationRate || 0).toFixed(2)}%`)}`,
     );
     lines.push("");
 
@@ -617,10 +326,10 @@ export default function SalesAnalytics({
       `${escapeCsv("Channel")},${escapeCsv("Order Count")},${escapeCsv("Revenue (INR)")},${escapeCsv("Share (%)")}`,
     );
     lines.push(
-      `${escapeCsv("Prepaid / Online")},${escapeCsv(paymentBreakdown.prepaidOrders)},${escapeCsv(paymentBreakdown.prepaidRevenue.toFixed(2))},${escapeCsv(`${paymentBreakdown.prepaidShare.toFixed(2)}%`)}`,
+      `${escapeCsv("Prepaid / Online")},${escapeCsv(paymentBreakdown.prepaidOrders)},${escapeCsv(Number(paymentBreakdown.prepaidRevenue || 0).toFixed(2))},${escapeCsv(`${Number(paymentBreakdown.prepaidShare || 0).toFixed(2)}%`)}`,
     );
     lines.push(
-      `${escapeCsv("Cash on Delivery (COD)")},${escapeCsv(paymentBreakdown.codOrders)},${escapeCsv(paymentBreakdown.codRevenue.toFixed(2))},${escapeCsv(`${paymentBreakdown.codShare.toFixed(2)}%`)}`,
+      `${escapeCsv("Cash on Delivery (COD)")},${escapeCsv(paymentBreakdown.codOrders)},${escapeCsv(Number(paymentBreakdown.codRevenue || 0).toFixed(2))},${escapeCsv(`${Number(paymentBreakdown.codShare || 0).toFixed(2)}%`)}`,
     );
     lines.push("");
 
@@ -628,9 +337,9 @@ export default function SalesAnalytics({
     lines.push(
       `${escapeCsv("Category")},${escapeCsv("Units Sold")},${escapeCsv("Revenue (INR)")},${escapeCsv("Share (%)")}`,
     );
-    for (const c of productAnalytics.categorySales) {
+    for (const c of categorySales) {
       lines.push(
-        `${escapeCsv(c.categoryName)},${escapeCsv(c.unitsSold)},${escapeCsv(c.revenue.toFixed(2))},${escapeCsv(`${c.sharePercent.toFixed(2)}%`)}`,
+        `${escapeCsv(c.categoryName)},${escapeCsv(c.unitsSold)},${escapeCsv(Number(c.revenue || 0).toFixed(2))},${escapeCsv(`${Number(c.sharePercent || 0).toFixed(2)}%`)}`,
       );
     }
     lines.push("");
@@ -639,16 +348,16 @@ export default function SalesAnalytics({
     lines.push(
       `${escapeCsv("Product Name")},${escapeCsv("SKU")},${escapeCsv("Category")},${escapeCsv("Units Sold")},${escapeCsv("Revenue (INR)")},${escapeCsv("Avg Price (INR)")},${escapeCsv("Revenue Share (%)")}`,
     );
-    for (const p of productAnalytics.allProductSales) {
+    for (const p of exportProducts) {
       lines.push(
         [
           escapeCsv(p.name),
           escapeCsv(p.sku),
           escapeCsv(p.categoryName),
           escapeCsv(p.unitsSold),
-          escapeCsv(p.revenue.toFixed(2)),
-          escapeCsv(p.averagePrice.toFixed(2)),
-          escapeCsv(`${p.sharePercent.toFixed(2)}%`),
+          escapeCsv(Number(p.revenue || 0).toFixed(2)),
+          escapeCsv(Number(p.averagePrice || 0).toFixed(2)),
+          escapeCsv(`${Number(p.sharePercent || 0).toFixed(2)}%`),
         ].join(","),
       );
     }
@@ -706,7 +415,7 @@ export default function SalesAnalytics({
         accessorFn: (row) => row.unitsSold,
         cell: (ctx) => (
           <span className="font-semibold tabular-nums text-foreground">
-            {ctx.row.original.unitsSold}
+            {Number(ctx.row.original.unitsSold || 0).toLocaleString("en-IN")}
           </span>
         ),
       },
@@ -744,7 +453,7 @@ export default function SalesAnalytics({
         accessorFn: (row) => row.sharePercent,
         cell: (ctx) => (
           <Badge variant="outline" className="font-mono text-xs">
-            {ctx.row.original.sharePercent.toFixed(1)}%
+            {Number(ctx.row.original.sharePercent || 0).toFixed(1)}%
           </Badge>
         ),
       },
@@ -766,13 +475,13 @@ export default function SalesAnalytics({
     <div className="space-y-6" data-testid="sales-analytics-page">
       <PageHeader
         title="Sales Analytics"
-        description="Sales volume, revenue trends, product performance, and payment distribution."
+        description="Full-database sales volume, revenue trends, product performance, refunds, and customer metrics."
         actions={
           <>
             <Button
               type="button"
               variant="outline"
-              onClick={loadData}
+              onClick={() => void loadData()}
               disabled={loading}
               title="Refresh analytics data"
             >
@@ -784,7 +493,7 @@ export default function SalesAnalytics({
             </Button>
             <Button
               type="button"
-              onClick={handleExportSalesReport}
+              onClick={() => void handleExportSalesReport()}
               data-testid="export-sales-csv-btn"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
@@ -819,7 +528,10 @@ export default function SalesAnalytics({
                 type="button"
                 size="sm"
                 variant={datePreset === preset.id ? "default" : "outline"}
-                onClick={() => setDatePreset(preset.id as DatePreset)}
+                onClick={() => {
+                  setDatePreset(preset.id as DatePreset);
+                  setProductPage(1);
+                }}
                 data-testid={`date-preset-${preset.id}`}
               >
                 {preset.label}
@@ -839,7 +551,10 @@ export default function SalesAnalytics({
                 type="date"
                 className="h-8 w-auto bg-background text-sm"
                 value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
+                onChange={(e) => {
+                  setCustomStartDate(e.target.value);
+                  setProductPage(1);
+                }}
                 data-testid="custom-start-date-input"
               />
             </div>
@@ -852,7 +567,10 @@ export default function SalesAnalytics({
                 type="date"
                 className="h-8 w-auto bg-background text-sm"
                 value={customEndDate}
-                onChange={(e) => setCustomEndDate(e.target.value)}
+                onChange={(e) => {
+                  setCustomEndDate(e.target.value);
+                  setProductPage(1);
+                }}
                 data-testid="custom-end-date-input"
               />
             </div>
@@ -860,8 +578,8 @@ export default function SalesAnalytics({
         )}
 
         <div className="text-xs text-muted-foreground">
-          Active Filter: <strong className="text-foreground">{dateRange.label}</strong> (
-          {filteredOrders.length} orders)
+          Active Filter: <strong className="text-foreground">{dateRangeLabel}</strong> (
+          {Number(kpis.totalOrders || 0).toLocaleString("en-IN")} orders)
         </div>
       </div>
 
@@ -870,7 +588,9 @@ export default function SalesAnalytics({
           compact
           title="Could not load sales analytics."
           message={error}
-          onRetry={loadData}
+          onRetry={() => void loadData()}
+          testId="sales-analytics-error"
+          retryTestId="sales-analytics-retry"
         />
       )}
 
@@ -878,17 +598,19 @@ export default function SalesAnalytics({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         <StatCard
           testId="kpi-total-revenue"
-          label="Total Revenue"
-          value={formatINR(kpis.totalRevenue)}
-          hint={`Net: ${formatINR(kpis.netRevenue)}`}
+          label="Gross Revenue"
+          value={formatINR(kpis.grossRevenue)}
+          hint={`Net: ${formatINR(kpis.netRevenue)} · Paid: ${formatINR(kpis.paidRevenue)}`}
           icon={IndianRupee}
+          loading={loading}
         />
         <StatCard
           testId="kpi-total-orders"
           label="Total Orders"
-          value={kpis.totalOrders.toLocaleString()}
-          hint={`Active: ${kpis.totalOrders - kpis.cancelledOrders}`}
+          value={Number(kpis.totalOrders || 0).toLocaleString("en-IN")}
+          hint={`Paid: ${kpis.paidOrders} · Pending: ${kpis.pendingPaymentOrders}`}
           icon={ShoppingBag}
+          loading={loading}
         />
         <StatCard
           testId="kpi-aov"
@@ -896,11 +618,12 @@ export default function SalesAnalytics({
           value={formatINR(kpis.averageOrderValue)}
           hint="Per non-cancelled order"
           icon={TrendingUp}
+          loading={loading}
         />
         <StatCard
           testId="kpi-delivered-orders"
           label="Delivered Orders"
-          value={kpis.deliveredOrders.toLocaleString()}
+          value={Number(kpis.deliveredOrders || 0).toLocaleString("en-IN")}
           changeTone="positive"
           change={
             kpis.totalOrders > 0
@@ -908,28 +631,32 @@ export default function SalesAnalytics({
               : "0%"
           }
           icon={CheckCircle2}
+          loading={loading}
         />
         <StatCard
           testId="kpi-shipped-orders"
           label="In Transit (Shipped)"
-          value={kpis.shippedOrders.toLocaleString()}
+          value={Number(kpis.shippedOrders || 0).toLocaleString("en-IN")}
           hint="With courier tracking"
           icon={Truck}
+          loading={loading}
         />
         <StatCard
           testId="kpi-pending-orders"
           label="Pending / Processing"
-          value={kpis.pendingOrders.toLocaleString()}
+          value={Number(kpis.pendingOrders || 0).toLocaleString("en-IN")}
           hint="Awaiting dispatch"
           icon={Clock}
+          loading={loading}
         />
         <StatCard
           testId="kpi-cancelled-orders"
-          label="Cancelled Orders"
-          value={kpis.cancelledOrders.toLocaleString()}
+          label="Cancelled / Refunded"
+          value={`${kpis.cancelledOrders} / ${kpis.refundedOrders}`}
           changeTone={kpis.cancelledOrders > 0 ? "negative" : "neutral"}
-          change={`${cancellationAnalysis.cancellationRate.toFixed(1)}% cancellation rate`}
+          change={`${Number(kpis.cancellationRate || 0).toFixed(1)}% cancel · ${formatINR(refunds.totalRefundedAmount)} refunded`}
           icon={XCircle}
+          loading={loading}
         />
       </div>
 
@@ -941,7 +668,7 @@ export default function SalesAnalytics({
               Revenue &amp; Orders Trend
             </CardTitle>
             <CardDescription>
-              Sales curve across the selected period ({chartData.length} intervals)
+              Server-aggregated {chartGranularity} curve ({chartData.length} intervals)
             </CardDescription>
           </div>
 
@@ -950,7 +677,7 @@ export default function SalesAnalytics({
             role="group"
             aria-label="Chart granularity"
           >
-            {(["daily", "weekly", "monthly"] as const).map((granularity) => (
+            {(["daily", "weekly", "monthly", "yearly"] as const).map((granularity) => (
               <button
                 key={granularity}
                 type="button"
@@ -987,7 +714,7 @@ export default function SalesAnalytics({
         </CardContent>
       </Card>
 
-      {/* Two Column Section: Category Breakdown & Payment Channels */}
+      {/* Two Column Section: Category Breakdown & Payment Channels / Refunds / Customers */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card data-testid="category-sales-card">
           <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border pb-4">
@@ -996,11 +723,11 @@ export default function SalesAnalytics({
             </CardTitle>
             <StatusBadge
               tone="info"
-              label={`${productAnalytics.categorySales.length} Active Categories`}
+              label={`${categorySales.length} Active Categories`}
             />
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
-            {productAnalytics.categorySales.length === 0 ? (
+            {categorySales.length === 0 ? (
               <EmptyState
                 title="No category sales recorded"
                 description="No category revenue recorded in this timeframe."
@@ -1008,7 +735,7 @@ export default function SalesAnalytics({
               />
             ) : (
               <div className="space-y-4">
-                {productAnalytics.categorySales.map((cat) => (
+                {categorySales.map((cat: any) => (
                   <div key={cat.categoryName} className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span className="font-medium text-foreground">
@@ -1018,14 +745,14 @@ export default function SalesAnalytics({
                         <strong className="font-semibold text-foreground">
                           {formatINR(cat.revenue)}
                         </strong>{" "}
-                        ({cat.unitsSold} units · {cat.sharePercent.toFixed(1)}%)
+                        ({cat.unitsSold} units · {Number(cat.sharePercent || 0).toFixed(1)}%)
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-primary"
                         style={{
-                          width: `${Math.min(100, Math.max(3, cat.sharePercent))}%`,
+                          width: `${Math.min(100, Math.max(3, Number(cat.sharePercent || 0)))}%`,
                         }}
                       />
                     </div>
@@ -1039,7 +766,7 @@ export default function SalesAnalytics({
         <Card data-testid="payment-telemetry-card">
           <CardHeader className="border-b border-border pb-4">
             <CardTitle className="text-base font-semibold">
-              Payment Channels &amp; Cancellations
+              Payment Channels, Refunds &amp; Customers
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 p-4 sm:p-5">
@@ -1053,7 +780,7 @@ export default function SalesAnalytics({
                 </div>
                 <div className="mt-0.5 text-xs text-muted-foreground">
                   {paymentBreakdown.prepaidOrders} orders (
-                  {paymentBreakdown.prepaidShare.toFixed(1)}% volume)
+                  {Number(paymentBreakdown.prepaidShare || 0).toFixed(1)}% share)
                 </div>
               </div>
 
@@ -1066,7 +793,35 @@ export default function SalesAnalytics({
                 </div>
                 <div className="mt-0.5 text-xs text-muted-foreground">
                   {paymentBreakdown.codOrders} orders (
-                  {paymentBreakdown.codShare.toFixed(1)}% volume)
+                  {Number(paymentBreakdown.codShare || 0).toFixed(1)}% share)
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <RotateCcw className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>Refunds Summary</span>
+                </div>
+                <div className="mt-1 text-muted-foreground">
+                  Completed: <strong className="text-foreground">{formatINR(refunds.totalRefundedAmount)}</strong> ({refunds.successfulRefunds}/{refunds.totalRefunds})
+                </div>
+                <div className="text-muted-foreground">
+                  Pending: {formatINR(refunds.pendingRefundAmount)} ({refunds.pendingRefunds})
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <Users className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>Customer Telemetry</span>
+                </div>
+                <div className="mt-1 text-muted-foreground">
+                  Registered: <strong className="text-foreground">{customers.totalRegisteredCustomers}</strong> (B2B: {customers.b2bCustomers})
+                </div>
+                <div className="text-muted-foreground">
+                  Ordering: {customers.orderingCustomersInRange} · Repeat: {customers.repeatCustomersInRange}
                 </div>
               </div>
             </div>
@@ -1075,14 +830,14 @@ export default function SalesAnalytics({
               <div className="flex justify-between gap-2 text-foreground">
                 <span>Cancellation Frequency:</span>
                 <strong>
-                  {cancellationAnalysis.cancelledOrdersCount} orders (
-                  {cancellationAnalysis.cancellationRate.toFixed(1)}%)
+                  {kpis.cancelledOrders} orders (
+                  {Number(kpis.cancellationRate || 0).toFixed(1)}%)
                 </strong>
               </div>
               <div className="flex justify-between gap-2 text-foreground">
-                <span>Lost Revenue via Cancellation:</span>
+                <span>Cancelled Order Value:</span>
                 <strong className="text-destructive">
-                  {formatINR(cancellationAnalysis.lostRevenue)}
+                  {formatINR(kpis.cancelledAmount)}
                 </strong>
               </div>
             </div>
@@ -1100,7 +855,7 @@ export default function SalesAnalytics({
             </CardTitle>
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
-            {productAnalytics.bestSelling.length === 0 ? (
+            {bestSelling.length === 0 ? (
               <EmptyState
                 title="No sales completed"
                 description="No product sales completed in this period."
@@ -1127,7 +882,7 @@ export default function SalesAnalytics({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-card">
-                    {productAnalytics.bestSelling.map((prod, idx) => (
+                    {bestSelling.map((prod, idx) => (
                       <tr key={prod.id} className="hover:bg-muted/40">
                         <td className="px-3 py-2.5">
                           <StatusBadge
@@ -1199,7 +954,7 @@ export default function SalesAnalytics({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-card">
-                  {productAnalytics.leastSelling.map((prod) => (
+                  {leastSelling.map((prod) => (
                     <tr key={prod.id} className="hover:bg-muted/40">
                       <td className="px-3 py-2.5">
                         <div className="font-medium text-foreground">
@@ -1254,9 +1009,9 @@ export default function SalesAnalytics({
                 aria-label="Filter by category"
               >
                 <option value="all">All Categories</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
+                {categoriesList.map((catName) => (
+                  <option key={catName} value={catName}>
+                    {catName}
                   </option>
                 ))}
               </select>
@@ -1288,13 +1043,13 @@ export default function SalesAnalytics({
           loading={loading}
           skeletonRows={6}
           error={error}
-          onRetry={loadData}
+          onRetry={() => void loadData()}
           stickyHeader
           ariaLabel="Sales by product breakdown"
           toolbarLeft={
             <span className="text-xs text-muted-foreground">
-              Displaying {displayProductSales.length} of{" "}
-              {productAnalytics.allProductSales.length} total catalog products
+              Displaying {paginatedProductSales.length} of{" "}
+              {allProductSalesCount} catalog/sold products ({productPagination.totalItems} matching filter)
             </span>
           }
           toolbarRight={
@@ -1319,15 +1074,7 @@ export default function SalesAnalytics({
           onClearFilters={
             hasProductFilters ? handleClearProductFilters : undefined
           }
-          pagination={{
-            page: productPage,
-            limit: productPageSize,
-            totalItems: displayProductSales.length,
-            totalPages: Math.max(
-              1,
-              Math.ceil(displayProductSales.length / productPageSize),
-            ),
-          }}
+          pagination={productPagination}
           pageSizeOptions={[10, 25, 50]}
           onPageChange={setProductPage}
           onPageSizeChange={(s) => {

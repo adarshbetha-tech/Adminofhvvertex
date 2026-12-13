@@ -161,7 +161,7 @@ export default function AdminLayout({
 
   const handleSelectSection = (sectionId: string, params: any = null) => {
     setActiveSection(sectionId);
-    if (sectionId === "orders") {
+    if (sectionId === "orders" || sectionId === "inventory" || sectionId === "quotes") {
       setSectionParams(params);
     } else {
       setSectionParams(null);
@@ -169,6 +169,10 @@ export default function AdminLayout({
     const targetUrl = sectionId === "dashboard" ? "/" : `/${sectionId}`;
     if (window.location.pathname !== targetUrl) {
       window.history.pushState(null, "", targetUrl);
+    }
+    if (typeof document !== "undefined") {
+      const label = sectionId.replace(/-/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+      document.title = sectionId === "dashboard" ? "HV Vertex Admin Portal" : `${label} — HV Vertex Admin`;
     }
     const prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -251,7 +255,7 @@ export default function AdminLayout({
           healthStatus={healthStatus}
         />
 
-        <div className="adm-content min-w-0 flex-1 p-4 sm:p-6" id="admin-main-content">
+        <main className="adm-content min-w-0 flex-1 p-4 sm:p-6" id="admin-main-content">
           <Suspense fallback={<AdminPageLoader />}>
             {activeSection === "dashboard" && (
               <AdminDashboard
@@ -307,7 +311,7 @@ export default function AdminLayout({
                 currentAdminUser={adminUser}
               />
             )}
-            {activeSection === "audit-logs" && <AdminAuditLogs />}
+            {(activeSection === "audit-logs" || activeSection === "audit") && <AdminAuditLogs />}
             {![
               "dashboard",
               "products",
@@ -327,6 +331,7 @@ export default function AdminLayout({
               "users",
               "settings",
               "audit-logs",
+              "audit",
             ].includes(activeSection) && (
               <AdminDashboard
                 onNavigateSection={handleSelectSection}
@@ -334,7 +339,7 @@ export default function AdminLayout({
               />
             )}
           </Suspense>
-        </div>
+        </main>
       </SidebarInset>
     </SidebarProvider>
   );

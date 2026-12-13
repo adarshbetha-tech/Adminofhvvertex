@@ -457,30 +457,66 @@ export interface Coupon {
 // ============================================================================
 
 export type ReplacementStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REPLACED"
+  | "REJECTED"
+  | "REFUNDED"
+  | "PROCESSING"
+  | "DISPATCHED"
+  | "DELIVERED"
+  | "CANCELLED"
   | "PENDING_REVIEW"
   | "IN_REVIEW"
-  | "APPROVED_FOR_DISPATCH"
-  | "REJECTED";
+  | "APPROVED_FOR_DISPATCH";
+
+export interface ReplacementEvidenceItem {
+  id: string;
+  claimId: string;
+  originalName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  uploadedAt: string;
+  hasStoredFile?: boolean;
+}
 
 export interface ReplacementRequest {
   id: string;
+  claimId?: string;
   orderNumber: string;
   orderId?: string;
+  orderItemId?: string;
   customerName: string;
   customerEmail: string;
-  customerPhone?: string;
+  customerPhone?: string | null;
+  companyName?: string | null;
   productName?: string;
+  variantName?: string | null;
+  sku?: string | null;
+  packSize?: string | null;
   quantity?: number;
+  orderedQuantity?: number | null;
   reason: string;
+  description?: string;
   damageDescription?: string;
   status: ReplacementStatus | string;
+  resolutionType?: string | null;
+  deliveryDate?: string | null;
+  isWithinWindow?: boolean;
+  evidence?: ReplacementEvidenceItem[];
   photos?: string[];
+  replacementId?: string | null;
+  replacementStatus?: string | null;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  dispatchedAt?: string | null;
+  deliveredAt?: string | null;
   requestedAt?: string;
   createdAt?: string;
   updatedAt?: string;
-  adminNotes?: string;
-  resolutionNotes?: string;
-  resolvedAt?: string;
+  adminNotes?: string | null;
+  resolutionNotes?: string | null;
+  resolvedAt?: string | null;
 }
 
 // ============================================================================

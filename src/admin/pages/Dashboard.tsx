@@ -39,7 +39,6 @@ import {
   getAdminCategories,
   getSystemHealth,
   getAdminOrders,
-  getAdminReplacements,
   getAdminCustomers,
   getAdminQuotes,
   getLowStockThreshold,
@@ -208,8 +207,8 @@ export default function AdminDashboard({
       runIndependentFeed(setCatalogFeed, async () => {
         const [prodRes, catRes] = await Promise.all([
           getAdminProducts({
-            limit: 100,
-            officialOnly: true,
+            limit: 2000,
+            scope: "all",
             strict: true,
             timeoutMs: requestTimeoutMs,
           }),
@@ -295,7 +294,6 @@ export default function AdminDashboard({
       }
       setElapsedSeconds(0);
       setLowStockThreshold(getLowStockThreshold());
-      void getAdminReplacements().catch(() => ({ replacements: [] }));
       await Promise.allSettled([
         loadCatalogSection(),
         loadOrdersSection(),
@@ -340,10 +338,7 @@ export default function AdminDashboard({
   const rawProducts: Product[] = productsData.products || [];
   const officialProducts = useMemo(
     () =>
-      rawProducts.filter(
-        (p: any) =>
-          p.isOfficialCatalog !== false && !p.isFixture && !p.isCustom,
-      ),
+      rawProducts.filter((p: any) => !p.isFixture),
     [rawProducts],
   );
   const totalProductsCount = officialProducts.length;
@@ -611,7 +606,7 @@ export default function AdminDashboard({
   );
   const quotesList: QuoteRequest[] = quotesData.quotes || [];
   const pendingQuotesCount = quotesList.filter(
-    (q) => q.status === "UNDER_REVIEW" || q.status === "PENDING",
+    (q) => q.status === "NEW" || q.status === "UNDER_REVIEW" || q.status === "PENDING",
   ).length;
 
   // Order Fulfillment Pipeline Breakdown
@@ -818,7 +813,7 @@ export default function AdminDashboard({
         title: "Open Commercial Quotes",
         message: `${pendingQuotesCount} commercial RFQs are awaiting review.`,
         actionText: "Manage Quotes",
-        onAction: () => onNavigateSection("quotes", { statusFilter: "PENDING" }),
+        onAction: () => onNavigateSection("quotes", { statusFilter: "NEW" }),
       });
     }
 
@@ -953,11 +948,17 @@ export default function AdminDashboard({
     return buckets;
   }, [currentPeriodOrders, currentRange, chartGranularity]);
 
-  // Handle custom date range submit
+  // Handle custom date range submit (enforce start <= end)
   const handleApplyCustomRange = (e: React.FormEvent) => {
     e.preventDefault();
     if (customStartDate && customEndDate) {
-      setAppliedCustomRange({ start: customStartDate, end: customEndDate });
+      if (customStartDate <= customEndDate) {
+        setAppliedCustomRange({ start: customStartDate, end: customEndDate });
+      } else {
+        setAppliedCustomRange({ start: customEndDate, end: customStartDate });
+        setCustomStartDate(customEndDate);
+        setCustomEndDate(customStartDate);
+      }
     }
   };
 
@@ -991,7 +992,7 @@ export default function AdminDashboard({
                   "Enterprise Buyer"}
               </div>
               <div className="text-xs text-muted-foreground">
-                {o.customerEmail || "customer@vertex.in"}
+                {o.customerEmail || "—"}
               </div>
             </div>
           );

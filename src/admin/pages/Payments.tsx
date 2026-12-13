@@ -269,7 +269,10 @@ export default function AdminPayments({
         setStaticQrPreview(res.config.staticQrImageUrl || null);
       }
     } catch (err: any) {
-      console.warn("Could not fetch payment config, using defaults:", err);
+      setUpiConfigFeedback({
+        type: "error",
+        message: err?.message || "Failed to load UPI payment configuration from database.",
+      });
     } finally {
       setUpiConfigLoading(false);
     }
@@ -704,8 +707,8 @@ export default function AdminPayments({
                 {formatINR(p.amount)}
               </div>
               <div className="text-xs text-muted-foreground tabular-nums">
-                (₹{p.subtotal || Math.max(0, p.amount - (p.shippingFee || 49))} + ₹
-                {p.shippingFee || 49} delivery)
+                (₹{p.subtotal ?? Math.max(0, p.amount - Number(p.shippingFee ?? 0))} + ₹
+                {Number(p.shippingFee ?? 0)} delivery)
               </div>
             </div>
           );
@@ -1087,8 +1090,9 @@ export default function AdminPayments({
                       {formatINR(selectedPayment.amount)}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      Includes ₹{selectedPayment.shippingFee || 49} standard
-                      delivery charge
+                      {Number(selectedPayment.shippingFee ?? 0) === 0
+                        ? "Free standard delivery"
+                        : `Includes ₹${Number(selectedPayment.shippingFee)} standard delivery charge`}
                     </div>
                   </div>
                 </div>
@@ -1372,11 +1376,11 @@ export default function AdminPayments({
                       </span>
                       <span className="font-semibold tabular-nums text-foreground">
                         {formatINR(
-                          selectedPayment.subtotal ||
+                          selectedPayment.subtotal ??
                             Math.max(
                               0,
                               selectedPayment.amount -
-                                (selectedPayment.shippingFee || 49),
+                                Number(selectedPayment.shippingFee ?? 0),
                             ),
                         )}
                       </span>
@@ -1386,7 +1390,9 @@ export default function AdminPayments({
                         Delivery Charge:
                       </span>
                       <span className="font-semibold tabular-nums text-foreground">
-                        {formatINR(selectedPayment.shippingFee || 49)}
+                        {Number(selectedPayment.shippingFee ?? 0) === 0
+                          ? "FREE"
+                          : formatINR(Number(selectedPayment.shippingFee))}
                       </span>
                     </div>
                     <div className="flex justify-between border-t border-border pt-2 font-semibold text-foreground">

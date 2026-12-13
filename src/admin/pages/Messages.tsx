@@ -58,7 +58,10 @@ export default function Messages() {
   // Inspection & Reply Modal
   const [selectedMsg, setSelectedMsg] = useState<any>(null);
   const [replyText, setReplyText] = useState("");
+  const [replyValidationError, setReplyValidationError] = useState<string | null>(null);
   const [submittingReply, setSubmittingReply] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [summaryCounts, setSummaryCounts] = useState<any>(null);
 
   // Fetch messages
   const loadMessages = useCallback(async () => {
@@ -73,6 +76,7 @@ export default function Messages() {
       });
       if (res.success) {
         setMessages(res.messages || []);
+        setSummaryCounts(res.counts || null);
         setPagination(
           res.pagination || {
             totalItems: (res.messages || []).length,
@@ -82,6 +86,8 @@ export default function Messages() {
         );
       }
     } catch (err: any) {
+      setMessages([]);
+      setSummaryCounts(null);
       setError((err as any)?.message || "Failed to load customer messages.");
     } finally {
       setLoading(false);
@@ -112,14 +118,17 @@ export default function Messages() {
   const handleStatusChange = useCallback(
     async (msgId: any, newStatus: any) => {
       try {
+        setUpdatingId(String(msgId));
         await updateAdminMessageStatus(msgId, newStatus);
         showToast(`Inquiry status updated to ${newStatus}`);
-        loadMessages();
+        await loadMessages();
         if (selectedMsg && selectedMsg.id === msgId) {
           setSelectedMsg((prev: any) => ({ ...prev, status: newStatus }));
         }
       } catch (err: any) {
         showToast((err as any)?.message || "Failed to update status", "error");
+      } finally {
+        setUpdatingId(null);
       }
     },
     [loadMessages, selectedMsg, showToast]
@@ -129,12 +138,15 @@ export default function Messages() {
     async (msgId: any) => {
       if (!window.confirm("Are you sure you want to delete this message?")) return;
       try {
+        setUpdatingId(String(msgId));
         await deleteAdminMessage(msgId);
         showToast("Message deleted successfully");
         if (selectedMsg?.id === msgId) setSelectedMsg(null);
-        loadMessages();
+        await loadMessages();
       } catch (err: any) {
         showToast((err as any)?.message || "Failed to delete message", "error");
+      } finally {
+        setUpdatingId(null);
       }
     },
     [loadMessages, selectedMsg, showToast]
@@ -142,16 +154,23 @@ export default function Messages() {
 
   const handleSendReply = async (e: any) => {
     e.preventDefault();
-    if (!replyText.trim()) return;
+    if (!selectedMsg?.id) return;
+    if (!replyText.trim()) {
+      setReplyValidationError("Please enter a reply before submitting.");
+      return;
+    }
+    setReplyValidationError(null);
     try {
       setSubmittingReply(true);
-      await replyAdminMessage(selectedMsg.id, replyText);
-      showToast("Reply logged and inquiry resolved!");
+      await replyAdminMessage(selectedMsg.id, replyText.trim(), "RESOLVED");
+      showToast("Reply saved and inquiry resolved.");
       setReplyText("");
       setSelectedMsg(null);
-      loadMessages();
+      await loadMessages();
     } catch (err: any) {
-      showToast((err as any)?.message || "Failed to log reply", "error");
+      const errMsg = (err as any)?.message || "Failed to save reply";
+      setReplyValidationError(errMsg);
+      showToast(errMsg, "error");
     } finally {
       setSubmittingReply(false);
     }
@@ -159,12 +178,13 @@ export default function Messages() {
 
   const exportCsv = () => {
     if (!messages.length) return;
-    const headers = ["ID", "Date", "Name", "Email", "Subject", "Status", "Message"];
+    const headers = ["ID", "Date", "Name", "Email", "Phone", "Subject", "Status", "Message"];
     const rows = messages.map((m: any) => [
       m.id,
       new Date(m.createdAt).toLocaleDateString(),
       `"${(m.name || "").replace(/"/g, '""')}"`,
       `"${(m.email || "").replace(/"/g, '""')}"`,
+      `"${(m.phone || "").replace(/"/g, '""')}"`,
       `"${(m.subject || "").replace(/"/g, '""')}"`,
       m.status,
       `"${(m.message || "").replace(/"/g, '""')}"`,
@@ -181,9 +201,15 @@ export default function Messages() {
     toast.success("Customer inquiries exported to CSV successfully");
   };
 
-  const newCount = messages.filter((m: any) => m.status === "NEW").length;
-  const inReviewCount = messages.filter((m) => m.status === "IN_REVIEW").length;
-  const resolvedCount = messages.filter((m) => m.status === "RESOLVED").length;
+  const totalAllCount = summaryCounts?.totalAll ?? pagination.totalItems;
+  const newCount =
+    summaryCounts?.newCount ?? messages.filter((m: any) => m.status === "NEW").length;
+  const inReviewCount =
+    summaryCounts?.inReviewCount ?? messages.filter((m) => m.status === "IN_REVIEW").length;
+  const resolvedCount =
+    summaryCounts !== null && summaryCounts !== undefined
+      ? (summaryCounts.resolvedCount || 0) + (summaryCounts.repliedCount || 0)
+      : messages.filter((m) => m.status === "RESOLVED" || m.status === "REPLIED").length;
   const hasActiveFilters = Boolean(search || statusFilter !== "all");
 
   const clearAllFilters = () => {
@@ -216,6 +242,9 @@ export default function Messages() {
             <div className="space-y-0.5">
               <div className="font-medium text-foreground">{m.name}</div>
               <div className="text-xs text-muted-foreground">{m.email}</div>
+              {m.phone && (
+                <div className="text-xs text-muted-foreground">{m.phone}</div>
+              )}
             </div>
           );
         },
@@ -224,7 +253,9 @@ export default function Messages() {
         id: "subject",
         header: "Subject",
         cell: ({ row }) => (
-          <span className="font-medium text-foreground">{row.original.subject}</span>
+          <span className="font-medium text-foreground">
+            {row.original.subject || "General Inquiry"}
+          </span>
         ),
       },
       {
@@ -241,17 +272,26 @@ export default function Messages() {
         header: "Status",
         cell: ({ row }) => {
           const m = row.original;
+          const st = String(m.status || "NEW").toUpperCase();
           const tone =
-            m.status === "NEW"
+            st === "NEW"
               ? "warning"
-              : m.status === "IN_REVIEW"
+              : st === "IN_REVIEW" || st === "READ"
               ? "info"
+              : st === "ARCHIVED"
+              ? "neutral"
               : "success";
           const label =
-            m.status === "NEW"
+            st === "NEW"
               ? "New"
-              : m.status === "IN_REVIEW"
+              : st === "READ"
+              ? "Read"
+              : st === "IN_REVIEW"
               ? "In Review"
+              : st === "REPLIED"
+              ? "Replied"
+              : st === "ARCHIVED"
+              ? "Archived"
               : "Resolved";
           return <StatusBadge tone={tone} label={label} />;
         },
@@ -261,6 +301,7 @@ export default function Messages() {
         header: () => <div className="text-right">Actions</div>,
         cell: ({ row }) => {
           const m = row.original;
+          const rowBusy = updatingId === String(m.id);
           return (
             <div className="flex items-center justify-end gap-1.5">
               <Button
@@ -268,7 +309,10 @@ export default function Messages() {
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8"
-                onClick={() => setSelectedMsg(m)}
+                onClick={() => {
+                  setReplyValidationError(null);
+                  setSelectedMsg(m);
+                }}
                 title="Inspect & Reply"
                 aria-label={`Inspect message from ${m.name}`}
               >
@@ -278,12 +322,16 @@ export default function Messages() {
                 className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[2px]"
                 value={m.status}
                 onChange={(e) => handleStatusChange(m.id, e.target.value)}
+                disabled={rowBusy}
                 title="Update Status"
                 aria-label="Update status"
               >
                 <option value="NEW">New</option>
+                <option value="READ">Read</option>
                 <option value="IN_REVIEW">In Review</option>
+                <option value="REPLIED">Replied</option>
                 <option value="RESOLVED">Resolved</option>
+                <option value="ARCHIVED">Archived</option>
               </select>
               <Button
                 type="button"
@@ -291,6 +339,7 @@ export default function Messages() {
                 size="icon"
                 className="h-8 w-8 text-destructive hover:text-destructive"
                 onClick={() => handleDelete(m.id)}
+                disabled={rowBusy}
                 title="Delete Inquiry"
                 aria-label={`Delete message from ${m.name}`}
               >
@@ -301,7 +350,7 @@ export default function Messages() {
         },
       },
     ],
-    [handleDelete, handleStatusChange]
+    [handleDelete, handleStatusChange, updatingId]
   );
 
   return (
@@ -358,7 +407,7 @@ export default function Messages() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total Inquiries"
-          value={pagination.totalItems.toLocaleString("en-IN")}
+          value={totalAllCount.toLocaleString("en-IN")}
           hint="Received via contact form"
           icon={MessageSquare}
           loading={loading && !messages.length}
@@ -411,8 +460,11 @@ export default function Messages() {
             >
               <option value="all">All Statuses</option>
               <option value="NEW">New</option>
+              <option value="READ">Read</option>
               <option value="IN_REVIEW">In Review</option>
+              <option value="REPLIED">Replied</option>
               <option value="RESOLVED">Resolved</option>
+              <option value="ARCHIVED">Archived</option>
             </select>
           </div>
         }
@@ -488,6 +540,12 @@ export default function Messages() {
                     </div>
                   </div>
                   <div>
+                    <span className="text-xs text-muted-foreground">Phone Number</span>
+                    <div className="text-foreground">
+                      {selectedMsg.phone || "Not provided"}
+                    </div>
+                  </div>
+                  <div>
                     <span className="text-xs text-muted-foreground">Date Submitted</span>
                     <div className="text-foreground">
                       {new Date(selectedMsg.createdAt).toLocaleString()}
@@ -500,8 +558,10 @@ export default function Messages() {
                         tone={
                           selectedMsg.status === "NEW"
                             ? "warning"
-                            : selectedMsg.status === "IN_REVIEW"
+                            : selectedMsg.status === "IN_REVIEW" || selectedMsg.status === "READ"
                             ? "info"
+                            : selectedMsg.status === "ARCHIVED"
+                            ? "neutral"
                             : "success"
                         }
                         label={selectedMsg.status}
@@ -512,7 +572,9 @@ export default function Messages() {
 
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-muted-foreground">Subject</span>
-                  <p className="text-base font-semibold text-foreground">{selectedMsg.subject}</p>
+                  <p className="text-base font-semibold text-foreground">
+                    {selectedMsg.subject || "General Inquiry"}
+                  </p>
                 </div>
 
                 <div className="space-y-1">
@@ -540,7 +602,16 @@ export default function Messages() {
                   </div>
                 )}
 
-                <form onSubmit={handleSendReply} className="space-y-3 border-t border-border pt-4">
+                <form onSubmit={handleSendReply} noValidate className="space-y-3 border-t border-border pt-4">
+                  {replyValidationError && (
+                    <div
+                      role="alert"
+                      data-testid="reply-error-alert"
+                      className="rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive"
+                    >
+                      {replyValidationError}
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="reply-textarea">Record Staff Response / Customer Email</Label>
                     <Textarea
@@ -548,7 +619,11 @@ export default function Messages() {
                       rows={4}
                       placeholder="Type official reply notes or customer communication..."
                       value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
+                      onChange={(e) => {
+                        setReplyText(e.target.value);
+                        if (replyValidationError) setReplyValidationError(null);
+                      }}
+                      disabled={submittingReply}
                       required
                     />
                   </div>
@@ -556,7 +631,11 @@ export default function Messages() {
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => setSelectedMsg(null)}
+                      onClick={() => {
+                        setReplyValidationError(null);
+                        setSelectedMsg(null);
+                      }}
+                      disabled={submittingReply}
                     >
                       Cancel
                     </Button>

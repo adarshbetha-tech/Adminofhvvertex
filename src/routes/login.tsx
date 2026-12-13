@@ -4,7 +4,7 @@ import { pageHead } from "@/components/PageShell";
 import AdminLogin from "@/admin/pages/Login";
 import { AdminThemeProvider, useAdminTheme } from "@/admin/context/AdminThemeContext";
 import { ToastProvider } from "@/admin/context/ToastContext";
-import { getStoredSession } from "@/admin/services/authApi";
+import { getCurrentUser } from "@/admin/services/authApi";
 import "@/admin/styles/admin-theme.css";
 
 function getSafeRedirect(raw?: string): string {
@@ -28,10 +28,20 @@ function AdminLoginThemedContainer() {
   const { redirect } = Route.useSearch();
 
   useEffect(() => {
-    const existing = getStoredSession();
-    if (existing && (existing.role === "ADMIN" || existing.role === "SUPER_ADMIN")) {
-      navigate({ to: getSafeRedirect(redirect) as any, replace: true });
-    }
+    let active = true;
+    getCurrentUser()
+      .then((res) => {
+        if (!active) return;
+        if (res?.user && (res.user.role === "ADMIN" || res.user.role === "SUPER_ADMIN")) {
+          navigate({ to: getSafeRedirect(redirect) as any, replace: true });
+        }
+      })
+      .catch(() => {
+        // Not authenticated — stay on login page
+      });
+    return () => {
+      active = false;
+    };
   }, [navigate, redirect]);
 
   return (

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, Suspense, lazy } from "react";
 import { Logo } from "@/components/Logo";
-import { getCurrentUser, logoutUser, consumeDemoHandoff } from "./services/authApi";
-import { STORE_LOGIN_URL } from "./config/authConfig";
+import { getCurrentUser, logoutUser } from "./services/authApi";
 import { AdminUser } from "./types";
 
 const AdminShell = lazy(() => import("./layouts/AdminShell"));
@@ -47,39 +46,10 @@ export default function App() {
   const [adminSection, setAdminSection] = useState<string>(getSectionFromPath);
 
   useEffect(() => {
-    // 1. Process incoming demo handoff from Store Portal if present
-    if (typeof window !== "undefined") {
-      const searchParams = new URLSearchParams(window.location.search);
-      const handoff = searchParams.get("demo_handoff");
-      const ts = searchParams.get("ts");
-
-      if (handoff && ts) {
-        const outcome = consumeDemoHandoff(handoff, ts);
-        // Clean URL parameters immediately
-        const cleanUrl = window.location.pathname.startsWith("/admin")
-          ? window.location.pathname
-          : "/admin";
-        window.history.replaceState(null, "", cleanUrl);
-
-        if (outcome.valid && outcome.user) {
-          setCurrentUser(outcome.user);
-          setAdminSection(getSectionFromPath());
-          setCheckingAuth(false);
-          return;
-        } else {
-          // Invalid or expired handoff: redirect back to Store Portal login with error
-          window.location.href = `${STORE_LOGIN_URL}?redirect=admin&error=${encodeURIComponent(
-            outcome.reason || "Invalid or expired session link"
-          )}`;
-          return;
-        }
-      }
-    }
-
-    // 2. Check cached session in browser localStorage on mount
+    // Verify active administrator session against the server (GET /api/auth/me)
     getCurrentUser()
       .then((res: any) => {
-        if (res?.user && res.user.role === "ADMIN") {
+        if (res?.user && (res.user.role === "ADMIN" || res.user.role === "SUPER_ADMIN")) {
           setCurrentUser(res.user);
           if (typeof window !== "undefined" && (window.location.pathname === "/login" || window.location.pathname === "/")) {
             window.history.replaceState(null, "", "/admin");

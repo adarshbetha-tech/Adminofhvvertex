@@ -163,14 +163,14 @@ export default function AdminProducts() {
   const [columnSortDir, setColumnSortDir] = useState<"asc" | "desc">("asc");
 
   // Filters, Search & Scope
-  const [catalogScope, setCatalogScope] = useState("official"); // "official" | "all" | "fixtures" | "custom"
+  const [catalogScope, setCatalogScope] = useState("all"); // "official" | "all" | "fixtures" | "custom"
   const [catalogCounts, setCatalogCounts] = useState({
-    official: 39,
-    fixtures: 7,
+    official: 0,
+    fixtures: 0,
     custom: 0,
-    total: 46,
-    officialVariants: 99,
-    totalVariants: 106,
+    total: 0,
+    officialVariants: 0,
+    totalVariants: 0,
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
@@ -644,11 +644,12 @@ export default function AdminProducts() {
           }
         }
       } catch (e: any) {
-        // Ignored
+        console.error("[Products] Failed to load categories:", e);
+        toast.error(e?.message || "Failed to load categories from database.");
       }
     }
     loadCats();
-  }, [newProduct.categoryId]);
+  }, []);
 
   // Prevent background page from scrolling while dialog modal is open
   useEffect(() => {
@@ -1113,10 +1114,12 @@ export default function AdminProducts() {
         setModalMessage(null);
       }, 1200);
     } catch (err: any) {
+      const msg = err?.message || "Failed to create product in database.";
       setModalMessage({
-        type: "warning",
-        text: "Operating in frontend demo mode. Product validated and saved to browser storage.",
+        type: "error",
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setModalSubmitting(false);
     }
@@ -2282,16 +2285,16 @@ export default function AdminProducts() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           testId="kpi-official-products"
-          label="Official Products"
-          value={catalogCounts.official ?? 39}
-          hint="19 Fasteners · 20 Electronics"
+          label="Catalog Products"
+          value={catalogCounts.total ?? catalogCounts.official ?? 0}
+          hint={`${catalogCounts.official ?? 0} Official · ${catalogCounts.custom ?? 0} Custom`}
           icon={Package}
         />
         <StatCard
           testId="kpi-catalog-skus"
           label="Purchasable SKUs"
-          value={catalogCounts.officialVariants ?? 391}
-          hint={`${catalogCounts.officialVariants ?? 391} Verified Variant Listings`}
+          value={catalogCounts.totalVariants ?? catalogCounts.officialVariants ?? 0}
+          hint={`${catalogCounts.totalVariants ?? catalogCounts.officialVariants ?? 0} Verified Variant Listings`}
           icon={Tag}
         />
         <StatCard
@@ -2893,14 +2896,14 @@ export default function AdminProducts() {
                             <td className="px-3 py-2">
                               <StatusBadge
                                 tone={
-                                  v.stockQuantity > 50
+                                  v.stockQuantity > lowStockThreshold
                                     ? "success"
                                     : v.stockQuantity > 0
                                       ? "warning"
                                       : "danger"
                                 }
                                 label={
-                                  v.stockQuantity > 50
+                                  v.stockQuantity > lowStockThreshold
                                     ? "In Stock"
                                     : v.stockQuantity > 0
                                       ? "Low Stock"

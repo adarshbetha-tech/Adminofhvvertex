@@ -1892,6 +1892,17 @@ export default function AdminOrders({
                         </span>
                       </div>
 
+                      {Number(invoiceOrder.discountAmount || 0) > 0 && (
+                        <div className="adm-invoice-summary-row text-emerald-700 dark:text-emerald-400">
+                          <span>
+                            Discount{invoiceOrder.couponCode ? ` (${invoiceOrder.couponCode})` : ""}:
+                          </span>
+                          <span>
+                            -₹{Number(invoiceOrder.discountAmount).toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+
                       <div className="adm-invoice-summary-row adm-invoice-summary-total">
                         <span>Total Invoice Value:</span>
                         <span>

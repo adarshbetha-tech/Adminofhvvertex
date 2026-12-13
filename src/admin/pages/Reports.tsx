@@ -1,9 +1,21 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { ArrowRight, Boxes, DollarSign, Package, RefreshCw, ShoppingBag } from "lucide-react";
+import {
+  ArrowRight,
+  Boxes,
+  DollarSign,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  ShoppingBag,
+  Users,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getAdminProducts, getAdminCategories, getAdminOrders } from "../services/adminApi";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { getAdminAnalyticsOverview } from "../services/adminApi";
 import { useToast } from "../context/ToastContext";
+import { formatINR } from "../utils/formatters";
 import {
   DataTable,
   EmptyState,
@@ -18,17 +30,23 @@ export interface AdminReportsProps {
   onNavigateSection?: (section: string) => void;
 }
 
+type DatePreset = "all" | "today" | "7d" | "30d" | "month" | "year" | "custom";
+
 interface CategoryShareRow {
   id: string;
   name: string;
   slug: string;
   productsCount: number;
+  variantsCount: number;
+  stockUnits: number;
+  valuation: number;
   description: string;
 }
 
 interface OrderStatusRow {
   status: string;
   count: number;
+  totalAmount: number;
 }
 
 export default function AdminReports({ onNavigateSection }: AdminReportsProps = {}) {
@@ -36,98 +54,114 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [products, setProducts] = useState<any[]>([]);
-  const [categories, setCategories] = useState<any[]>([]);
-  const [orders, setOrders] = useState<any[]>([]);
+  const [overview, setOverview] = useState<any>(null);
 
-  const loadData = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
+
+  const loadData = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
+        setError(null);
+        const res = await getAdminAnalyticsOverview({
+          preset: datePreset,
+          ...(datePreset === "custom" && customStartDate ? { startDate: customStartDate } : {}),
+          ...(datePreset === "custom" && customEndDate ? { endDate: customEndDate } : {}),
+        });
+        setOverview(res);
+        if (isRefresh) {
+          toast.success("Reports and PostgreSQL analytics refreshed.");
+        }
+      } catch (err: any) {
+        const msg = (err as any)?.message || "Failed to load reports data.";
+        setOverview(null);
+        setError(msg);
+        if (isRefresh) {
+          toast.error(msg);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      setError(null);
-      const [prodRes, catRes, ordRes] = await Promise.all([
-        getAdminProducts({ limit: 100, officialOnly: true }),
-        getAdminCategories(),
-        getAdminOrders({ page: 1, limit: 50 }),
-      ]);
-      const rawProducts = prodRes?.products || [];
-      setProducts(rawProducts.filter((p: any) => p.isOfficialCatalog !== false));
-      setCategories(catRes?.categories || []);
-      setOrders(ordRes?.orders || []);
-      if (isRefresh) {
-        toast.success("Reports and inventory valuation refreshed.");
-      }
-    } catch (err: any) {
-      const msg = (err as any)?.message || "Failed to load reports data.";
-      setError(msg);
-      if (isRefresh) {
-        toast.error(msg);
-      }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [toast]);
+    },
+    [datePreset, customStartDate, customEndDate, toast],
+  );
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const officialCategories = useMemo(
-    () =>
-      categories.filter((c: any) => {
-        if (c.isOfficial === false) return false;
-        const legacyFixtureCategoryIds = new Set(["cat-nuts", "cat-automation", "cat-tools"]);
-        if (categories.some((cat: any) => cat.id === "cat-fasteners" || cat.id === "cat-electronics")) {
-          if (legacyFixtureCategoryIds.has(c.id)) return false;
-        }
-        return true;
-      }),
-    [categories],
-  );
-
-  const allVariants = products.flatMap((p: any) => p.variants || []);
-  const totalStockUnits = allVariants.reduce((sum: number, v: any) => sum + (v.stockQuantity || 0), 0);
-  const totalInventoryValuation = allVariants.reduce(
-    (sum, v) => sum + (Number(v.price) || 0) * (v.stockQuantity || 0),
-    0,
-  );
-
-  const totalOrders = orders.length;
-  const totalRevenue = orders.reduce(
-    (sum: number, o: any) => sum + (Number(o.totalAmount ?? o.total ?? 0) || 0),
-    0,
-  );
-  const avgOrderValue = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
-
-  const statusCounts = orders.reduce((acc: Record<string, number>, o: any) => {
-    const st = o.orderStatus || o.status || "PENDING";
-    acc[st] = (acc[st] || 0) + 1;
-    return acc;
-  }, {});
+  const inventory = overview?.inventory || {
+    totalProducts: 0,
+    totalVariants: 0,
+    totalStockUnits: 0,
+    totalInventoryValuation: 0,
+    lowStockVariants: 0,
+    outOfStockVariants: 0,
+    categoryShare: [],
+  };
+  const orders = overview?.orders || {
+    totalOrders: 0,
+    activeOrders: 0,
+    paidOrders: 0,
+    pendingPaymentOrders: 0,
+    cancelledOrders: 0,
+    refundedOrders: 0,
+    grossRevenue: 0,
+    netRevenue: 0,
+    averageOrderValue: 0,
+  };
+  const refunds = overview?.refunds || {
+    totalRefunds: 0,
+    successfulRefunds: 0,
+    pendingRefunds: 0,
+    failedRefunds: 0,
+    totalRefundedAmount: 0,
+  };
+  const customers = overview?.customers || {
+    totalRegisteredCustomers: 0,
+    individualCustomers: 0,
+    b2bCustomers: 0,
+    newCustomersInRange: 0,
+    orderingCustomersInRange: 0,
+    repeatCustomersInRange: 0,
+  };
+  const periodSummary = overview?.periodSummary || {
+    daily: { orders: 0, revenue: 0 },
+    weekly: { orders: 0, revenue: 0 },
+    monthly: { orders: 0, revenue: 0 },
+    yearly: { orders: 0, revenue: 0 },
+  };
 
   const categoryRows: CategoryShareRow[] = useMemo(
     () =>
-      officialCategories.map((c: any) => ({
+      (Array.isArray(inventory.categoryShare) ? inventory.categoryShare : []).map((c: any) => ({
         id: String(c.id || c.slug || c.name),
         name: c.name || "Unnamed Category",
         slug: c.slug || "-",
         productsCount: Number(c.productsCount || 0),
+        variantsCount: Number(c.variantsCount || 0),
+        stockUnits: Number(c.stockUnits || 0),
+        valuation: Number(c.valuation || 0),
         description: c.description || "",
       })),
-    [officialCategories],
+    [inventory.categoryShare],
   );
 
   const statusRows: OrderStatusRow[] = useMemo(
     () =>
-      Object.entries(statusCounts).map(([status, count]) => ({
-        status,
-        count,
+      (Array.isArray(overview?.statusBreakdown) ? overview.statusBreakdown : []).map((s: any) => ({
+        status: String(s.status || "PENDING"),
+        count: Number(s.count || 0),
+        totalAmount: Number(s.totalAmount || 0),
       })),
-    [statusCounts],
+    [overview?.statusBreakdown],
   );
 
   const categoryColumns = useMemo<AdminColumnDef<CategoryShareRow>[]>(
@@ -144,10 +178,28 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
       },
       {
         accessorKey: "productsCount",
-        header: "Products",
+        header: "Products & SKUs",
         cell: (ctx) => (
           <span className="font-medium tabular-nums">
-            {ctx.row.original.productsCount} Products
+            {ctx.row.original.productsCount} Products ({ctx.row.original.variantsCount} SKUs)
+          </span>
+        ),
+      },
+      {
+        accessorKey: "stockUnits",
+        header: "Stock Units",
+        cell: (ctx) => (
+          <span className="tabular-nums">
+            {ctx.row.original.stockUnits.toLocaleString("en-IN")} units
+          </span>
+        ),
+      },
+      {
+        accessorKey: "valuation",
+        header: "Stock Valuation",
+        cell: (ctx) => (
+          <span className="font-medium tabular-nums">
+            {formatINR(ctx.row.original.valuation)}
           </span>
         ),
       },
@@ -156,9 +208,7 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
         header: "Description",
         enableSorting: false,
         cell: (ctx) => (
-          <span className="text-muted-foreground">
-            {ctx.row.original.description || "—"}
-          </span>
+          <span className="text-muted-foreground">{ctx.row.original.description || "—"}</span>
         ),
       },
     ],
@@ -177,7 +227,17 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
         header: "Orders",
         cell: (ctx) => (
           <span className="font-semibold tabular-nums">
-            {ctx.row.original.count} {ctx.row.original.count === 1 ? "order" : "orders"}
+            {ctx.row.original.count.toLocaleString("en-IN")}{" "}
+            {ctx.row.original.count === 1 ? "order" : "orders"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "totalAmount",
+        header: "Order Value",
+        cell: (ctx) => (
+          <span className="font-semibold tabular-nums">
+            {formatINR(ctx.row.original.totalAmount)}
           </span>
         ),
       },
@@ -186,10 +246,10 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-testid="reports-page">
       <PageHeader
         title="Reports"
-        description="Catalog distribution, inventory valuation, and order status summary."
+        description="Full-database financial valuation, order lifecycle breakdown, refunds, and customer summaries."
         actions={
           <>
             <Button
@@ -223,6 +283,68 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
         }
       />
 
+      {/* Server-side Date Range Bar */}
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Report Window:
+          </span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Report date presets">
+            {[
+              { id: "all", label: "All Time" },
+              { id: "today", label: "Today" },
+              { id: "7d", label: "Last 7 Days" },
+              { id: "30d", label: "Last 30 Days" },
+              { id: "month", label: "This Month" },
+              { id: "year", label: "This Year" },
+              { id: "custom", label: "Custom" },
+            ].map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                size="sm"
+                variant={datePreset === preset.id ? "default" : "outline"}
+                onClick={() => setDatePreset(preset.id as DatePreset)}
+                data-testid={`reports-date-preset-${preset.id}`}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {datePreset === "custom" && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="reports-start-date" className="text-xs">
+                From:
+              </Label>
+              <Input
+                id="reports-start-date"
+                type="date"
+                className="h-8 w-auto bg-background text-sm"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                data-testid="reports-custom-start-date"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="reports-end-date" className="text-xs">
+                To:
+              </Label>
+              <Input
+                id="reports-end-date"
+                type="date"
+                className="h-8 w-auto bg-background text-sm"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                data-testid="reports-custom-end-date"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
       {error && !loading && (
         <ErrorState
           title="Could not load reports."
@@ -233,38 +355,75 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
         />
       )}
 
-      {/* Inventory Valuation & Order KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Inventory Valuation, Orders, Refunds & Customer KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Estimated Catalog Valuation"
-          value={`₹${Math.round(totalInventoryValuation).toLocaleString("en-IN")}`}
-          hint="Based on unit prices x stock units"
+          value={formatINR(inventory.totalInventoryValuation)}
+          hint={`${Number(inventory.totalProducts ?? 0)} products · ${Number(inventory.totalVariants ?? 0)} variants`}
           icon={DollarSign}
           loading={loading}
+          testId="reports-kpi-valuation"
         />
         <StatCard
           label="Total Stock Units"
-          value={totalStockUnits.toLocaleString("en-IN")}
-          hint={`Across ${allVariants.length} verified variant SKUs`}
+          value={Number(inventory.totalStockUnits || 0).toLocaleString("en-IN")}
+          hint={`Low stock: ${Number(inventory.lowStockVariants ?? 0)} · Out: ${Number(inventory.outOfStockVariants ?? 0)}`}
           icon={Boxes}
           loading={loading}
+          testId="reports-kpi-stock"
         />
         <StatCard
           label="Recorded Order Volume"
-          value={`${totalOrders} Orders`}
-          hint={`Total: ₹${Math.round(totalRevenue).toLocaleString("en-IN")} (AOV ₹${avgOrderValue.toLocaleString("en-IN")})`}
+          value={`${Number(orders.totalOrders || 0).toLocaleString("en-IN")} Orders`}
+          hint={`Gross: ${formatINR(orders.grossRevenue)} · Paid: ${Number(orders.paidOrders ?? 0)} · Pending: ${Number(orders.pendingPaymentOrders ?? 0)} · AOV ${formatINR(orders.averageOrderValue)}`}
           icon={ShoppingBag}
           loading={loading}
+          testId="reports-kpi-orders"
         />
+        <StatCard
+          label="Refunds & Customers"
+          value={formatINR(refunds.totalRefundedAmount)}
+          hint={`${Number(refunds.successfulRefunds ?? 0)} refunds · ${Number(customers.totalRegisteredCustomers ?? 0)} customers (${Number(customers.repeatCustomersInRange ?? 0)} repeat)`}
+          icon={RotateCcw}
+          loading={loading}
+          testId="reports-kpi-refunds"
+        />
+      </div>
+
+      {/* Period Summary (Daily / Weekly / Monthly / Yearly) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { key: "daily", label: "Today (Daily)", data: periodSummary.daily },
+          { key: "weekly", label: "This Week (Weekly)", data: periodSummary.weekly },
+          { key: "monthly", label: "This Month (Monthly)", data: periodSummary.monthly },
+          { key: "yearly", label: "This Year (Yearly)", data: periodSummary.yearly },
+        ].map((bucket) => (
+          <Card key={bucket.key} className="border-border bg-card shadow-none">
+            <CardHeader className="pb-1.5">
+              <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {bucket.label}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-0.5">
+              <div className="font-display text-lg font-bold tabular-nums text-foreground">
+                {formatINR(bucket.data?.revenue || 0)}
+              </div>
+              <div className="text-xs text-muted-foreground tabular-nums">
+                {Number(bucket.data?.orders || 0).toLocaleString("en-IN")} active orders
+              </div>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       {/* Category Product Share */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-bold text-foreground">
-            Category Product Share
+            Category Product &amp; Inventory Share
           </h2>
-          <StatusBadge status="ACTIVE" label="Live Data" />
+          <StatusBadge status="ACTIVE" label="Live PostgreSQL" />
         </div>
         <DataTable
           columns={categoryColumns}
@@ -274,7 +433,7 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
           enableColumnVisibility={false}
           enableDensityToggle={false}
           emptyTitle="No Categories Found"
-          emptyDescription="No official categories are registered yet."
+          emptyDescription="No active categories are registered yet."
           ariaLabel="Category product share table"
           testId="reports-category-table"
         />
@@ -286,13 +445,13 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
           <h2 className="font-display text-base font-bold text-foreground">
             Order Status Distribution
           </h2>
-          <StatusBadge status="ACTIVE" label="Recorded Data" />
+          <StatusBadge status="ACTIVE" label="Full Dataset" />
         </div>
         {!loading && statusRows.length === 0 ? (
           <EmptyState
             icon={<Package className="h-5 w-5" />}
             title="No Recorded Orders"
-            description="Order status distribution will appear once orders are placed."
+            description="No orders match the selected report date range."
           />
         ) : (
           <DataTable
@@ -310,17 +469,18 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
 
       <Card className="border-border bg-card shadow-none">
         <CardHeader className="pb-2">
-          <CardTitle className="font-display text-sm font-bold text-foreground">
-            Summary Notes
+          <CardTitle className="flex items-center gap-2 font-display text-sm font-bold text-foreground">
+            <Users className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span>Summary Notes</span>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
-            Revenue and sales totals are aggregated from recorded, verified order records.
+            All revenue, order, refund, customer, and inventory figures above are aggregated directly by PostgreSQL across the full database (Currency: {overview?.currency || "INR"}).
           </p>
           <ul className="list-disc space-y-1 pl-5 text-xs">
-            <li>Catalog valuation is computed from current variant unit prices and stock quantities.</li>
-            <li>Order volume and average order value reflect recorded orders in the active store.</li>
+            <li>Gross Revenue includes all non-cancelled orders; Net Revenue deducts completed refunds ({formatINR(refunds.totalRefundedAmount)}).</li>
+            <li>Catalog valuation reflects live variant unit prices multiplied by available stock across all non-archived SKUs.</li>
           </ul>
         </CardContent>
       </Card>

@@ -127,8 +127,8 @@ export default function AdminInventory({
       if (res && res.movements) {
         setMovements(res.movements);
       }
-    } catch {
-      // Ignored in local mode
+    } catch (err: any) {
+      setError(err?.message || "Failed to load stock movement history.");
     } finally {
       setMovementsLoading(false);
     }
@@ -145,12 +145,10 @@ export default function AdminInventory({
     try {
       setLoading(true);
       setError(null);
-      const res = await getAdminProducts({ limit: 100, officialOnly: true });
+      const res = await getAdminProducts({ limit: 2000, scope: "all" });
       if (res?.products) {
-        const officialProducts = res.products.filter(
-          (p: any) => p.isOfficialCatalog !== false,
-        );
-        const flattened = officialProducts.flatMap((p: any) =>
+        const activeCatalog = res.products.filter((p: any) => !p.isFixture);
+        const flattened = activeCatalog.flatMap((p: any) =>
           (p.variants || []).map((v: any) => ({
             ...v,
             productId: p.id,
@@ -335,11 +333,12 @@ export default function AdminInventory({
         loadInventory();
       }, 1200);
     } catch (err: any) {
+      const msg = err?.message || "Failed to update stock quantity.";
       setAdjustMessage({
-        type: "warning",
-        text: "Operating in frontend demo mode. Stock quantity updated in browser storage.",
+        type: "error",
+        text: msg,
       });
-      toast.error(err?.message || "Failed to update stock quantity.");
+      toast.error(msg);
     } finally {
       setAdjustSubmitting(false);
     }
@@ -867,10 +866,12 @@ export default function AdminInventory({
                   aria-label="Filter movement type"
                 >
                   <option value="all">All Movement Types</option>
-                  <option value="Stock Added">Stock Added</option>
-                  <option value="Stock Reduced">Stock Reduced</option>
-                  <option value="Stock Adjustment">Stock Adjustment</option>
-                  <option value="Stock Correction">Stock Correction</option>
+                  <option value="STOCK_IN">Stock Added</option>
+                  <option value="STOCK_OUT">Stock Reduced</option>
+                  <option value="ADJUSTMENT">Stock Adjustment</option>
+                  <option value="RESERVATION">Order Reservation</option>
+                  <option value="RELEASE">Reservation Released</option>
+                  <option value="RESTOCK">Restock</option>
                 </select>
 
                 <select

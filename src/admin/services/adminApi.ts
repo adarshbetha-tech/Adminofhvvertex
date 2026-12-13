@@ -1,16 +1,12 @@
 /**
- * HV VERTEX Admin Portal - Centralized In-Browser Data Service
- * 
- * Runs 100% in-browser with zero backend and zero database dependencies.
- * Uses browser localStorage for persistent demonstration state.
+ * HV VERTEX Admin Portal - Live PostgreSQL Administrative API Client
  */
 
 import {
-  MOCK_CATEGORIES as INITIAL_CATEGORIES,
-  MOCK_PRODUCTS as INITIAL_PRODUCTS,
-  MOCK_ORDERS as INITIAL_ORDERS,
-} from "../mock-data/mockData";
-import { verifyAdminAuthorization as authVerify, getStoredSession } from "./authApi";
+  verifyAdminAuthorization as authVerify,
+  getStoredSession,
+  clearLocalAuthStorage,
+} from "./authApi";
 import type {
   Product,
   ProductVariant,
@@ -68,12 +64,48 @@ export const UNWANTED_PRODUCT_SLUGS = new Set([
 
 export const UNWANTED_CATEGORY_IDS = new Set(["cat-nuts", "cat-automation", "cat-tools"]);
 
+function isDemoTokenValue(token: string | null | undefined): boolean {
+  if (!token) return false;
+  const trimmed = token.trim();
+  return (
+    trimmed === "admin-test-token" ||
+    trimmed === "mock-admin-token" ||
+    trimmed.startsWith("test_admin_")
+  );
+}
+
+export class AdminApiAuthError extends Error {
+  status: number;
+  code: string;
+  isAuthError = true;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "AdminApiAuthError";
+    this.status = status;
+    this.code = status === 403 ? "FORBIDDEN" : "UNAUTHORIZED";
+  }
+}
+
+export function isAdminAuthError(err: unknown): err is AdminApiAuthError {
+  const candidate = err as { isAuthError?: boolean; status?: number } | null | undefined;
+  return Boolean(
+    candidate &&
+      (candidate.isAuthError || candidate.status === 401 || candidate.status === 403),
+  );
+}
+
 /**
- * Returns true when authenticated with an active session token
+ * Returns true when an authenticated admin session appears active in browser metadata.
  */
 export const isLiveMode = (): boolean => {
   if (typeof window === "undefined" || !window.localStorage) return false;
-  return Boolean(window.localStorage.getItem("vertex_admin_session_token"));
+  const rawToken = window.localStorage.getItem("vertex_admin_session_token");
+  if (isDemoTokenValue(rawToken)) {
+    window.localStorage.removeItem("vertex_admin_session_token");
+    return false;
+  }
+  return Boolean(getStoredSession()) || Boolean(rawToken);
 };
 
 // ============================================================================
@@ -85,201 +117,25 @@ function clone<T>(data: T): T {
 }
 
 function createInitialStore(): AdminStoreState {
-  const initialAuditLogs = [
-    {
-      id: "log-init-01",
-      action: "PORTAL_INITIALIZED",
-      entityType: "SYSTEM",
-      entityId: "standalone",
-      userEmail: "admin@example.com",
-      userName: "Chief Engineer",
-      details: { mode: "Standalone In-Browser Engine", database: "Browser LocalStorage" },
-      timestamp: new Date(Date.now() - 3600000).toISOString(),
-    },
-  ];
-
-  const initialQuotes = [
-    {
-      id: "rfq-101",
-      rfqNumber: "RFQ-2026-0842",
-      companyName: "Bharat Dynamics Prototyping",
-      contactPerson: "Rajesh Sharma",
-      contactName: "Rajesh Sharma",
-      email: "r.sharma@bharatdynamics.in",
-      phone: "+91 98450 11223",
-      productName: "High-Strength Metric Fastener Assortment (M3-M8 Grade 10.9)",
-      productDetails: "High-Strength Metric Fastener Assortment (M3-M8 Grade 10.9)",
-      quantity: 5000,
-      targetPrice: "₹45,000",
-      quotedPrice: 42500,
-      quotedAmount: 42500,
-      currency: "INR",
-      status: "UNDER_REVIEW",
-      deliveryDateRequested: "2026-11-15",
-      notes: "Requires DIN 912 and ISO 4762 compliance certificates with batch traceability.",
-      createdAt: new Date(Date.now() - 86400000).toISOString(),
-    },
-  ];
-
-  const initialCoupons = [
-    {
-      id: "coup-reg-01",
-      code: "VTX-IND-BULK10",
-      campaignName: "Industrial Bulk Fasteners Incentive",
-      recipientName: "Premier Heavy Industries Ltd.",
-      recipientAddress: "Plot 42, Peenya Industrial Area Phase 2, Bengaluru, Karnataka 560058",
-      category: "regular",
-      status: "active",
-      discountType: "percentage",
-      discountValue: 10,
-      maxDiscountAmount: 5000,
-      minOrderAmount: 25000,
-      totalUsesLimit: 50,
-      timesUsed: 12,
-      validFrom: "2026-01-01T00:00:00.000Z",
-      validUntil: "2026-12-31T23:59:59.000Z",
-      allowedCategories: ["cat-fasteners"],
-      createdAt: "2026-01-01T00:00:00.000Z",
-    },
-  ];
-
-  const initialMessages = [
-    {
-      id: "msg-101",
-      name: "Suresh Menon",
-      email: "s.menon@autocontrols.in",
-      phone: "+91 94470 12345",
-      company: "AutoControls India Pvt Ltd",
-      subject: "RoHS & CE Compliance documentation for M3 Brass Stand-offs",
-      message: "Please dispatch the lab test reports and material declaration certificate.",
-      status: "NEW",
-      createdAt: new Date(Date.now() - 7200000).toISOString(),
-    },
-    {
-      id: "msg-102",
-      name: "Anita Desai",
-      email: "anita.d@robotech.org",
-      phone: "+91 98230 54321",
-      company: "RoboTech Labs",
-      subject: "Sample availability for 21700 4500mAh high-drain cells",
-      message: "We need 10 evaluation samples for custom BMS testing.",
-      status: "REPLIED",
-      reply: { text: "Samples are ready for pickup or express courier.", sentAt: new Date(Date.now() - 3600000).toISOString() },
-      createdAt: new Date(Date.now() - 14400000).toISOString(),
-    },
-  ];
-
-  const initialReviews = [
-    {
-      id: "rev-01",
-      productId: "prod-socket-head-screw",
-      productName: "Socket Head Screw M6 x 20mm",
-      customerName: "Venkatesh Rao",
-      rating: 5,
-      comment: "Superb dimensional tolerance. Fits perfectly in our aluminum extrusion chassis without binding.",
-      status: "APPROVED",
-      createdAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-    },
-    {
-      id: "rev-02",
-      productId: "prod-fastener-02",
-      productName: "High Tensile Allen Cap Screw M4",
-      customerName: "Karthik N.",
-      rating: 4,
-      comment: "Black oxide finish is uniform. Delivered with batch test cert.",
-      status: "PENDING",
-      createdAt: new Date(Date.now() - 86400000 * 1).toISOString(),
-    },
-    {
-      id: "rev-03",
-      productId: "prod-electronics-01",
-      productName: "DMEGC 18650 2600mAh Li-ion Cell",
-      customerName: "Meera Krishnan",
-      rating: 5,
-      comment: "Actual tested capacity averaged 2630mAh on 0.5C discharge cycle. Very satisfied.",
-      status: "APPROVED",
-      createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    },
-  ];
-
-  const initialReplacements = [
-    {
-      id: "REP-2026-081",
-      orderId: "ord-101",
-      orderNumber: "VTX-20261020-00101",
-      customerName: "Rahul Sharma",
-      customerEmail: "rahul.sharma@gmail.com",
-      customer: { fullName: "Rahul Sharma", email: "rahul.sharma@gmail.com" },
-      productName: "Socket Head Screw M6 x 20mm",
-      quantity: 50,
-      reason: "Defective thread on 10 units in batch; replacement requested.",
-      status: "IN_REVIEW",
-      requestedAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-      createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    },
-    {
-      id: "REP-2026-082",
-      orderId: "ord-102",
-      orderNumber: "VTX-20261021-00102",
-      customerName: "Priya Patel",
-      customerEmail: "priya.patel@techcorp.in",
-      customer: { fullName: "Priya Patel", email: "priya.patel@techcorp.in", companyName: "TechCorp India" },
-      productName: "DMEGC 18650 2600mAh Li-ion Cell",
-      quantity: 4,
-      reason: "Transit damage to cell wrapping on outer pack.",
-      status: "APPROVED_FOR_DISPATCH",
-      adminNotes: "Approved for express dispatch of replacement batch.",
-      requestedAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-      createdAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-    },
-  ];
-
-  const initialNewsletter = [
-    {
-      id: "nl-01",
-      email: "procurement@bharatdynamics.in",
-      isActive: true,
-      createdAt: new Date(Date.now() - 86400000 * 10).toISOString(),
-    },
-    {
-      id: "nl-02",
-      email: "engineering@autocontrols.in",
-      isActive: true,
-      createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    },
-    {
-      id: "nl-03",
-      email: "vikram.r@gmail.com",
-      isActive: true,
-      createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    },
-    {
-      id: "nl-04",
-      email: "optout.user@domain.com",
-      isActive: false,
-      createdAt: new Date(Date.now() - 86400000 * 15).toISOString(),
-    },
-  ];
-
   return {
     _catalogSyncVersion: CURRENT_CATALOG_SYNC_VERSION,
-    categories: clone(INITIAL_CATEGORIES),
-    products: clone(INITIAL_PRODUCTS),
-    orders: clone(INITIAL_ORDERS),
+    categories: [],
+    products: [],
+    orders: [],
     users: [],
-    auditLogs: initialAuditLogs,
-    quotes: initialQuotes,
-    coupons: initialCoupons,
-    messages: initialMessages,
-    reviews: initialReviews,
-    replacements: initialReplacements,
-    newsletter: initialNewsletter,
+    auditLogs: [],
+    quotes: [],
+    coupons: [],
+    messages: [],
+    reviews: [],
+    replacements: [],
+    newsletter: [],
     paymentConfig: {
-      merchantUpiId: "vertex.billing@icici",
-      merchantName: "HV VERTEX INDUSTRIAL PRIVATE LIMITED",
-      upiEnabled: true,
+      merchantUpiId: "",
+      merchantName: "",
+      upiEnabled: false,
       qrMode: "DYNAMIC",
-      instructions: "Scan using BHIM, Google Pay, PhonePe, or any authorized UPI banking app.",
+      instructions: "",
       staticQrImage: null,
     },
     inventorySettings: {
@@ -293,7 +149,7 @@ function createInitialStore(): AdminStoreState {
       warehouseAddress: "[Warehouse Dispatch Street Address, City, State, PIN]",
       gstin: "[Consignor Business Reference - Optional]",
       phone: "[Warehouse Dispatch Contact Phone]",
-      contactEmail: "support@vertex.local",
+      contactEmail: "support@hvvertex.in",
     },
   };
 }
@@ -317,80 +173,19 @@ function getStore(): AdminStoreState {
       return fresh;
     }
     const parsed = JSON.parse(raw);
-    const freshDefaults = createInitialStore();
-
-    // Migrate/sync catalog if version updated or missing, or if unwanted products linger
-    const hasUnwantedProducts = (parsed.products || []).some(
-      (p: any) => UNWANTED_PRODUCT_IDS.has(p.id) || UNWANTED_PRODUCT_SLUGS.has(p.slug)
-    );
-    const hasUnwantedCategories = (parsed.categories || []).some(
-      (c: any) => UNWANTED_CATEGORY_IDS.has(c.id)
-    );
-
-    if (parsed._catalogSyncVersion !== CURRENT_CATALOG_SYNC_VERSION || hasUnwantedProducts || hasUnwantedCategories) {
-      const updatedProducts = freshDefaults.products.map((freshProd) => {
-        const existing = parsed.products?.find((p: any) => p.id === freshProd.id || p.slug === freshProd.slug);
-        if (!existing) return freshProd;
-        return {
-          ...freshProd,
-          isOfficialCatalog: freshProd.isOfficialCatalog !== false,
-          isFixture: false,
-          isCustom: false,
-          // Reset selling price to canonical ₹1 on each migration; mrp is preserved from freshProd
-          price: 1,
-          inStock: existing.inStock !== undefined ? existing.inStock : freshProd.inStock,
-          variants: freshProd.variants?.map((fv) => {
-            const ev = existing.variants?.find((v: any) => v.id === fv.id || v.sku === fv.sku);
-            return {
-              ...fv,
-              // Reset variant selling price to ₹1; preserve stock from existing localStorage entry
-              price: 1,
-              stockQuantity: ev?.stockQuantity !== undefined ? ev.stockQuantity : fv.stockQuantity,
-              inStock: ev?.inStock !== undefined ? ev.inStock : fv.inStock,
-            };
-          }) || freshProd.variants,
-        };
-      });
-      // Purge any unwanted products from customAdded
-      const customAdded = (parsed.products || [])
-        .filter((p: any) => !UNWANTED_PRODUCT_IDS.has(p.id) && !UNWANTED_PRODUCT_SLUGS.has(p.slug))
-        .filter((p: any) => !freshDefaults.products.some((fp: any) => fp.id === p.id || fp.slug === p.slug))
-        .map((cp: any) => ({ ...cp, isCustom: true, isOfficialCatalog: false }));
-      parsed.products = [...updatedProducts, ...customAdded];
-      parsed.categories = freshDefaults.categories;
-      parsed._catalogSyncVersion = CURRENT_CATALOG_SYNC_VERSION;
-      saveStore(parsed);
-    }
-
-    if (!parsed.reviews || parsed.reviews.length === 0) parsed.reviews = freshDefaults.reviews;
-    if (!parsed.replacements || parsed.replacements.length === 0) {
-      parsed.replacements = freshDefaults.replacements;
-    } else {
-      parsed.replacements = parsed.replacements.map((r: any) => ({
-        ...r,
-        customerName: r.customerName || r.customer?.fullName || "Verified Customer",
-        customerEmail: r.customerEmail || r.customer?.email || "customer@vertex.in",
-        customer: r.customer || { fullName: r.customerName || "Verified Customer", email: r.customerEmail || "customer@vertex.in" },
-        requestedAt: r.requestedAt || r.createdAt || new Date().toISOString(),
-        createdAt: r.createdAt || r.requestedAt || new Date().toISOString(),
-      }));
-    }
-
-    if (!parsed.quotes || parsed.quotes.length === 0) {
-      parsed.quotes = freshDefaults.quotes;
-    } else {
-      parsed.quotes = parsed.quotes.map((q: any) => ({
-        ...q,
-        contactName: q.contactName || q.contactPerson || "Commercial Lead",
-        contactPerson: q.contactPerson || q.contactName || "Commercial Lead",
-        productDetails: q.productDetails || q.productName || "Product Requirements",
-        productName: q.productName || q.productDetails || "Product Requirements",
-        quotedAmount: q.quotedAmount !== undefined ? q.quotedAmount : q.quotedPrice,
-        quotedPrice: q.quotedPrice !== undefined ? q.quotedPrice : q.quotedAmount,
-      }));
-    }
-
-    if (!parsed.newsletter || parsed.newsletter.length === 0) parsed.newsletter = freshDefaults.newsletter;
+    // Keep only UI/operator preferences in localStorage; business entities must always come from PostgreSQL.
+    parsed.categories = [];
+    parsed.products = [];
+    parsed.orders = [];
+    parsed.users = [];
+    parsed.auditLogs = [];
+    parsed.quotes = [];
+    parsed.coupons = [];
+    parsed.messages = [];
+    parsed.reviews = [];
+    parsed.replacements = [];
+    parsed.newsletter = [];
+    parsed.stockMovements = [];
     if (!parsed.inventorySettings || typeof parsed.inventorySettings.lowStockThreshold !== "number") {
       parsed.inventorySettings = {
         lowStockThreshold: 50,
@@ -398,16 +193,13 @@ function getStore(): AdminStoreState {
         updatedBy: "System Default",
       };
     }
-    if (!parsed.stockMovements || !Array.isArray(parsed.stockMovements)) {
-      parsed.stockMovements = [];
-    }
     if (!parsed.consignorSettings || typeof parsed.consignorSettings.companyName !== "string") {
       parsed.consignorSettings = {
         companyName: "[Consignor Legal Business Name - Configure in Settings]",
         warehouseAddress: "[Warehouse Dispatch Street Address, City, State, PIN]",
         gstin: "[Consignor Business Reference - Optional]",
         phone: "[Warehouse Dispatch Contact Phone]",
-        contactEmail: "support@vertex.local",
+        contactEmail: "support@hvvertex.in",
         defaultPackageWeightKg: null,
       };
     }
@@ -420,7 +212,22 @@ function getStore(): AdminStoreState {
 function saveStore(store: AdminStoreState): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
-    window.localStorage.setItem(STORAGE_KEY_STORE, JSON.stringify(store));
+    const sanitized: AdminStoreState = {
+      ...store,
+      categories: [],
+      products: [],
+      orders: [],
+      users: [],
+      auditLogs: [],
+      quotes: [],
+      coupons: [],
+      messages: [],
+      reviews: [],
+      replacements: [],
+      newsletter: [],
+      stockMovements: [],
+    };
+    window.localStorage.setItem(STORAGE_KEY_STORE, JSON.stringify(sanitized));
     window.localStorage.setItem("vx-admin-store-version", "4");
     window.dispatchEvent(
       new CustomEvent("vertex-catalog-changed", { detail: { timestamp: Date.now() } })
@@ -431,54 +238,8 @@ function saveStore(store: AdminStoreState): void {
   }
 }
 
-
-
-function recordStockMovement(
-  store: AdminStoreState,
-  data: Omit<StockMovement, "id" | "timestamp">
-): StockMovement {
-  const movement: StockMovement = {
-    ...data,
-    id: `mov-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-    timestamp: new Date().toISOString(),
-  };
-  store.stockMovements = store.stockMovements || [];
-  store.stockMovements.unshift(movement);
-  if (store.stockMovements.length > 2000) {
-    store.stockMovements.pop();
-  }
-  return movement;
-}
-
-function recordAuditLog(store: AdminStoreState, action: string, entityType: string, entityId: string | number, details?: any): void {
-  const timestamp = new Date().toISOString();
-  const log = {
-    id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-    action,
-    entityType,
-    entityId: String(entityId),
-    userEmail: "admin@example.com",
-    userName: "System Administrator",
-    actor: {
-      email: "admin@example.com",
-      fullName: "System Administrator",
-      role: "ADMIN",
-    },
-    actorId: "admin-system",
-    details: details || {},
-    metadata: details || {},
-    timestamp,
-    createdAt: timestamp,
-  };
-  store.auditLogs = store.auditLogs || [];
-  store.auditLogs.unshift(log);
-  if (store.auditLogs.length > 500) {
-    store.auditLogs.pop();
-  }
-}
-
 // ============================================================================
-// Administrative API Services (Pure Frontend Local Implementation)
+// Administrative API Services (PostgreSQL Backend Only)
 // ============================================================================
 
 export async function verifyAdminAuthorization() {
@@ -518,52 +279,64 @@ function clampClientLimit(rawLimit: unknown, fallback = ADMIN_DEFAULT_PAGE_LIMIT
   return Math.min(ADMIN_MAX_PAGE_LIMIT, Math.floor(n));
 }
 
+async function parseStrictApiResponse(
+  res: Response,
+  fallbackMessage: string,
+): Promise<any> {
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.success === false) {
+    const baseMessage = data?.error || data?.message || fallbackMessage;
+    const statusLabel = res.status ? `HTTP ${res.status}` : "";
+    const message =
+      statusLabel && !String(baseMessage).includes(statusLabel) && !String(baseMessage).includes(String(res.status))
+        ? `${baseMessage} (${statusLabel})`
+        : baseMessage;
+    const err = new Error(message) as Error & {
+      status?: number;
+      fieldErrors?: Record<string, string>;
+    };
+    err.status = res.status || 500;
+    if (data?.fieldErrors && typeof data.fieldErrors === "object") {
+      err.fieldErrors = data.fieldErrors;
+    }
+    throw err;
+  }
+  return data;
+}
+
 export async function getSystemHealth(
   params: { strict?: boolean | undefined; timeoutMs?: number | undefined } = {},
 ): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/health/db", { timeoutMs: params.timeoutMs });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        return {
-          status: "UP",
-          service: "vertex-admin-portal",
-          mode: "LIVE_POSTGRESQL",
-          database: {
-            connected: true,
-            type: "PostgreSQL",
-            name: data.config?.database || data.server?.database || "hv_vertex_ecommerce",
-            version: data.server?.version || "PostgreSQL 16.15",
-            pool: data.pool,
-          },
-          timestamp: data.timestamp || new Date().toISOString(),
-        };
-      }
-      if (data && data.status === "ok" && !params.strict) {
-        return {
-          status: "UP",
-          service: "vertex-admin-portal",
-          mode: "LIVE_POSTGRESQL",
-          database: { connected: true, type: "PostgreSQL" },
-          timestamp: new Date().toISOString(),
-        };
-      }
-    } else if (params.strict) {
-      throw new Error(`Health check returned HTTP ${res.status}`);
-    }
-  } catch (err) {
-    if (params.strict) throw err;
-    /* Fall back to standalone demo health state */
+  const res = await fetchStoreApi("/health/db", { timeoutMs: params.timeoutMs });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(data?.error || `Health check returned HTTP ${res.status}`);
   }
-
-  return {
-    status: "UP",
-    service: "vertex-admin-portal",
-    mode: "STANDALONE_LOCAL_DEMO",
-    database: { connected: true, type: "Browser LocalStorage" },
-    timestamp: new Date().toISOString(),
-  };
+  if (data && data.success) {
+    return {
+      status: "UP",
+      service: "vertex-admin-portal",
+      mode: "LIVE_POSTGRESQL",
+      database: {
+        connected: true,
+        type: "PostgreSQL",
+        name: data.config?.database || data.server?.database || "hv_vertex_ecommerce",
+        version: data.server?.version || "PostgreSQL",
+        pool: data.pool,
+      },
+      timestamp: data.timestamp || new Date().toISOString(),
+    };
+  }
+  if (data && data.status === "ok") {
+    return {
+      status: "UP",
+      service: "vertex-admin-portal",
+      mode: "LIVE_POSTGRESQL",
+      database: { connected: true, type: "PostgreSQL" },
+      timestamp: new Date().toISOString(),
+    };
+  }
+  throw new Error(data?.error || "Database health status is unavailable.");
 }
 
 /**
@@ -572,226 +345,100 @@ export async function getSystemHealth(
 export async function getAdminDashboardStats(
   params: { strict?: boolean | undefined; timeoutMs?: number | undefined } = {},
 ): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/admin/dashboard-stats", {
-      timeoutMs: params.timeoutMs ?? ADMIN_API_DEFAULT_TIMEOUT_MS,
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        return data;
-      }
-      if (params.strict) {
-        throw new Error(data?.error || "Dashboard statistics payload was invalid.");
-      }
-    } else if (params.strict) {
-      let msg = `Dashboard stats returned HTTP ${res.status}`;
-      try {
-        const errBody = await res.json();
-        if (errBody?.error) msg = errBody.error;
-      } catch {}
-      throw new Error(msg);
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Failed to fetch live dashboard stats from server:", err);
-    if (params.strict) throw err;
-  }
-  return null;
+  const res = await fetchStoreApi("/admin/dashboard-stats", {
+    timeoutMs: params.timeoutMs ?? ADMIN_API_DEFAULT_TIMEOUT_MS,
+  });
+  return await parseStrictApiResponse(res, "Failed to fetch live dashboard statistics");
 }
 
-function isProductionNodeEnv(): boolean {
-  if (typeof process !== "undefined" && process.env && "NODE_ENV" in process.env) {
-    return process.env["NODE_ENV"] === "production";
-  }
-  return typeof import.meta !== "undefined" && Boolean((import.meta as any).env?.PROD);
+function normalizeLiveProduct(live: any): any {
+  const resolvedImage = live?.imageUrl || null;
+  const resolvedGallery =
+    Array.isArray(live?.imageGallery) && live.imageGallery.length > 0
+      ? live.imageGallery
+      : resolvedImage
+        ? [resolvedImage]
+        : [];
+  const liveStatus = String(
+    live?.status || (live?.isActive === false ? "INACTIVE" : "ACTIVE"),
+  ).toUpperCase();
+  const isActive = liveStatus !== "INACTIVE" && liveStatus !== "ARCHIVED";
+  const isFixture = isDbTestFixtureRecord(live) || live?.isFixture === true;
+  const isCustom =
+    live?.isCustom !== undefined
+      ? Boolean(live.isCustom)
+      : !isFixture && !String(live?.id || "").startsWith("prod-");
+
+  return {
+    ...live,
+    id: live.id,
+    slug: live.slug,
+    category:
+      live.category ||
+      (live.parentCategorySlug
+        ? {
+            id: live.parentCategorySlug === "electronics" ? "cat-electronics" : "cat-fasteners",
+            name: live.parentCategorySlug === "electronics" ? "Electronic Products" : "Fasteners",
+            slug: live.parentCategorySlug,
+          }
+        : {
+            id: live.categoryId || "cat-fasteners",
+            name: live.categoryName || "General",
+            slug: live.categorySlug || "general",
+          }),
+    subcategory:
+      live.subcategory ||
+      (live.categorySlug && live.categorySlug !== live.parentCategorySlug
+        ? {
+            id: live.categoryId || live.categorySlug,
+            name: live.categoryName || live.categorySlug,
+            slug: live.categorySlug,
+          }
+        : undefined),
+    imageUrl: resolvedImage,
+    imageGallery: resolvedGallery,
+    variants: Array.isArray(live.variants) ? live.variants : [],
+    price: live.price !== undefined && live.price !== null ? Number(live.price) : 0,
+    mrp: live.mrp !== undefined && live.mrp !== null ? Number(live.mrp) : 0,
+    inStock: live.inStock !== undefined ? Boolean(live.inStock) : true,
+    stockQuantity: live.stockQuantity !== undefined ? Number(live.stockQuantity) : 0,
+    isActive,
+    isFixture,
+    isCustom,
+    isOfficialCatalog:
+      live.isOfficialCatalog !== undefined
+        ? Boolean(live.isOfficialCatalog)
+        : !isFixture && !isCustom,
+  };
 }
 
 export async function getAdminProducts(params: any = {}): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-
-  // Try live PostgreSQL products query (authoritative backend catalog)
-  try {
-    const query = new URLSearchParams();
-    query.set("includeInactive", "true");
-    query.set("limit", "500");
-    const res = await fetchStoreApi(`/products?${query.toString()}`, {
-      timeoutMs: params.timeoutMs,
-    });
-    if (!res.ok) {
-      throw new Error(`Products API returned HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    if (!data || !data.success || !Array.isArray(data.products)) {
-      throw new Error(data?.error || "Products API returned an invalid response.");
-    }
-    if (data.products.length > 0) {
-      const store = getStore();
-      const freshDefaults = createInitialStore();
-      const defaultImageBySlug = new Map<string, string>();
-      const defaultProdByCanonical = new Map<string, any>();
-      for (const fp of freshDefaults.products) {
-        if (fp.imageUrl) {
-          defaultImageBySlug.set(fp.slug, fp.imageUrl);
-          if (fp.referenceSlug) defaultImageBySlug.set(fp.referenceSlug, fp.imageUrl);
-        }
-        defaultProdByCanonical.set(canonicalProductSlug(fp.referenceSlug || fp.slug), fp);
-      }
-
-      const liveById = new Map<string, any>();
-      const liveBySlug = new Map<string, any>();
-      const liveByCanonical = new Map<string, any>();
-      for (const lp of data.products) {
-        if (lp.id) liveById.set(String(lp.id), lp);
-        if (lp.slug) {
-          liveBySlug.set(String(lp.slug).toLowerCase(), lp);
-          const canon = canonicalProductSlug(lp.slug);
-          if (canon && !isDbTestFixtureRecord(lp) && !liveByCanonical.has(canon)) {
-            liveByCanonical.set(canon, lp);
-          }
-        }
-      }
-
-      const matchedLiveIds = new Set<string>();
-      const dedupedKeys = new Set<string>();
-      const mergedProducts: any[] = [];
-
-      const findMatchingLive = (p: any) => {
-        if (p.id && liveById.has(String(p.id))) return liveById.get(String(p.id));
-        const slugLower = String(p.slug || "").toLowerCase();
-        if (slugLower && liveBySlug.has(slugLower)) return liveBySlug.get(slugLower);
-        const refLower = String(p.referenceSlug || "").toLowerCase();
-        if (refLower && liveBySlug.has(refLower)) return liveBySlug.get(refLower);
-        const canon = canonicalProductSlug(p.referenceSlug || p.slug);
-        if (canon && liveByCanonical.has(canon)) return liveByCanonical.get(canon);
-        return undefined;
-      };
-
-      const mergeLiveOntoStoreItem = (p: any, live: any) => {
-        const defaultMatch = defaultProdByCanonical.get(
-          canonicalProductSlug(p?.referenceSlug || live?.slug || p?.slug),
-        );
-        const fallbackImg =
-          p?.imageUrl ||
-          defaultMatch?.imageUrl ||
-          defaultImageBySlug.get(live?.slug) ||
-          defaultImageBySlug.get(p?.slug) ||
-          null;
-        const resolvedImage = live.imageUrl || fallbackImg;
-        const resolvedGallery =
-          Array.isArray(live.imageGallery) && live.imageGallery.length > 0
-            ? live.imageGallery
-            : resolvedImage
-              ? [resolvedImage]
-              : p?.imageGallery || [];
-        const liveStatus = String(live.status || (p?.isActive === false ? "INACTIVE" : "ACTIVE")).toUpperCase();
-        const isActive = liveStatus !== "INACTIVE" && liveStatus !== "ARCHIVED";
-
-        return {
-          ...defaultMatch,
-          ...p,
-          ...live,
-          id: live.id || p?.id,
-          slug: p?.slug || live.slug,
-          referenceSlug: p?.referenceSlug || live.slug,
-          category: p?.category ||
-            defaultMatch?.category ||
-            (live.parentCategorySlug
-              ? { id: live.parentCategorySlug === "electronics" ? "cat-electronics" : "cat-fasteners", name: live.parentCategorySlug === "electronics" ? "Electronic Products" : "Fasteners", slug: live.parentCategorySlug }
-              : { id: live.categoryId || "cat-fasteners", name: live.categoryName || "General", slug: live.categorySlug || "general" }),
-          subcategory:
-            p?.subcategory ||
-            defaultMatch?.subcategory ||
-            (live.categorySlug && live.categorySlug !== live.parentCategorySlug
-              ? { id: live.categoryId || live.categorySlug, name: live.categoryName || live.categorySlug, slug: live.categorySlug }
-              : undefined),
-          imageUrl: resolvedImage,
-          imageGallery: resolvedGallery,
-          variants: live.variants && live.variants.length > 0 ? live.variants : p?.variants || [],
-          price: live.price !== undefined && live.price !== null ? Number(live.price) : p?.price,
-          mrp: live.mrp !== undefined && live.mrp !== null ? Number(live.mrp) : p?.mrp,
-          name: live.name ?? p?.name,
-          description: live.description ?? p?.description,
-          brand: live.brand ?? p?.brand,
-          hsnCode: live.hsnCode ?? p?.hsnCode,
-          unit: live.unit ?? p?.unit,
-          inStock: live.inStock !== undefined ? Boolean(live.inStock) : p?.inStock,
-          stockQuantity: live.stockQuantity !== undefined ? Number(live.stockQuantity) : p?.stockQuantity,
-          isActive,
-          isOfficialCatalog:
-            p?.isOfficialCatalog ??
-            (!isDbTestFixtureRecord(live) && (Boolean(defaultMatch) || String(live.id || "").startsWith("prod-"))),
-          isFixture: isDbTestFixtureRecord(live) || p?.isFixture === true,
-          isCustom:
-            !isDbTestFixtureRecord(live) &&
-            !defaultMatch &&
-            !String(live.id || "").startsWith("prod-") &&
-            p?.isCustom !== false,
-        };
-      };
-
-      for (const p of store.products || []) {
-        if (UNWANTED_PRODUCT_IDS.has(p.id) || UNWANTED_PRODUCT_SLUGS.has(p.slug)) continue;
-        const live = findMatchingLive(p);
-        if (live) {
-          matchedLiveIds.add(String(live.id));
-          const merged = mergeLiveOntoStoreItem(p, live);
-          const key = String(merged.id || merged.slug);
-          if (!dedupedKeys.has(key)) {
-            dedupedKeys.add(key);
-            mergedProducts.push(merged);
-          }
-        } else {
-          const key = String(p.id || p.slug);
-          if (!dedupedKeys.has(key)) {
-            dedupedKeys.add(key);
-            mergedProducts.push(p);
-          }
-        }
-      }
-
-      // Include any DB products not yet in local store (without creating duplicates)
-      for (const live of data.products) {
-        if (matchedLiveIds.has(String(live.id))) continue;
-        if (UNWANTED_PRODUCT_IDS.has(live.id) || UNWANTED_PRODUCT_SLUGS.has(live.slug)) continue;
-        const canon = canonicalProductSlug(live.slug);
-        const alreadyPresent = mergedProducts.some(
-          (mp) =>
-            mp.id === live.id ||
-            mp.slug === live.slug ||
-            mp.referenceSlug === live.slug ||
-            (!isDbTestFixtureRecord(live) && canonicalProductSlug(mp.referenceSlug || mp.slug) === canon),
-        );
-        if (alreadyPresent) continue;
-        const createdItem = mergeLiveOntoStoreItem({}, live);
-        const key = String(createdItem.id || createdItem.slug);
-        if (!dedupedKeys.has(key)) {
-          dedupedKeys.add(key);
-          mergedProducts.push(createdItem);
-        }
-      }
-
-      store.products = mergedProducts;
-      saveStore(store);
-    }
-  } catch (err) {
-    if (params.strict || isProductionNodeEnv()) throw err;
-    /* Fall back to local catalog store only when NODE_ENV is not production */
+  const query = new URLSearchParams();
+  query.set("includeInactive", "true");
+  query.set("limit", "500");
+  const res = await fetchStoreApi(`/products?${query.toString()}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load products");
+  if (!Array.isArray(data.products)) {
+    throw new Error(data?.error || "Products API returned an invalid response.");
   }
 
-  const store = getStore();
-  const allProducts = clone(store.products || []);
+  const allProducts: any[] = data.products
+    .filter((lp: any) => !UNWANTED_PRODUCT_IDS.has(lp.id) && !UNWANTED_PRODUCT_SLUGS.has(lp.slug))
+    .map(normalizeLiveProduct);
 
-  // Compute breakdown counts across the entire current dataset
-  const officialProducts = allProducts.filter((p) => p.isOfficialCatalog !== false && !p.isFixture && !p.isCustom);
-  const fixtureProducts = allProducts.filter((p) => p.isFixture === true || isDbTestFixtureRecord(p));
-  const customProducts = allProducts.filter((p) => p.isCustom === true && !p.isFixture && !isDbTestFixtureRecord(p));
-  const officialVariantsCount = officialProducts.reduce((sum, p) => sum + (p.variants?.length || 1), 0);
-  const totalVariantsCount = [...officialProducts, ...customProducts].reduce((sum, p) => sum + (p.variants?.length || 1), 0);
+  // Compute breakdown counts across the live database dataset
+  const officialProducts = allProducts.filter((p: any) => p.isOfficialCatalog !== false && !p.isFixture && !p.isCustom);
+  const fixtureProducts = allProducts.filter((p: any) => p.isFixture === true || isDbTestFixtureRecord(p));
+  const customProducts = allProducts.filter((p: any) => p.isCustom === true && !p.isFixture && !isDbTestFixtureRecord(p));
+  const officialVariantsCount = officialProducts.reduce((sum: number, p: any) => sum + (p.variants?.length || 1), 0);
+  const totalVariantsCount = [...officialProducts, ...customProducts].reduce((sum: number, p: any) => sum + (p.variants?.length || 1), 0);
 
   // Determine requested scope: 'official' (default), 'fixtures', 'custom', or 'all'
   const scope = params.scope || params.catalogScope || (params.officialOnly ? "official" : "official");
 
-  let list = allProducts;
+  let list: any[] = allProducts;
   if (scope === "official") {
     list = officialProducts;
   } else if (scope === "fixtures") {
@@ -806,12 +453,12 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   if (params.search || params.q) {
     const q = (params.search || params.q).toLowerCase().trim();
     list = list.filter(
-      (p) =>
+      (p: any) =>
         p.name.toLowerCase().includes(q) ||
         (p.slug && p.slug.toLowerCase().includes(q)) ||
         (p.sku && p.sku.toLowerCase().includes(q)) ||
         (p.brand && p.brand.toLowerCase().includes(q)) ||
-        (p.variants && p.variants.some((v) => (v.sku && v.sku.toLowerCase().includes(q)) || (v.name && v.name.toLowerCase().includes(q))))
+        (p.variants && p.variants.some((v: any) => (v.sku && v.sku.toLowerCase().includes(q)) || (v.name && v.name.toLowerCase().includes(q))))
     );
   }
 
@@ -819,7 +466,7 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   if (params.category) {
     const sel = String(params.category).toLowerCase().trim();
     list = list.filter(
-      (p) =>
+      (p: any) =>
         (p.categoryId && p.categoryId.toLowerCase() === sel) ||
         (p.category && (p.category.id?.toLowerCase() === sel || p.category.slug?.toLowerCase() === sel)) ||
         (p.subcategory && (p.subcategory.id?.toLowerCase() === sel || p.subcategory.slug?.toLowerCase() === sel))
@@ -829,18 +476,18 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   // Filter by stock status
   if (params.stockStatus && params.stockStatus !== "all") {
     if (params.stockStatus === "in_stock") {
-      list = list.filter((p) => {
+      list = list.filter((p: any) => {
         const total = p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
         return total > 0 && p.inStock !== false;
       });
     } else if (params.stockStatus === "low_stock") {
       const threshold = getLowStockThreshold();
-      list = list.filter((p) => {
+      list = list.filter((p: any) => {
         const total = p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
         return total > 0 && total <= threshold;
       });
     } else if (params.stockStatus === "out_of_stock") {
-      list = list.filter((p) => {
+      list = list.filter((p: any) => {
         const total = p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
         return total <= 0 || p.inStock === false;
       });
@@ -849,10 +496,10 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
 
   // Sorting
   if (params.sort) {
-    if (params.sort === "price_asc") list.sort((a, b) => (a.price || 0) - (b.price || 0));
-    else if (params.sort === "price_desc") list.sort((a, b) => (b.price || 0) - (a.price || 0));
-    else if (params.sort === "name_asc") list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-    else if (params.sort === "name_desc") list.sort((a, b) => (b.name || "").localeCompare(a.name || ""));
+    if (params.sort === "price_asc") list.sort((a: any, b: any) => (a.price || 0) - (b.price || 0));
+    else if (params.sort === "price_desc") list.sort((a: any, b: any) => (b.price || 0) - (a.price || 0));
+    else if (params.sort === "name_asc") list.sort((a: any, b: any) => (a.name || "").localeCompare(b.name || ""));
+    else if (params.sort === "name_desc") list.sort((a: any, b: any) => (b.name || "").localeCompare(a.name || ""));
   }
 
   const page = Math.max(1, Number(params.page) || 1);
@@ -863,7 +510,7 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   const startIndex = (page - 1) * limit;
   const paginatedList = limit > 0 ? list.slice(startIndex, startIndex + limit) : list;
   const totalStockUnits = officialProducts.reduce(
-    (sum, p) => sum + (p.variants?.reduce((vSum: number, v: any) => vSum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0)),
+    (sum: number, p: any) => sum + (p.variants?.reduce((vSum: number, v: any) => vSum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0)),
     0
   );
 
@@ -886,31 +533,34 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
       totalVariants: totalVariantsCount,
       totalStockUnits,
     },
+    isLive: true,
   };
 }
 
 export async function getAdminProductDetails(idOrSlug: string): Promise<any> {
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  const p = store.products.find((prod) => prod.id === idOrSlug || prod.slug === idOrSlug);
-  if (!p) throw new Error("Product not found");
-  return { success: true, product: clone(p) };
+  const res = await fetchStoreApi(`/products/${encodeURIComponent(idOrSlug)}`);
+  const data = await parseStrictApiResponse(res, "Failed to load product details");
+  if (!data.product) {
+    throw new Error("Product not found");
+  }
+  return { success: true, product: normalizeLiveProduct(data.product), isLive: true };
 }
 
 export async function createAdminProduct(productData: any): Promise<any> {
-  await new Promise((r) => setTimeout(r, 60));
-  const store = getStore();
-  const id = `prod-${Date.now()}`;
-  const slug = productData.slug || (productData.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const slug =
+    productData.slug ||
+    (productData.name || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
   const price = Number(productData.price) || 0;
   const stock = Number(productData.stockQuantity) || 0;
   const variants =
-    productData.variants && productData.variants.length > 0
+    Array.isArray(productData.variants) && productData.variants.length > 0
       ? productData.variants
       : [
           {
-            id: `var-${id}-1`,
-            sku: productData.sku || `SKU-${id}`,
+            sku: productData.sku || `SKU-${Date.now()}`,
             name: productData.name ? `${productData.name} - Unit` : "Unit",
             price: price || null,
             stockQuantity: stock,
@@ -918,313 +568,141 @@ export async function createAdminProduct(productData: any): Promise<any> {
           },
         ];
 
-  let liveCreated: any = null;
-  try {
-    const res = await fetchStoreApi("/products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...productData,
-        slug,
-        price,
-        inStock: stock > 0,
-        variants,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.product) {
-        liveCreated = data.product;
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live createProduct failed, falling back to local store:", err);
+  const res = await fetchStoreApi("/products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...productData,
+      slug,
+      price,
+      inStock: stock > 0,
+      variants,
+    }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to create product");
+  if (!data.product) {
+    throw new Error(data?.error || "Product creation response was invalid.");
   }
-
-  const p = liveCreated || {
-    ...productData,
-    id,
-    slug,
-    price,
-    stockQuantity: stock,
-    inStock: stock > 0,
-    isActive: productData.isActive !== false,
-    isCustom: true,
-    isOfficialCatalog: false,
-    variants,
-    imageUrl: productData.imageUrl || null,
-    imageGallery: productData.imageGallery || (productData.imageUrl ? [productData.imageUrl] : []),
-    createdAt: new Date().toISOString(),
+  return {
+    success: true,
+    product: normalizeLiveProduct(data.product),
+    message: data.message || "Product created successfully.",
+    isLive: true,
   };
-  store.products.unshift(p);
-  recordAuditLog(store, "PRODUCT_CREATED", "PRODUCT", id, { name: p.name });
-  saveStore(store);
-  return { success: true, product: clone(p), message: "Product created successfully." };
 }
 
 export async function updateAdminProduct(productId: string, productData: any): Promise<any> {
-  await new Promise((r) => setTimeout(r, 60));
-  let liveUpdated: any = null;
-  try {
-    const res = await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(productData),
-    });
-    const contentType = res.headers.get("content-type") || "";
-    if (res.ok && contentType.includes("application/json")) {
-      const data = await res.json();
-      if (data && data.success && data.product) {
-        liveUpdated = data.product;
-      }
-    } else if (contentType.includes("application/json")) {
-      const errData = await res.json().catch(() => null);
-      const apiErr = new Error(
-        errData?.error ||
-          (res.status === 401 || res.status === 403
-            ? "Administrator sign-in required to save changes to database."
-            : `Failed to update product (HTTP ${res.status}).`),
-      ) as Error & { status?: number };
-      apiErr.status = res.status;
-      throw apiErr;
-    }
-  } catch (err: any) {
-    if (err?.status) throw err;
-    console.warn("[AdminApi] Live updateProduct failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(productData),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update product");
+  if (!data.product) {
+    throw new Error(data?.error || "Product not found");
   }
-
-  const store = getStore();
-  const idx = store.products.findIndex((p) => p.id === productId || p.slug === productId);
-  if (idx === -1) throw new Error("Product not found");
-  const existingProduct = store.products[idx];
-  if (!existingProduct) throw new Error("Product not found");
-
-  let variants = productData.variants || existingProduct.variants || [];
-  if (!productData.variants && variants.length > 0) {
-    variants = variants.map((v: any, i: number) => {
-      if (i === 0) {
-        return {
-          ...v,
-          ...(productData.price !== undefined ? { price: Number(productData.price) } : {}),
-          ...(productData.stockQuantity !== undefined
-            ? { stockQuantity: Number(productData.stockQuantity), inStock: Number(productData.stockQuantity) > 0 }
-            : {}),
-        };
-      }
-      return v;
-    });
-  }
-
-  store.products[idx] = {
-    ...existingProduct,
-    ...productData,
-    ...(liveUpdated || {}),
-    imageUrl: productData.imageUrl || liveUpdated?.imageUrl || existingProduct.imageUrl,
-    imageGallery: productData.imageGallery || existingProduct.imageGallery,
-    variants,
-    updatedAt: new Date().toISOString(),
+  return {
+    success: true,
+    product: normalizeLiveProduct(data.product),
+    message: data.message || "Product updated successfully.",
+    isLive: true,
   };
-  recordAuditLog(store, "PRODUCT_UPDATED", "PRODUCT", productId, { name: store.products[idx]!.name });
-  saveStore(store);
-  return { success: true, product: clone(store.products[idx]!), message: "Product updated successfully." };
 }
 
 export async function updateProductPrice(productId: string, newPrice: any, variantId: string | null = null): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
   const actualPrice = typeof newPrice === "object" && newPrice !== null && newPrice.price !== undefined ? newPrice.price : newPrice;
   const actualVarId = typeof newPrice === "object" && newPrice !== null && newPrice.variantId !== undefined ? newPrice.variantId : variantId;
 
-  let liveUpdated: any = null;
-  try {
-    const res = actualVarId
-      ? await fetchStoreApi(`/variants/${encodeURIComponent(actualVarId)}/price`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ price: Number(actualPrice) }),
-        })
-      : await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ price: Number(actualPrice), applyPriceToAllVariants: true }),
-        });
+  const res = actualVarId
+    ? await fetchStoreApi(`/variants/${encodeURIComponent(actualVarId)}/price`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ price: Number(actualPrice) }),
+      })
+    : await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ price: Number(actualPrice), applyPriceToAllVariants: true }),
+      });
 
-    const contentType = res.headers.get("content-type") || "";
-    if (res.ok && contentType.includes("application/json")) {
-      const data = await res.json();
-      if (data?.product) liveUpdated = data.product;
-    } else if (contentType.includes("application/json")) {
-      const errData = await res.json().catch(() => null);
-      const apiErr = new Error(
-        errData?.error ||
-          (res.status === 401 || res.status === 403
-            ? "Administrator sign-in required to update prices in database."
-            : `Failed to update price (HTTP ${res.status}).`),
-      ) as Error & { status?: number };
-      apiErr.status = res.status;
-      throw apiErr;
-    }
-  } catch (err: any) {
-    if (err?.status) throw err;
-    console.warn("[AdminApi] Live updateProductPrice failed, falling back to local store:", err);
-  }
-
-  const store = getStore();
-  const idx = store.products.findIndex((p) => p.id === productId || p.slug === productId);
-  if (idx === -1) throw new Error("Product not found");
-  const prod = store.products[idx];
-  if (!prod) throw new Error("Product not found");
-  if (liveUpdated) {
-    prod.price = liveUpdated.price ?? Number(actualPrice);
-    if (Array.isArray(liveUpdated.variants) && liveUpdated.variants.length > 0) {
-      prod.variants = liveUpdated.variants;
-    }
-  } else {
-    prod.price = Number(actualPrice);
-    if (prod.variants && prod.variants.length > 0) {
-      if (actualVarId) {
-        const v = prod.variants.find((vr: any) => vr.id === actualVarId);
-        if (v) v.price = Number(actualPrice);
-      } else {
-        prod.variants = prod.variants.map((vr: any) => ({ ...vr, price: Number(actualPrice) }));
-      }
-    }
-  }
-  recordAuditLog(store, "PRODUCT_PRICE_UPDATED", "PRODUCT", productId, { newPrice: Number(actualPrice) });
-  saveStore(store);
-  return { success: true, product: clone(store.products[idx]), message: "Price updated successfully." };
+  const data = await parseStrictApiResponse(res, "Failed to update product price");
+  return {
+    success: true,
+    product: data.product ? normalizeLiveProduct(data.product) : undefined,
+    variant: data.variant,
+    message: data.message || "Price updated successfully.",
+    isLive: true,
+  };
 }
 
 export async function deleteAdminProduct(productId: string): Promise<any> {
-  await new Promise((r) => setTimeout(r, 50));
-  try {
-    await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
-      method: "DELETE",
-    });
-  } catch (err) {
-    console.warn("[AdminApi] Live deleteProduct failed, falling back to local store:", err);
-  }
-
-  const store = getStore();
-  const p = store.products.find((prod) => prod.id === productId || prod.slug === productId);
-  store.products = store.products.filter((prod) => prod.id !== productId && prod.slug !== productId);
-  recordAuditLog(store, "PRODUCT_DELETED", "PRODUCT", productId, { name: p?.name });
-  saveStore(store);
-  return { success: true, message: "Product deleted successfully." };
+  const res = await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
+    method: "DELETE",
+  });
+  const data = await parseStrictApiResponse(res, "Failed to delete product");
+  return { success: true, message: data.message || "Product deleted successfully.", isLive: true };
 }
 
 export async function getAdminCategories(
   params: { strict?: boolean | undefined; timeoutMs?: number | undefined } = {},
 ): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/categories?includeInactive=true", {
-      timeoutMs: params.timeoutMs,
-    });
-    if (!res.ok) {
-      throw new Error(`Categories API returned HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    if (data && data.success && Array.isArray(data.categories) && data.categories.length > 0) {
-      const store = getStore();
-      store.categories = data.categories;
-      saveStore(store);
-      return { success: true, count: data.categories.length, categories: clone(data.categories) };
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live categories query failed, using local store fallback:", err);
-    if (params.strict) throw err;
-  }
-
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  return { success: true, count: store.categories.length, categories: clone(store.categories) };
+  const res = await fetchStoreApi("/categories?includeInactive=true", {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load categories");
+  const categories = Array.isArray(data.categories) ? data.categories : [];
+  return { success: true, count: categories.length, categories: clone(categories), isLive: true };
 }
 
 export async function getAdminCategoryDetails(slug: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/categories/${encodeURIComponent(slug)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.category) {
-        return { success: true, category: clone(data.category) };
-      }
-    }
-  } catch {
-    /* Fall back to local category store */
+  const res = await fetchStoreApi(`/categories/${encodeURIComponent(slug)}`);
+  const data = await parseStrictApiResponse(res, "Failed to load category details");
+  if (!data.category) {
+    throw new Error("Category not found");
   }
-
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  const c = store.categories.find((cat) => cat.slug === slug || cat.id === slug);
-  if (!c) throw new Error("Category not found");
-  return { success: true, category: clone(c) };
+  return { success: true, category: clone(data.category), isLive: true };
 }
 
 export async function createAdminCategory(categoryData: any): Promise<any> {
-  await new Promise((r) => setTimeout(r, 50));
-  const store = getStore();
-  const id = `cat-${Date.now()}`;
-  const slug = categoryData.slug || (categoryData.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  let liveCreated: any = null;
-
-  try {
-    const res = await fetchStoreApi("/categories", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...categoryData, slug }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.category) {
-        liveCreated = data.category;
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live createCategory failed, falling back to local store:", err);
+  const slug =
+    categoryData.slug ||
+    (categoryData.name || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  const res = await fetchStoreApi("/categories", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...categoryData, slug }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to create category");
+  if (!data.category) {
+    throw new Error(data?.error || "Category creation response was invalid.");
   }
-
-  const c = liveCreated || { ...categoryData, id, slug, productsCount: 0, createdAt: new Date().toISOString() };
-  store.categories.push(c);
-  recordAuditLog(store, "CATEGORY_CREATED", "CATEGORY", id, { name: c.name });
-  saveStore(store);
-  return { success: true, category: clone(c), message: "Category created successfully." };
+  return {
+    success: true,
+    category: clone(data.category),
+    message: data.message || "Category created successfully.",
+    isLive: true,
+  };
 }
 
 export async function updateAdminCategory(categoryId: string, categoryData: any): Promise<any> {
-  await new Promise((r) => setTimeout(r, 50));
-  let liveUpdated: any = null;
-
-  try {
-    const res = await fetchStoreApi(`/categories/${encodeURIComponent(categoryId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(categoryData),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.category) {
-        liveUpdated = data.category;
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live updateCategory failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/categories/${encodeURIComponent(categoryId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(categoryData),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update category");
+  if (!data.category) {
+    throw new Error("Category not found");
   }
-
-  const store = getStore();
-  const idx = store.categories.findIndex((c) => c.id === categoryId || c.slug === categoryId);
-  if (idx !== -1) {
-    const existingCat = store.categories[idx];
-    if (!existingCat) throw new Error("Category not found");
-    store.categories[idx] = { ...existingCat, ...categoryData, ...(liveUpdated || {}), updatedAt: new Date().toISOString() };
-    recordAuditLog(store, "CATEGORY_UPDATED", "CATEGORY", categoryId, { name: store.categories[idx]!.name });
-    saveStore(store);
-    return { success: true, category: clone(store.categories[idx]!), message: "Category updated successfully." };
-  }
-  if (liveUpdated) {
-    store.categories.push(liveUpdated);
-    saveStore(store);
-    return { success: true, category: clone(liveUpdated), message: "Category updated successfully." };
-  }
-  throw new Error("Category not found");
+  return {
+    success: true,
+    category: clone(data.category),
+    message: data.message || "Category updated successfully.",
+    isLive: true,
+  };
 }
 
 export async function updateVariantStock(
@@ -1233,8 +711,6 @@ export async function updateVariantStock(
   reason: string = "Administrative stock update",
   operator: string = "Chief Administrator"
 ): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
   const actualQty =
     typeof stockQuantity === "object" && stockQuantity !== null && stockQuantity.stockQuantity !== undefined
       ? stockQuantity.stockQuantity
@@ -1253,87 +729,54 @@ export async function updateVariantStock(
     throw new Error("Stock quantity must be a non-negative number.");
   }
 
-  // Attempt live update via PostgreSQL API
-  try {
-    await fetchStoreApi("/inventory/adjust", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        variantId,
-        newQuantity: targetQty,
-        reason: actualReason,
-        operator: actualOperator,
-      }),
-    });
-  } catch (err: any) {
-    console.warn("[AdminApi] Live inventory adjust failed, using local store fallback:", err?.message || err);
-  }
-
-  for (const p of store.products) {
-    if (p.variants) {
-      const v = p.variants.find((vr: any) => vr.id === variantId || vr.sku === variantId);
-      if (v) {
-        const prevQty = Number(v.stockQuantity) || 0;
-        const diff = targetQty - prevQty;
-        v.stockQuantity = targetQty;
-        v.inStock = targetQty > 0;
-
-        let movementType: StockMovementType = "Stock Adjustment";
-        if (actualReason.toLowerCase().includes("correction") || actualReason.toLowerCase().includes("audit error")) {
-          movementType = "Stock Correction";
-        } else if (diff > 0) {
-          movementType = "Stock Added";
-        } else if (diff < 0) {
-          movementType = "Stock Reduced";
-        }
-
-        recordStockMovement(store, {
-          productId: p.id,
-          productName: p.name,
-          sku: v.sku,
-          variantId: v.id,
-          previousQuantity: prevQty,
-          newQuantity: targetQty,
-          quantityDifference: diff,
-          movementType,
-          reason: actualReason,
-          operator: actualOperator,
-        });
-
-        recordAuditLog(store, "INVENTORY_UPDATED", "VARIANT", variantId, {
-          productName: p.name,
-          sku: v.sku,
-          previousStock: prevQty,
-          newStock: targetQty,
-          difference: diff,
-          reason: actualReason,
-          operator: actualOperator,
-        });
-
-        saveStore(store);
-        return { success: true, variant: clone(v), message: "Inventory updated in demo store." };
-      }
-    }
-  }
-  return { success: false, message: "Variant not found in catalog." };
+  const res = await fetchStoreApi("/inventory/adjust", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      variantId,
+      newQuantity: targetQty,
+      reason: actualReason,
+      operator: actualOperator,
+    }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update stock quantity");
+  return {
+    success: true,
+    variant: data.variant ? clone(data.variant) : undefined,
+    movement: data.movement,
+    message: data.message || "Inventory updated successfully.",
+    isLive: true,
+  };
 }
 
 function getAdminAuthHeaders(customHeaders?: HeadersInit): Headers {
   const headers = new Headers(customHeaders || {});
+  const explicitAuth = headers.get("Authorization") || headers.get("authorization");
+  if (explicitAuth) {
+    const bareExplicit = explicitAuth.replace(/^Bearer\s+/i, "").trim();
+    if (isDemoTokenValue(bareExplicit)) {
+      headers.delete("Authorization");
+      headers.delete("authorization");
+    }
+  }
   if (!headers.has("Authorization")) {
     const token =
       typeof window !== "undefined" && window.localStorage
         ? window.localStorage.getItem("vertex_admin_session_token")
         : null;
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`);
+    if (isDemoTokenValue(token)) {
+      clearLocalAuthStorage();
+    } else if (token && token.trim()) {
+      headers.set("Authorization", `Bearer ${token.trim()}`);
     }
   }
   // Strip any deprecated test headers to ensure SEC-01 compliance
   headers.delete("X-Admin-Role");
+  headers.delete("x-admin-role");
   headers.delete("X-Admin-Email");
+  headers.delete("x-admin-email");
   return headers;
 }
 
@@ -1371,6 +814,7 @@ async function fetchStoreApi(path: string, options: StoreApiRequestOptions = {})
     try {
       return await fetch(url, {
         ...restOptions,
+        credentials: "include",
         headers,
         signal: controller.signal,
       });
@@ -1390,10 +834,33 @@ async function fetchStoreApi(path: string, options: StoreApiRequestOptions = {})
     }
   };
 
+  const throwIfAuthResponse = async (response: Response): Promise<Response> => {
+    if (response.status === 401 || response.status === 403) {
+      let body: any = null;
+      try {
+        body = await response.clone().json();
+      } catch {
+        // Ignore unparseable or already-consumed bodies on auth failures
+      }
+      if (response.status === 401) {
+        clearLocalAuthStorage();
+      }
+      throw new AdminApiAuthError(
+        response.status,
+        body?.error ||
+          body?.message ||
+          (response.status === 403
+            ? "Forbidden: Administrator access required."
+            : "Authentication required. Please sign in."),
+      );
+    }
+    return response;
+  };
+
   const apiPath = path.startsWith("/") ? `/api${path}` : `/api/${path}`;
 
   try {
-    const res = await executeFetch(apiPath);
+    const res = await throwIfAuthResponse(await executeFetch(apiPath));
     const contentType = res.headers.get("content-type") || "";
     if (res.ok && contentType.includes("application/json")) {
       return res;
@@ -1402,10 +869,13 @@ async function fetchStoreApi(path: string, options: StoreApiRequestOptions = {})
     if (customStoreUrl && typeof customStoreUrl === "string" && customStoreUrl.trim()) {
       const cleanBase = customStoreUrl.trim().replace(/\/+$/, "");
       const retryPath = path.startsWith("/") ? path : `/${path}`;
-      return await executeFetch(`${cleanBase}${retryPath}`);
+      return await throwIfAuthResponse(await executeFetch(`${cleanBase}${retryPath}`));
     }
     return res;
   } catch (err: any) {
+    if (isAdminAuthError(err)) {
+      throw err;
+    }
     if (
       !err?.isTimeout &&
       customStoreUrl &&
@@ -1414,7 +884,7 @@ async function fetchStoreApi(path: string, options: StoreApiRequestOptions = {})
     ) {
       const cleanBase = customStoreUrl.trim().replace(/\/+$/, "");
       const retryPath = path.startsWith("/") ? path : `/${path}`;
-      return await executeFetch(`${cleanBase}${retryPath}`);
+      return await throwIfAuthResponse(await executeFetch(`${cleanBase}${retryPath}`));
     }
     throw err;
   }
@@ -1424,140 +894,71 @@ export async function getAdminOrders(params: any = {}): Promise<any> {
   const page = Math.max(1, Math.floor(Number(params.page) || 1));
   const limit = clampClientLimit(params.limit, ADMIN_DEFAULT_PAGE_LIMIT);
 
-  try {
-    const query = new URLSearchParams();
-    if (params.search || params.q) query.set("q", params.search || params.q);
-    if (params.status && params.status !== "ALL" && params.status !== "all") query.set("status", params.status);
-    if (params.paymentStatus && params.paymentStatus !== "ALL" && params.paymentStatus !== "all") {
-      query.set("paymentStatus", params.paymentStatus);
-    }
-    if (params.dateRange && params.dateRange !== "all") {
-      query.set("dateRange", params.dateRange);
-    }
-    query.set("page", String(page));
-    query.set("limit", String(limit));
-    const queryString = `?${query.toString()}`;
-
-    const res = await fetchStoreApi(`/orders${queryString}`, {
-      timeoutMs: params.timeoutMs,
-    });
-    if (!res.ok) {
-      throw new Error(`Store API returned HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    const liveOrders: Order[] = Array.isArray(data) ? data : (data.orders || []);
-    const totalItems = Number(data?.pagination?.totalItems ?? data?.total ?? liveOrders.length);
-    const totalPages = Number(
-      data?.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1),
-    );
-
-    // Sync live orders into local store so that payments, reports, and dashboard have cache access
-    const store = getStore();
-    store.orders = liveOrders;
-    saveStore(store);
-
-    return {
-      success: true,
-      count: liveOrders.length,
-      total: totalItems,
-      orders: clone(liveOrders),
-      pagination: {
-        page: Number(data?.pagination?.page ?? page),
-        limit: Number(data?.pagination?.limit ?? limit),
-        totalItems,
-        totalPages,
-      },
-      isImplemented: true,
-      isLive: true,
-    };
-  } catch (err: any) {
-    console.warn("[AdminApi] Live orders query failed, using local store fallback:", err?.message || err);
-    if (params.strict) {
-      throw err;
-    }
-    const store = getStore();
-    let list = clone(store.orders || []);
-    if (params.search || params.q) {
-      const q = (params.search || params.q).toLowerCase();
-      list = list.filter(
-        (o) =>
-          (o.orderNumber && o.orderNumber.toLowerCase().includes(q)) ||
-          (o.customerName && o.customerName.toLowerCase().includes(q))
-      );
-    }
-    if (params.status && params.status !== "ALL" && params.status !== "all") {
-      list = list.filter((o) => (o.orderStatus || o.status)?.toUpperCase() === params.status.toUpperCase());
-    }
-    return {
-      success: true,
-      count: list.length,
-      orders: list,
-      pagination: { page: 1, limit: list.length, totalItems: list.length, totalPages: 1 },
-      isImplemented: false,
-      message: err?.message || "Failed to query live orders API",
-    };
+  const query = new URLSearchParams();
+  if (params.search || params.q) query.set("q", params.search || params.q);
+  if (params.status && params.status !== "ALL" && params.status !== "all") query.set("status", params.status);
+  if (params.paymentStatus && params.paymentStatus !== "ALL" && params.paymentStatus !== "all") {
+    query.set("paymentStatus", params.paymentStatus);
   }
-}
-
-export async function getAdminOrderById(orderId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/orders/${encodeURIComponent(orderId)}`);
-    if (res.ok) {
-      const data = await res.json();
-      const order = data.order || data;
-      if (order && (order.id || order.orderNumber)) {
-        return { success: true, order: clone(order) };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminOrderById failed:", err);
+  if (params.dateRange && params.dateRange !== "all") {
+    query.set("dateRange", params.dateRange);
   }
+  query.set("page", String(page));
+  query.set("limit", String(limit));
+  const queryString = `?${query.toString()}`;
 
-  const store = getStore();
-  const o = (store.orders || []).find((ord) => ord.id === orderId || ord.orderNumber === orderId);
-  if (!o) throw new Error("Order not found: " + orderId);
-  return { success: true, order: clone(o) };
-}
-
-export async function updateAdminOrderStatus(orderId: string, updatePayload: any): Promise<any> {
-  let updatedOrder: any = null;
-  try {
-    const res = await fetchStoreApi(`/orders/${encodeURIComponent(orderId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updatePayload),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      updatedOrder = data.order || data;
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live updateAdminOrderStatus failed:", err);
-  }
-
-  const store = getStore();
-  const idx = (store.orders || []).findIndex((o) => o.id === orderId || o.orderNumber === orderId);
-  if (idx !== -1) {
-    store.orders[idx] = {
-      ...store.orders[idx],
-      ...updatePayload,
-      ...(updatedOrder || {}),
-      updatedAt: new Date().toISOString(),
-    };
-    updatedOrder = store.orders[idx];
-  } else if (updatedOrder) {
-    store.orders.unshift(updatedOrder);
-  } else {
-    throw new Error("Order not found: " + orderId);
-  }
-
-  recordAuditLog(store, "ORDER_STATUS_UPDATED", "ORDER", orderId, updatePayload);
-  saveStore(store);
+  const res = await fetchStoreApi(`/orders${queryString}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load orders");
+  const liveOrders: Order[] = Array.isArray(data) ? data : (data.orders || []);
+  const totalItems = Number(data?.pagination?.totalItems ?? data?.total ?? liveOrders.length);
+  const totalPages = Number(
+    data?.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1),
+  );
 
   return {
     success: true,
+    count: liveOrders.length,
+    total: totalItems,
+    orders: clone(liveOrders),
+    pagination: {
+      page: Number(data?.pagination?.page ?? page),
+      limit: Number(data?.pagination?.limit ?? limit),
+      totalItems,
+      totalPages,
+    },
+    isImplemented: true,
+    isLive: true,
+  };
+}
+
+export async function getAdminOrderById(orderId: string): Promise<any> {
+  const res = await fetchStoreApi(`/orders/${encodeURIComponent(orderId)}`);
+  const data = await parseStrictApiResponse(res, "Failed to load order details");
+  const order = data.order || data;
+  if (!order || (!order.id && !order.orderNumber)) {
+    throw new Error("Order not found: " + orderId);
+  }
+  return { success: true, order: clone(order), isLive: true };
+}
+
+export async function updateAdminOrderStatus(orderId: string, updatePayload: any): Promise<any> {
+  const res = await fetchStoreApi(`/orders/${encodeURIComponent(orderId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updatePayload),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update order status");
+  const updatedOrder = data.order || data;
+  if (!updatedOrder || (!updatedOrder.id && !updatedOrder.orderNumber)) {
+    throw new Error("Order not found: " + orderId);
+  }
+  return {
+    success: true,
     order: clone(updatedOrder),
-    message: "Order status updated successfully in store database.",
+    message: data.message || "Order status updated successfully in store database.",
+    isLive: true,
   };
 }
 
@@ -1583,186 +984,99 @@ export async function getAdminPayments(params: any = {}): Promise<any> {
   query.set("limit", String(limit));
 
   const queryString = `?${query.toString()}`;
-
-  try {
-    const res = await fetchStoreApi(`/admin/payments${queryString}`, {
-      timeoutMs: params.timeoutMs,
-    });
-    if (!res.ok) {
-      throw new Error(`Payments API returned HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    if (data && data.success && Array.isArray(data.payments)) {
-      const store = getStore();
-      return {
-        ...data,
-        isLive: true,
-        upiConfig: store.paymentConfig,
-      };
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminPayments failed, falling back to local store:", err);
-    if (params.strict) throw err;
-  }
-
-  // Fallback to local store for offline or pure demonstration environments
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  const payments = (store.orders || []).map((orderItem, idx) => {
-    const o = orderItem as any;
-    return {
-      id: `pay-${o.id || idx + 100}`,
-      paymentId: o.transactionReference || `PAY-CF-${(o.orderNumber || `ORD${idx}`).replace(/[^a-zA-Z0-9]/g, "")}`,
-      orderId: o.id,
-      orderNumber: o.orderNumber || `VTX-ORD-${idx + 100}`,
-      customerName: o.customerName || "Customer",
-      customerEmail: o.customerEmail || "customer@example.com",
-      amount: Number(o.total || o.totalAmount || 0),
-      method: o.paymentMethod || "UPI",
-      paymentMethod: o.paymentMethod || "UPI",
-      gateway: "Cashfree",
-      environment: "sandbox",
-      isTest: true,
-      status: o.paymentStatus || (o.status === "DELIVERED" ? "PAID" : "PENDING"),
-      paymentStatus: o.paymentStatus || (o.status === "DELIVERED" ? "PAID" : "PENDING"),
-      reconciled: Boolean(
-        o.paymentStatus === "CAPTURED" ||
-        o.paymentStatus === "PAID" ||
-        o.paymentStatus === "RECONCILED" ||
-        o.reconciled
-      ),
-      createdAt: o.createdAt || new Date().toISOString(),
-      customer: {
-        id: o.customerId || `cust-${idx + 1}`,
-        fullName: o.customerName || "Customer",
-        email: o.customerEmail || "customer@example.com",
-        phone: o.shippingAddress?.phone || o.shippingPhone || o.phone || "—",
-      },
-      recipientName: o.shippingAddress?.recipientName || o.recipientName || o.customerName || "Customer",
-      phone: o.shippingAddress?.phone || o.shippingPhone || o.phone || "—",
-      city: o.shippingAddress?.city || o.shippingCity || o.city || "—",
-      state: o.shippingAddress?.state || o.shippingState || o.state || "—",
-      subtotal: Number(o.subtotal || o.total || o.totalAmount || 0),
-      shippingFee: Number(o.shippingFee || o.shippingAmount || 49),
-    };
+  const res = await fetchStoreApi(`/admin/payments${queryString}`, {
+    timeoutMs: params.timeoutMs,
   });
-
-  const totalGrossVolume = payments.reduce((s, p) => s + p.amount, 0);
-  const paidVolume = payments
-    .filter((p) => p.status === "PAID" || p.status === "CAPTURED" || p.status === "RECONCILED")
-    .reduce((s, p) => s + p.amount, 0);
-  const pendingVolume = payments.filter((p) => p.status === "PENDING").reduce((s, p) => s + p.amount, 0);
-  const failedVolume = payments.filter((p) => p.status === "FAILED").reduce((s, p) => s + p.amount, 0);
-
+  const data = await parseStrictApiResponse(res, "Failed to load payments");
+  if (!Array.isArray(data.payments)) {
+    throw new Error(data?.error || "Payments API returned an invalid response.");
+  }
+  const configRes = await getAdminPaymentConfig().catch(() => null);
   return {
-    success: true,
-    count: payments.length,
-    payments,
-    summary: {
-      totalGrossVolume,
-      paidVolume,
-      pendingVolume,
-      failedVolume,
-      totalCount: payments.length,
-      paidCount: payments.filter(
-        (p) => p.status === "PAID" || p.status === "CAPTURED" || p.status === "RECONCILED",
-      ).length,
-      pendingCount: payments.filter((p) => p.status === "PENDING").length,
-      failedCount: payments.filter((p) => p.status === "FAILED").length,
-      unresolvedCount: payments.filter((p) => p.status === "FAILED").length,
-    },
-    upiConfig: store.paymentConfig,
+    ...data,
+    isLive: true,
+    upiConfig: configRes?.config || createInitialStore().paymentConfig,
   };
 }
 
 export async function getAdminPaymentDetail(paymentId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/payments/${encodeURIComponent(paymentId)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.payment) {
-        return data.payment;
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminPaymentDetail failed:", err);
+  const res = await fetchStoreApi(`/admin/payments/${encodeURIComponent(paymentId)}`);
+  const data = await parseStrictApiResponse(res, "Failed to load payment details");
+  if (!data.payment) {
+    throw new Error("Payment record not found.");
   }
-  return null;
+  return data.payment;
 }
 
 export async function reconcileAdminPayment(paymentId: string, payload: any = {}): Promise<any> {
-  await new Promise((r) => setTimeout(r, 50));
-  const store = getStore();
-  const orderIdx = (store.orders || []).findIndex(
-    (o) => String(o.id) === String(paymentId) || String(o.orderNumber) === String(paymentId) || `pay-${o.id}` === String(paymentId)
-  );
-
-  const targetOrder = orderIdx !== -1 ? store.orders[orderIdx] : null;
-  const targetOrderId = targetOrder ? targetOrder.id : paymentId;
-  const newStatus = payload.status || "PAID";
   const settlementRef = payload.settlementRef || payload.reference || `REC-${Date.now()}`;
-
-  // 1. Synchronize to PostgreSQL backend
-  try {
-    const res = await fetchStoreApi(`/admin/payments/${encodeURIComponent(paymentId)}/reconcile`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: payload.action || "VERIFY_OFFLINE_SETTLEMENT",
-        notes: payload.notes || `Reconciled via Admin Portal (${settlementRef})`,
-        settlementRef,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        if (targetOrder) {
-          targetOrder.paymentStatus = newStatus;
-          (targetOrder as any).reconciled = true;
-          saveStore(store);
-        }
-        recordAuditLog(store, "PAYMENT_RECONCILED", "PAYMENT", paymentId, { ...payload, settlementRef });
-        saveStore(store);
-        return data;
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live payment reconciliation failed to sync to backend:", err);
-  }
-
-  // 2. Update local store
-  if (targetOrder) {
-    targetOrder.paymentStatus = newStatus;
-    (targetOrder as any).reconciled = true;
-    saveStore(store);
-  }
-  recordAuditLog(store, "PAYMENT_RECONCILED", "PAYMENT", paymentId, { ...payload, settlementRef });
-  saveStore(store);
-  return { success: true, message: "Payment reconciled and synchronized." };
+  const res = await fetchStoreApi(`/admin/payments/${encodeURIComponent(paymentId)}/reconcile`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: payload.action || "VERIFY_OFFLINE_SETTLEMENT",
+      notes: payload.notes || `Reconciled via Admin Portal (${settlementRef})`,
+      settlementRef,
+    }),
+  });
+  return await parseStrictApiResponse(res, "Failed to reconcile payment");
 }
 
 export async function getAdminPaymentConfig(): Promise<any> {
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  return { success: true, config: clone(store.paymentConfig) };
+  const res = await fetchStoreApi("/admin/settings");
+  const data = await parseStrictApiResponse(res, "Failed to load payment configuration");
+  const saved = data?.settings?.payment_config;
+  const config: PaymentConfig = {
+    ...createInitialStore().paymentConfig,
+    ...(saved && typeof saved === "object" ? saved : {}),
+  };
+  return { success: true, config, isLive: true };
 }
 
 export async function updateAdminPaymentConfig(payload: any): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.paymentConfig = { ...store.paymentConfig, ...payload };
-  recordAuditLog(store, "PAYMENT_CONFIG_UPDATED", "SYSTEM", "paymentConfig", payload);
-  saveStore(store);
-  return { success: true, config: clone(store.paymentConfig), message: "Payment configuration saved in demo store." };
+  const current = await getAdminPaymentConfig().catch(() => ({
+    config: createInitialStore().paymentConfig,
+  }));
+  const nextConfig: PaymentConfig = {
+    ...current.config,
+    ...payload,
+  };
+  const res = await fetchStoreApi("/admin/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ payment_config: nextConfig }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to save payment configuration");
+  const persisted =
+    data?.settings?.payment_config && typeof data.settings.payment_config === "object"
+      ? { ...createInitialStore().paymentConfig, ...data.settings.payment_config }
+      : nextConfig;
+  return {
+    success: true,
+    config: clone(persisted),
+    message: data?.message || "Payment configuration saved in database.",
+    isLive: true,
+  };
 }
 
 export async function removeAdminPaymentQr(): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.paymentConfig.staticQrImage = null;
-  recordAuditLog(store, "PAYMENT_QR_REMOVED", "SYSTEM", "paymentConfig", {});
-  saveStore(store);
-  return { success: true, message: "Static QR code image removed." };
+  const current = await getAdminPaymentConfig();
+  const nextConfig: PaymentConfig = {
+    ...current.config,
+    staticQrImage: null,
+  };
+  const res = await fetchStoreApi("/admin/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ payment_config: nextConfig }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to remove payment QR code");
+  return {
+    success: true,
+    config: clone(nextConfig),
+    message: data?.message || "Static QR code image removed.",
+    isLive: true,
+  };
 }
 
 export async function getAdminQuotes(params: any = {}): Promise<any> {
@@ -1776,70 +1090,36 @@ export async function getAdminQuotes(params: any = {}): Promise<any> {
   query.set("limit", String(limit));
   const queryString = `?${query.toString()}`;
 
-  try {
-    const res = await fetchStoreApi(`/admin/quotes${queryString}`, {
-      timeoutMs: params.timeoutMs,
-    });
-    if (!res.ok) {
-      throw new Error(`Quotes API returned HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    if (data && data.success && Array.isArray(data.quotes)) {
-      const store = getStore();
-      store.quotes = data.quotes;
-      saveStore(store);
-      return {
-        success: true,
-        count: data.quotes.length,
-        total: data.total || data.quotes.length,
-        quotes: data.quotes,
-        pagination: {
-          page,
-          limit,
-          totalItems: data.total || data.quotes.length,
-          totalPages: Math.max(1, Math.ceil((data.total || data.quotes.length) / limit)),
-        },
-        isLive: true,
-      };
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminQuotes failed, falling back to local store:", err);
-    if (params.strict) throw err;
+  const res = await fetchStoreApi(`/admin/quotes${queryString}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load quote requests");
+  if (!Array.isArray(data.quotes)) {
+    throw new Error(data?.error || "Quotes API returned an invalid response.");
   }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  let list = clone(store.quotes || []);
-  if (params.search || params.q) {
-    const q = (params.search || params.q).toLowerCase();
-    list = list.filter((item) => (item.companyName && item.companyName.toLowerCase().includes(q)) || (item.rfqNumber && item.rfqNumber.toLowerCase().includes(q)));
-  }
+  const totalItems = Number(data.total ?? data.quotes.length);
   return {
     success: true,
-    count: list.length,
-    quotes: list,
-    pagination: { page: 1, limit: list.length, totalItems: list.length, totalPages: 1 },
+    count: data.quotes.length,
+    total: totalItems,
+    quotes: data.quotes,
+    pagination: {
+      page,
+      limit,
+      totalItems,
+      totalPages: Math.max(1, Math.ceil(totalItems / limit)),
+    },
+    isLive: true,
   };
 }
 
 export async function getAdminQuoteById(quoteId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.quote) {
-        return { success: true, quote: data.quote, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminQuoteById failed:", err);
+  const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}`);
+  const data = await parseStrictApiResponse(res, "Failed to load quote request");
+  if (!data.quote) {
+    throw new Error("Quote RFQ not found");
   }
-
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  const q = store.quotes.find((item) => item.id === quoteId || item.rfqNumber === quoteId);
-  if (!q) throw new Error("Quote RFQ not found");
-  return { success: true, quote: clone(q) };
+  return { success: true, quote: data.quote, isLive: true };
 }
 
 export async function updateAdminQuote(quoteId: string, payload: any): Promise<any> {
@@ -1849,124 +1129,59 @@ export async function updateAdminQuote(quoteId: string, payload: any): Promise<a
     ...(payload.quotedAmount !== undefined ? { quotedAmount: payload.quotedAmount } : payload.quotedPrice !== undefined ? { quotedAmount: payload.quotedPrice } : {}),
   };
 
-  try {
-    const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(normalizedPayload),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.quote) {
-        const store = getStore();
-        const idx = store.quotes.findIndex((item) => item.id === quoteId || item.rfqNumber === quoteId);
-        if (idx !== -1) {
-          store.quotes[idx] = data.quote;
-          saveStore(store);
-        }
-        return { success: true, quote: data.quote, message: data.message || "Quote updated in PostgreSQL.", isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live updateAdminQuote failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(normalizedPayload),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update quote request");
+  if (!data.quote) {
+    throw new Error("Quote RFQ not found");
   }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  const idx = store.quotes.findIndex((item) => item.id === quoteId || item.rfqNumber === quoteId);
-  if (idx === -1) throw new Error("Quote RFQ not found");
-  store.quotes[idx] = { ...store.quotes[idx], ...normalizedPayload, updatedAt: new Date().toISOString() };
-  recordAuditLog(store, "QUOTE_UPDATED", "QUOTE", quoteId, normalizedPayload);
-  saveStore(store);
-  return { success: true, quote: clone(store.quotes[idx]), message: "Quote RFQ updated in demo store." };
-}
-
-export async function convertAdminQuoteToOrder(quoteId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}/convert-to-order`, {
-      method: "POST",
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live convertAdminQuoteToOrder failed:", err);
-  }
-  return { success: false, error: "Failed to convert quote to order." };
-}
-
-export async function getAdminQuoteMetrics(): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/admin/quotes/metrics");
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.metrics) {
-        return { success: true, metrics: data.metrics, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminQuoteMetrics failed:", err);
-  }
-  const store = getStore();
-  const list = store.quotes || [];
   return {
     success: true,
-    metrics: {
-      totalInquiries: list.length,
-      newInquiries: list.filter((q: any) => q.status === "NEW" || q.status === "PENDING" || q.status === "SUBMITTED").length,
-      underReview: list.filter((q: any) => q.status === "UNDER_REVIEW").length,
-      quotationsSent: list.filter((q: any) => q.status === "QUOTED" || q.status === "QUOTATION_SENT").length,
-      accepted: list.filter((q: any) => q.status === "ACCEPTED").length,
-      rejected: list.filter((q: any) => q.status === "REJECTED").length,
-      closed: list.filter((q: any) => q.status === "CLOSED").length,
-      totalQuotedValue: list.reduce((acc: number, q: any) => acc + (Number(q.quotedAmount ?? q.quotedPrice) || 0), 0),
-    },
+    quote: data.quote,
+    message: data.message || "Quote updated in PostgreSQL.",
+    isLive: true,
   };
 }
 
+export async function convertAdminQuoteToOrder(quoteId: string): Promise<any> {
+  const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}/convert-to-order`, {
+    method: "POST",
+  });
+  return await parseStrictApiResponse(res, "Failed to convert quote to order");
+}
+
+export async function getAdminQuoteMetrics(): Promise<any> {
+  const res = await fetchStoreApi("/admin/quotes/metrics");
+  const data = await parseStrictApiResponse(res, "Failed to load quote metrics");
+  return { success: true, metrics: data.metrics, isLive: true };
+}
+
 export async function getAdminQuoteHistory(quoteId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}/history`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        return { success: true, history: data.history || [], isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminQuoteHistory failed:", err);
-  }
-  return { success: true, history: [] };
+  const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}/history`);
+  const data = await parseStrictApiResponse(res, "Failed to load quote history");
+  return { success: true, history: Array.isArray(data.history) ? data.history : [], isLive: true };
 }
 
 export async function getAdminQuoteAttachments(limit: number = 50): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/quotes/attachments?limit=${encodeURIComponent(String(limit))}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        return { success: true, attachments: Array.isArray(data.attachments) ? data.attachments : [], isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminQuoteAttachments failed:", err);
-  }
-  return { success: false, attachments: [] };
+  const res = await fetchStoreApi(`/admin/quotes/attachments?limit=${encodeURIComponent(String(limit))}`);
+  const data = await parseStrictApiResponse(res, "Failed to load quote attachments");
+  return {
+    success: true,
+    attachments: Array.isArray(data.attachments) ? data.attachments : [],
+    isLive: true,
+  };
 }
 
 export async function getAdminQuoteAttachmentById(attachmentId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/quotes/attachments/${encodeURIComponent(attachmentId)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.attachment) {
-        return { success: true, attachment: data.attachment, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminQuoteAttachmentById failed:", err);
+  const res = await fetchStoreApi(`/admin/quotes/attachments/${encodeURIComponent(attachmentId)}`);
+  const data = await parseStrictApiResponse(res, "Failed to load quote attachment");
+  if (!data.attachment) {
+    throw new Error("Quote attachment not found.");
   }
-  return { success: false, attachment: null };
+  return { success: true, attachment: data.attachment, isLive: true };
 }
 
 export async function getAdminCoupons(params: any = {}): Promise<any> {
@@ -1980,248 +1195,104 @@ export async function getAdminCoupons(params: any = {}): Promise<any> {
   if (params.limit) query.set("limit", String(params.limit));
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
-  try {
-    const res = await fetchStoreApi(`/admin/coupons${queryString}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.coupons)) {
-        const store = getStore();
-        store.coupons = data.coupons;
-        saveStore(store);
-        return {
-          success: true,
-          count: data.coupons.length,
-          total: data.total || data.coupons.length,
-          coupons: data.coupons,
-          pagination: {
-            page: Number(params.page || 1),
-            limit: Number(params.limit || data.coupons.length),
-            totalItems: data.total || data.coupons.length,
-            totalPages: Math.max(1, Math.ceil((data.total || data.coupons.length) / Number(params.limit || 50))),
-          },
-          isLive: true,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminCoupons failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/coupons${queryString}`);
+  const data = await parseStrictApiResponse(res, "Failed to load coupons");
+  if (!Array.isArray(data.coupons)) {
+    throw new Error(data?.error || "Coupons API returned an invalid response.");
   }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  let list = clone(store.coupons || []);
-  if (params.search || params.q) {
-    const q = (params.search || params.q).toLowerCase();
-    list = list.filter((c) => c.code.toLowerCase().includes(q) || (c.campaignName && c.campaignName.toLowerCase().includes(q)));
-  }
+  const totalItems = Number(data.total ?? data.coupons.length);
   return {
     success: true,
-    count: list.length,
-    coupons: list,
-    pagination: { page: 1, limit: list.length, totalItems: list.length, totalPages: 1 },
+    count: data.coupons.length,
+    total: totalItems,
+    coupons: data.coupons,
+    pagination: {
+      page: Number(params.page || 1),
+      limit: Number(params.limit || data.coupons.length || 50),
+      totalItems,
+      totalPages: Math.max(1, Math.ceil(totalItems / Number(params.limit || 50))),
+    },
+    isLive: true,
   };
 }
 
 export async function createAdminCoupon(payload: any): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/admin/coupons", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.coupon) {
-        const store = getStore();
-        store.coupons.unshift(data.coupon);
-        saveStore(store);
-        return { success: true, coupon: data.coupon, message: data.message || "Coupon created in PostgreSQL.", isLive: true };
-      }
-    } else {
-      const errData = await res.json().catch(() => ({}));
-      return { success: false, error: errData.error || `HTTP ${res.status}: Failed to create coupon.` };
-    }
-  } catch (err: any) {
-    console.warn("[AdminApi] Live createAdminCoupon failed, falling back to local store:", err);
+  const res = await fetchStoreApi("/admin/coupons", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to create coupon");
+  if (!data.coupon) {
+    throw new Error(data?.error || "Coupon creation response was invalid.");
   }
-
-  await new Promise((r) => setTimeout(r, 50));
-  const store = getStore();
-  const id = `coup-${Date.now()}`;
-  const c = { ...payload, id, timesUsed: 0, createdAt: new Date().toISOString() };
-  store.coupons.unshift(c);
-  recordAuditLog(store, "COUPON_CREATED", "COUPON", id, { code: c.code });
-  saveStore(store);
-  return { success: true, coupon: clone(c), message: "Coupon created in demo store." };
+  return {
+    success: true,
+    coupon: data.coupon,
+    message: data.message || "Coupon created in PostgreSQL.",
+    isLive: true,
+  };
 }
 
 export async function updateAdminCoupon(id: string, payload: any): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.coupon) {
-        const store = getStore();
-        const idx = (store.coupons || []).findIndex((c: any) => c.id === id);
-        if (idx !== -1) store.coupons[idx] = data.coupon;
-        saveStore(store);
-        return { success: true, coupon: data.coupon, message: "Coupon updated successfully in PostgreSQL.", isLive: true };
-      }
-    } else {
-      const errData = await res.json().catch(() => ({}));
-      return { success: false, error: errData.error || `HTTP ${res.status}: Failed to update coupon.` };
-    }
-  } catch (err: any) {
-    console.warn("[AdminApi] Live updateAdminCoupon failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update coupon");
+  if (!data.coupon) {
+    throw new Error(data?.error || "Coupon not found.");
   }
-
-  const store = getStore();
-  if (!store.coupons) store.coupons = [];
-  const idx = store.coupons.findIndex((c: any) => c.id === id);
-  if (idx !== -1 && store.coupons[idx]) {
-    store.coupons[idx] = { ...store.coupons[idx], ...payload, updatedAt: new Date().toISOString() };
-    saveStore(store);
-    return { success: true, coupon: store.coupons[idx], message: "Coupon updated in demo store." };
-  }
-  return { success: false, error: "Coupon not found." };
+  return {
+    success: true,
+    coupon: data.coupon,
+    message: data.message || "Coupon updated successfully in PostgreSQL.",
+    isLive: true,
+  };
 }
 
 export async function deleteAdminCoupon(id: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      const data = await res.json().catch(() => ({ success: true }));
-      const store = getStore();
-      store.coupons = (store.coupons || []).filter((c: any) => c.id !== id);
-      saveStore(store);
-      return { success: true, message: data.message || "Coupon deleted successfully.", isLive: true };
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live deleteAdminCoupon failed, falling back to local store:", err);
-  }
-
-  const store = getStore();
-  store.coupons = (store.coupons || []).filter((c: any) => c.id !== id);
-  saveStore(store);
-  return { success: true, message: "Coupon deleted from demo store." };
+  const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  const data = await parseStrictApiResponse(res, "Failed to delete coupon");
+  return { success: true, message: data.message || "Coupon deleted successfully.", isLive: true };
 }
 
 export async function toggleAdminCouponStatus(id: string, newStatus: "active" | "inactive"): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}/toggle-status`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: newStatus }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.coupon) {
-        const store = getStore();
-        if (!store.coupons) store.coupons = [];
-        const idx = store.coupons.findIndex((c: any) => c.id === id);
-        if (idx !== -1) store.coupons[idx] = data.coupon;
-        saveStore(store);
-        return { success: true, coupon: data.coupon, message: data.message, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live toggleAdminCouponStatus failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}/toggle-status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: newStatus }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to update coupon status");
+  if (!data.coupon) {
+    throw new Error(data?.error || "Coupon not found.");
   }
-
-  const store = getStore();
-  if (!store.coupons) store.coupons = [];
-  const idx = store.coupons.findIndex((c: any) => c.id === id);
-  if (idx !== -1 && store.coupons[idx]) {
-    store.coupons[idx].status = newStatus;
-    saveStore(store);
-    return { success: true, coupon: store.coupons[idx], message: `Coupon is now ${newStatus}.` };
-  }
-  return { success: false, error: "Coupon not found." };
+  return { success: true, coupon: data.coupon, message: data.message, isLive: true };
 }
 
 export async function extendAdminCouponExpiry(
   id: string,
   payload: { daysToAdd?: number; newExpiryDate?: string; preset?: string },
 ): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}/extend-expiry`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.coupon) {
-        const store = getStore();
-        const idx = (store.coupons || []).findIndex((c: any) => c.id === id);
-        if (idx !== -1) store.coupons[idx] = data.coupon;
-        saveStore(store);
-        return { success: true, coupon: data.coupon, message: data.message, isLive: true };
-      }
-    } else {
-      const errData = await res.json().catch(() => ({}));
-      return { success: false, error: errData.error || `HTTP ${res.status}: Failed to extend expiry.` };
-    }
-  } catch (err: any) {
-    console.warn("[AdminApi] Live extendAdminCouponExpiry failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}/extend-expiry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to extend coupon expiry");
+  if (!data.coupon) {
+    throw new Error(data?.error || "Coupon not found.");
   }
-
-  const store = getStore();
-  if (!store.coupons) store.coupons = [];
-  const idx = store.coupons.findIndex((c: any) => c.id === id);
-  if (idx !== -1 && store.coupons[idx]) {
-    let newExpiry: string;
-    if (payload.newExpiryDate) {
-      newExpiry = new Date(payload.newExpiryDate).toISOString();
-    } else {
-      const days = payload.daysToAdd || 7;
-      const base = store.coupons[idx].expiryDate || store.coupons[idx].validUntil || new Date().toISOString();
-      newExpiry = new Date(new Date(base).getTime() + days * 24 * 60 * 60 * 1000).toISOString();
-    }
-    store.coupons[idx].expiryDate = newExpiry;
-    store.coupons[idx].validUntil = newExpiry;
-    if (store.coupons[idx].status === "expired") store.coupons[idx].status = "active";
-    saveStore(store);
-    return { success: true, coupon: store.coupons[idx], message: "Coupon expiry extended in demo store." };
-  }
-  return { success: false, error: "Coupon not found." };
+  return { success: true, coupon: data.coupon, message: data.message, isLive: true };
 }
 
 export async function getAdminCouponMetrics(): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/admin/coupons/metrics");
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && data.metrics) {
-        return { success: true, metrics: data.metrics, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminCouponMetrics failed:", err);
-  }
-
-  const store = getStore();
-  const list = store.coupons || [];
-  const active = list.filter((c: any) => c.status === "active").length;
-  const expired = list.filter((c: any) => c.status === "expired" || (c.validUntil && new Date(c.validUntil).getTime() < Date.now())).length;
-  const inactive = list.filter((c: any) => c.status === "inactive" || c.status === "disabled").length;
-  return {
-    success: true,
-    metrics: {
-      totalCoupons: list.length,
-      activeCoupons: active,
-      expiredCoupons: expired,
-      inactiveCoupons: inactive,
-      totalRedemptions: list.reduce((acc: number, c: any) => acc + (c.timesUsed || 0), 0),
-      totalDiscountsGiven: 0,
-    },
-  };
+  const res = await fetchStoreApi("/admin/coupons/metrics");
+  const data = await parseStrictApiResponse(res, "Failed to load coupon metrics");
+  return { success: true, metrics: data.metrics, isLive: true };
 }
 
 export async function getAdminCouponRedemptions(params: { couponId?: string; page?: number; limit?: number } = {}): Promise<any> {
@@ -2231,52 +1302,162 @@ export async function getAdminCouponRedemptions(params: { couponId?: string; pag
   if (params.limit) query.set("limit", String(params.limit));
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
-  try {
-    const url = params.couponId ? `/admin/coupons/${encodeURIComponent(params.couponId)}/redemptions` : `/admin/coupons/redemptions${queryString}`;
-    const res = await fetchStoreApi(url);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        return { success: true, redemptions: data.redemptions || [], total: data.total || 0, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminCouponRedemptions failed:", err);
-  }
-
-  return { success: true, redemptions: [], total: 0 };
+  const url = params.couponId
+    ? `/admin/coupons/${encodeURIComponent(params.couponId)}/redemptions`
+    : `/admin/coupons/redemptions${queryString}`;
+  const res = await fetchStoreApi(url);
+  const data = await parseStrictApiResponse(res, "Failed to load coupon redemptions");
+  return {
+    success: true,
+    redemptions: Array.isArray(data.redemptions) ? data.redemptions : [],
+    total: Number(data.total ?? 0),
+    isLive: true,
+  };
 }
 
-export async function getAdminReplacements(): Promise<any> {
-  const store = getStore();
-  return { success: true, count: (store.replacements || []).length, replacements: clone(store.replacements || []) };
+export async function getAdminReplacements(params: any = {}): Promise<any> {
+  const query = new URLSearchParams();
+  if (params.status && params.status !== "all") {
+    query.set("status", String(params.status));
+  }
+  if (params.search && String(params.search).trim()) {
+    query.set("search", String(params.search).trim());
+  }
+  if (params.page) {
+    query.set("page", String(params.page));
+  }
+  if (params.limit) {
+    query.set("limit", String(params.limit));
+  }
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  const res = await fetchStoreApi(`/admin/replacements${qs}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to load replacement claims (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  const replacements = Array.isArray(data.replacements) ? data.replacements : [];
+  return {
+    success: true,
+    count: Number(data.count ?? replacements.length),
+    total: Number(data.total ?? replacements.length),
+    counts: data.counts,
+    replacements,
+    pagination: data.pagination || {
+      page: Number(params.page || 1),
+      limit: Number(params.limit || 50),
+      totalItems: Number(data.total ?? replacements.length),
+      totalPages: Math.max(
+        1,
+        Math.ceil(Number(data.total ?? replacements.length) / Number(params.limit || 50)),
+      ),
+    },
+  };
 }
 
-export async function reviewAdminReplacement(orderId: string, payload: any = {}): Promise<any> {
-  const store = getStore();
-  const idx = (store.replacements || []).findIndex(
-    (r) => String(r.orderNumber) === String(orderId) || String(r.orderId) === String(orderId) || String(r.id) === String(orderId)
-  );
-  if (idx !== -1) {
-    const targetRep = (store.replacements || [])[idx];
-    if (targetRep) {
-      store.replacements[idx] = {
-        ...targetRep,
-        status: payload.status || (payload.action === "APPROVE" ? "APPROVED" : payload.action === "REJECT" ? "REJECTED" : "REVIEWED"),
-        adminNotes: payload.adminNotes || payload.notes || targetRep.adminNotes || "",
-        updatedAt: new Date().toISOString(),
-      };
-      recordAuditLog(store, "REVIEW_REPLACEMENT", "REPLACEMENT", orderId, { status: store.replacements[idx]!.status });
-      saveStore(store);
-      return {
-        success: true,
-        replacement: clone(store.replacements[idx]!),
-        message: `Replacement request for Order #${orderId} successfully updated to ${store.replacements[idx]!.status}.`,
-      };
-    }
+export async function getAdminDamageClaims(params: any = {}): Promise<any> {
+  const query = new URLSearchParams();
+  if (params.status && params.status !== "all") {
+    query.set("status", String(params.status));
   }
-  recordAuditLog(store, "REVIEW_REPLACEMENT", "REPLACEMENT", orderId, payload);
-  return { success: true, message: "Replacement review submitted in demo mode." };
+  if (params.search && String(params.search).trim()) {
+    query.set("search", String(params.search).trim());
+  }
+  if (params.page) {
+    query.set("page", String(params.page));
+  }
+  if (params.limit) {
+    query.set("limit", String(params.limit));
+  }
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  const res = await fetchStoreApi(`/admin/damage-claims${qs}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to load damage claims (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  const damageClaims = Array.isArray(data.damageClaims) ? data.damageClaims : [];
+  return {
+    success: true,
+    count: Number(data.count ?? damageClaims.length),
+    total: Number(data.total ?? damageClaims.length),
+    counts: data.counts,
+    damageClaims,
+    pagination: data.pagination,
+  };
+}
+
+export async function reviewAdminReplacement(claimId: string, payload: any = {}): Promise<any> {
+  const cleanId = String(claimId || "").trim();
+  if (!cleanId) {
+    const err = new Error("Damage claim ID is required.") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+
+  const res = await fetchStoreApi(`/admin/damage-claims/${encodeURIComponent(cleanId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...(payload.status !== undefined ? { status: payload.status } : {}),
+      ...(payload.resolutionType !== undefined ? { resolutionType: payload.resolutionType } : {}),
+      ...(payload.adminNotes !== undefined
+        ? { adminNotes: payload.adminNotes }
+        : payload.notes !== undefined
+          ? { adminNotes: payload.notes }
+          : {}),
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to update damage claim (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return data;
+}
+
+export async function dispatchAdminReplacement(
+  replacementId: string,
+  payload: { carrier: string; trackingNumber: string; notes?: string },
+): Promise<any> {
+  const cleanId = String(replacementId || "").trim();
+  if (!cleanId) {
+    const err = new Error("Replacement ID is required.") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+
+  const res = await fetchStoreApi(`/admin/replacements/${encodeURIComponent(cleanId)}/dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      carrier: payload.carrier,
+      trackingNumber: payload.trackingNumber,
+      ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to dispatch replacement (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return data;
 }
 
 export function extractCustomersFromOrders(orders: any[]): any[] {
@@ -2444,209 +1625,72 @@ export async function getAdminCustomers(params: any = {}): Promise<any> {
   query.set("limit", String(limit));
   const queryString = `?${query.toString()}`;
 
-  try {
-    // 1. First try live Customer Directory API from server
-    const apiRes = await fetchStoreApi(`/customers${queryString}`, {
-      timeoutMs: params.timeoutMs,
-    });
-    if (!apiRes.ok) {
-      throw new Error(`Customers API returned HTTP ${apiRes.status}`);
-    }
-    const data = await apiRes.json();
-    if (data && data.success && Array.isArray(data.customers)) {
-      const store = getStore();
-      store.users = data.customers;
-      saveStore(store);
-      const totalItems = Number(data.pagination?.totalItems ?? data.total ?? data.customers.length);
-      const totalPages = Number(
-        data.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1),
-      );
-      return {
-        success: true,
-        count: data.customers.length,
-        total: totalItems,
-        customers: data.customers,
-        summary: data.summary,
-        pagination: {
-          page: Number(data.pagination?.page ?? page),
-          limit: Number(data.pagination?.limit ?? limit),
-          totalItems,
-          totalPages,
-        },
-        isImplemented: true,
-        isLive: true,
-      };
-    }
-  } catch (err) {
-    if (params.strict) throw err;
-    // Network/API unavailable, continue to local order derivation fallback
+  const apiRes = await fetchStoreApi(`/customers${queryString}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(apiRes, "Failed to load customers");
+  if (!Array.isArray(data.customers)) {
+    throw new Error(data?.error || "Customers API returned an invalid response.");
   }
-
-  try {
-    // 2. Fetch live orders from Store Portal and derive customers
-    const ordersRes = await getAdminOrders();
-    const liveOrders = ordersRes.orders || [];
-
-    // Extract and aggregate customer profiles from live orders
-    const derivedCustomers = extractCustomersFromOrders(liveOrders);
-
-    // Sync into local store so that other admin views (like users) remain populated
-    const store = getStore();
-    store.users = derivedCustomers;
-    saveStore(store);
-
-    let list = clone(derivedCustomers);
-
-    // Apply search filter
-    if (params.search || params.q) {
-      const q = (params.search || params.q).toLowerCase();
-      list = list.filter(
-        (c: any) =>
-          (c.fullName && c.fullName.toLowerCase().includes(q)) ||
-          (c.email && c.email.toLowerCase().includes(q)) ||
-          (c.companyName && c.companyName.toLowerCase().includes(q)) ||
-          (c.gstin && c.gstin.toLowerCase().includes(q)) ||
-          (c.phone && c.phone.toLowerCase().includes(q)) ||
-          (c.id && c.id.toLowerCase().includes(q))
-      );
-    }
-
-    // Apply role filter
-    if (params.role && params.role !== "all") {
-      list = list.filter((c: any) => c.role === params.role);
-    }
-
-    return {
-      success: true,
-      count: list.length,
-      customers: list,
-      pagination: { page: 1, limit: list.length, totalItems: list.length, totalPages: 1 },
-      isImplemented: true,
-      isLive: true,
-    };
-  } catch (err: any) {
-    console.warn("[AdminApi] Live customers derivation failed, using local store fallback:", err?.message || err);
-    const store = getStore();
-    const userArr = Array.isArray(store.users) ? store.users : Object.values(store.users || {});
-    let list = clone(userArr).filter(
-      (u: any) =>
-        u &&
-        !u.email?.endsWith(".local") &&
-        !u.email?.endsWith("@example.com") &&
-        !u.email?.endsWith("@otherdomain.com") &&
-        !u.id?.startsWith("mock-user-") &&
-        !u.fullName?.includes("(Dev Mock)") &&
-        !u.name?.includes("(Dev Mock)")
-    );
-
-    if (params.search || params.q) {
-      const q = (params.search || params.q).toLowerCase();
-      list = list.filter(
-        (u: any) =>
-          ((u.name || u.fullName) && (u.name || u.fullName).toLowerCase().includes(q)) ||
-          (u.email && u.email.toLowerCase().includes(q))
-      );
-    }
-
-    return {
-      success: true,
-      count: list.length,
-      customers: list,
-      pagination: { page: 1, limit: list.length, totalItems: list.length, totalPages: 1 },
-      isImplemented: false,
-      message: err?.message || "Failed to query live customers",
-    };
-  }
+  const totalItems = Number(data.pagination?.totalItems ?? data.total ?? data.customers.length);
+  const totalPages = Number(
+    data.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1),
+  );
+  return {
+    success: true,
+    count: data.customers.length,
+    total: totalItems,
+    customers: data.customers,
+    summary: data.summary,
+    pagination: {
+      page: Number(data.pagination?.page ?? page),
+      limit: Number(data.pagination?.limit ?? limit),
+      totalItems,
+      totalPages,
+    },
+    isImplemented: true,
+    isLive: true,
+  };
 }
 
 export async function getAdminCustomerDetails(customerId: string, params: any = {}): Promise<any> {
-  try {
-    const apiRes = await fetchStoreApi(`/customers/${encodeURIComponent(customerId)}`);
-    if (apiRes.ok) {
-      const data = await apiRes.json();
-      if (data && data.success && data.customer) {
-        return {
-          success: true,
-          customer: data.customer,
-          orders: data.customer.orders || [],
-          pagination: {
-            page: 1,
-            limit: (data.customer.orders || []).length,
-            totalItems: (data.customer.orders || []).length,
-            totalPages: 1,
-          },
-        };
-      }
-    }
-  } catch {
-    // fallback
+  const apiRes = await fetchStoreApi(`/customers/${encodeURIComponent(customerId)}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(apiRes, "Failed to load customer details");
+  if (!data.customer) {
+    throw new Error("Customer not found: " + customerId);
   }
-
-  const res = await getAdminCustomers();
-  const customerList = res.customers || [];
-  const found = customerList.find(
-    (c: any) => c.id === customerId || (c.email && c.email.toLowerCase() === customerId.toLowerCase())
-  );
-
-  if (found) {
-    return {
-      success: true,
-      customer: clone(found),
-      orders: found.orders || [],
-      pagination: { page: 1, limit: (found.orders || []).length, totalItems: (found.orders || []).length, totalPages: 1 },
-    };
-  }
-
-  // Fallback to local store
-  const store = getStore();
-  const userArr = Array.isArray(store.users) ? store.users : Object.values(store.users || {});
-  const u: any = userArr.find((usr: any) => usr.id === customerId);
-  if (!u) throw new Error("Customer not found: " + customerId);
-  const orders = (store.orders || []).filter((o: any) => o.customerId === customerId || o.customerEmail === u.email);
+  const orders = Array.isArray(data.customer.orders) ? data.customer.orders : [];
   return {
     success: true,
-    customer: { ...clone(u), orders },
+    customer: data.customer,
     orders,
-    pagination: { page: 1, limit: orders.length, totalItems: orders.length, totalPages: 1 },
+    pagination: {
+      page: 1,
+      limit: orders.length,
+      totalItems: orders.length,
+      totalPages: 1,
+    },
+    isLive: true,
   };
 }
 
 export async function updateAdminUserRole(userId: string, payload: any): Promise<any> {
-  try {
-    const apiRes = await fetchStoreApi(`/customers/${userId}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
-    if (apiRes.ok) {
-      const data = await apiRes.json();
-      if (data && data.success) {
-        const store = getStore();
-        const userArr = Array.isArray(store.users) ? store.users : Object.values(store.users || {});
-        const idx = userArr.findIndex((u: any) => u.id === userId);
-        if (idx !== -1) {
-          store.users[idx].role = payload.role;
-          recordAuditLog(store, "USER_ROLE_UPDATED", "USER", userId, payload);
-          saveStore(store);
-        }
-        return { success: true, user: data.customer, message: "User role updated successfully in database." };
-      }
-    }
-  } catch {
-    /* Fall back to local user store */
-  }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  const userArr = Array.isArray(store.users) ? store.users : Object.values(store.users || {});
-  const idx = userArr.findIndex((u: any) => u.id === userId);
-  if (idx === -1) throw new Error("User not found");
-  store.users[idx].role = payload.role;
-  recordAuditLog(store, "USER_ROLE_UPDATED", "USER", userId, payload);
-  saveStore(store);
-  return { success: true, user: clone(store.users[idx]), message: "User role updated in demo store." };
+  const apiRes = await fetchStoreApi(`/customers/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseStrictApiResponse(apiRes, "Failed to update user role");
+  return {
+    success: true,
+    user: data.customer,
+    message: data.message || "User role updated successfully in database.",
+    isLive: true,
+  };
 }
 
 export async function getAdminNewsletterSubscriptions(params: any = {}): Promise<any> {
@@ -2657,45 +1701,26 @@ export async function getAdminNewsletterSubscriptions(params: any = {}): Promise
   if (params.limit) query.set("limit", String(params.limit));
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
-  try {
-    const res = await fetchStoreApi(`/admin/newsletter/subscribers${queryString}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.subscribers)) {
-        const store = getStore();
-        store.newsletter = data.subscribers;
-        saveStore(store);
-        return {
-          success: true,
-          count: data.subscribers.length,
-          total: data.total || data.subscribers.length,
-          subscriptions: data.subscribers,
-          pagination: {
-            page: Number(params.page || 1),
-            limit: Number(params.limit || 20),
-            totalItems: data.total || data.subscribers.length,
-            totalPages: Math.max(1, Math.ceil((data.total || data.subscribers.length) / Number(params.limit || 20))),
-          },
-          isLive: true,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminNewsletterSubscriptions failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/newsletter/subscribers${queryString}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load newsletter subscribers");
+  if (!Array.isArray(data.subscribers)) {
+    throw new Error(data?.error || "Newsletter API returned an invalid response.");
   }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  let list = clone(store.newsletter || []);
-  if (params.search || params.q) {
-    const q = (params.search || params.q).toLowerCase();
-    list = list.filter((s) => s.email && s.email.toLowerCase().includes(q));
-  }
+  const totalItems = Number(data.total ?? data.subscribers.length);
   return {
     success: true,
-    count: list.length,
-    subscriptions: list,
-    pagination: { page: 1, limit: list.length, totalItems: list.length, totalPages: 1 },
+    count: data.subscribers.length,
+    total: totalItems,
+    subscriptions: data.subscribers,
+    pagination: {
+      page: Number(params.page || 1),
+      limit: Number(params.limit || 20),
+      totalItems,
+      totalPages: Math.max(1, Math.ceil(totalItems / Number(params.limit || 20))),
+    },
+    isLive: true,
   };
 }
 
@@ -2711,55 +1736,46 @@ export async function getAdminAuditLogs(params: any = {}): Promise<any> {
   if (params.limit) query.set("limit", String(params.limit));
 
   const queryString = query.toString() ? `?${query.toString()}` : "";
-  try {
-    const res = await fetchStoreApi(`/audit-logs${queryString}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.logs)) {
-        return {
-          success: true,
-          count: data.count || data.logs.length,
-          total: data.total || data.logs.length,
-          logs: data.logs,
-          auditLogs: data.logs,
-          pagination: data.pagination || {
-            page: data.page || 1,
-            limit: data.limit || 50,
-            totalItems: data.total || data.logs.length,
-            totalPages: data.totalPages || 1,
-          },
-          isImplemented: true,
-          isLive: true,
-        };
-      }
-    }
-  } catch {
-    /* Fall back to local audit log store */
-  }
-
-  // Fallback to local store
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  let logs = clone(store.auditLogs || []);
-  if (params.action && params.action !== "all") {
-    logs = logs.filter((l: any) => l.action === params.action);
+  const res = await fetchStoreApi(`/audit-logs${queryString}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load audit logs");
+  if (!Array.isArray(data.logs)) {
+    throw new Error(data?.error || "Audit logs API returned an invalid response.");
   }
   return {
     success: true,
-    count: logs.length,
-    total: logs.length,
-    logs: clone(logs),
-    auditLogs: clone(logs),
-    pagination: { page: 1, limit: 50, totalItems: logs.length, totalPages: 1 },
+    count: data.count ?? data.logs.length,
+    total: data.total ?? data.logs.length,
+    logs: data.logs,
+    auditLogs: data.logs,
+    pagination: data.pagination || {
+      page: data.page || 1,
+      limit: data.limit || 50,
+      totalItems: data.total ?? data.logs.length,
+      totalPages: data.totalPages || 1,
+    },
+    isImplemented: true,
+    isLive: true,
   };
 }
 
 export async function uploadAdminProductSpecification(productId: string, specPayload: any): Promise<any> {
-  return { success: true, message: "Specification stored in local demo mode." };
+  const res = await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ specifications: specPayload }),
+  });
+  return await parseStrictApiResponse(res, "Failed to save product specification");
 }
 
 export async function deleteAdminProductSpecification(productId: string): Promise<any> {
-  return { success: true, message: "Specification deleted in local demo mode." };
+  const res = await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ specifications: null }),
+  });
+  return await parseStrictApiResponse(res, "Failed to remove product specification");
 }
 
 export async function getAdminReviews(params: any = {}): Promise<any> {
@@ -2771,179 +1787,187 @@ export async function getAdminReviews(params: any = {}): Promise<any> {
   if (params.limit) query.set("limit", String(params.limit));
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
-  try {
-    const res = await fetchStoreApi(`/admin/reviews${queryString}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.reviews)) {
-        const store = getStore();
-        store.reviews = data.reviews;
-        saveStore(store);
-        return {
-          success: true,
-          count: data.reviews.length,
-          total: data.total || data.reviews.length,
-          reviews: data.reviews,
-          pagination: {
-            page: Number(params.page || 1),
-            limit: Number(params.limit || 20),
-            totalItems: data.total || data.reviews.length,
-            totalPages: Math.max(1, Math.ceil((data.total || data.reviews.length) / Number(params.limit || 20))),
-          },
-          isLive: true,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminReviews failed, falling back to local store:", err);
+  const res = await fetchStoreApi(`/admin/reviews${queryString}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await parseStrictApiResponse(res, "Failed to load reviews");
+  if (!Array.isArray(data.reviews)) {
+    throw new Error(data?.error || "Reviews API returned an invalid response.");
   }
-
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  let reviews = clone(store.reviews || []);
-  if (params.status && params.status !== "all") {
-    reviews = reviews.filter((r) => r.status === params.status);
-  }
-  if (params.rating && params.rating !== "all") {
-    reviews = reviews.filter((r) => r.rating === Number(params.rating));
-  }
+  const totalItems = Number(data.total ?? data.reviews.length);
   return {
     success: true,
-    count: reviews.length,
-    reviews,
-    pagination: { page: 1, limit: 20, totalItems: reviews.length, totalPages: Math.max(1, Math.ceil(reviews.length / 20)) },
+    count: data.reviews.length,
+    total: totalItems,
+    reviews: data.reviews,
+    pagination: {
+      page: Number(params.page || 1),
+      limit: Number(params.limit || 20),
+      totalItems,
+      totalPages: Math.max(1, Math.ceil(totalItems / Number(params.limit || 20))),
+    },
+    isLive: true,
   };
 }
 
 export async function moderateAdminReview(reviewId: string, status: string, notes: string = ""): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/reviews/${encodeURIComponent(reviewId)}/moderate`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status, notes }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success) {
-        const store = getStore();
-        store.reviews = store.reviews || [];
-        const rev = store.reviews.find((r) => r.id === reviewId);
-        if (rev) {
-          rev.status = status;
-          rev.moderatorNotes = notes;
-          saveStore(store);
-        }
-        return { success: true, message: data.message || `Review status updated to ${status}.`, isLive: true };
-      }
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live moderateAdminReview failed, falling back to local store:", err);
-  }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.reviews = store.reviews || [];
-  const rev = store.reviews.find((r) => r.id === reviewId);
-  if (rev) {
-    rev.status = status;
-    rev.moderatorNotes = notes;
-    recordAuditLog(store, "MODERATE_REVIEW", "REVIEW", reviewId, { status, notes });
-    saveStore(store);
-  }
-  return { success: true, message: `Review status updated to ${status}.` };
-}
-
-export async function deleteAdminReview(reviewId: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/reviews/${encodeURIComponent(reviewId)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      const store = getStore();
-      store.reviews = store.reviews || [];
-      const idx = store.reviews.findIndex((r) => r.id === reviewId);
-      if (idx !== -1) {
-        store.reviews.splice(idx, 1);
-        saveStore(store);
-      }
-      return { success: true, message: "Review deleted successfully from PostgreSQL.", isLive: true };
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live deleteAdminReview failed, falling back to local store:", err);
-  }
-
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.reviews = store.reviews || [];
-  const idx = store.reviews.findIndex((r) => r.id === reviewId);
-  if (idx !== -1) {
-    store.reviews.splice(idx, 1);
-    recordAuditLog(store, "DELETE_REVIEW", "REVIEW", reviewId, {});
-    saveStore(store);
-  }
-  return { success: true, message: "Review deleted successfully." };
-}
-
-export async function getAdminMessages(params: any = {}): Promise<any> {
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  let messages = clone(store.messages || []);
-  if (params.status && params.status !== "all") {
-    messages = messages.filter((m) => m.status === params.status);
-  }
+  const res = await fetchStoreApi(`/admin/reviews/${encodeURIComponent(reviewId)}/moderate`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status, notes }),
+  });
+  const data = await parseStrictApiResponse(res, "Failed to moderate review");
   return {
     success: true,
-    count: messages.length,
-    messages,
-    pagination: { page: 1, limit: 20, totalItems: messages.length, totalPages: Math.max(1, Math.ceil(messages.length / 20)) },
-    isOfflineFeature: true,
-    mockNotice: "Operating in local demo mode.",
+    message: data.message || `Review status updated to ${status}.`,
+    isLive: true,
   };
 }
 
-export async function updateAdminMessageStatus(messageId: string, status: string, adminNotes: string = ""): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.messages = store.messages || [];
-  const msg = store.messages.find((m) => m.id === messageId);
-  if (!msg) throw new Error("Inquiry not found");
-  msg.status = status;
-  if (adminNotes) msg.adminNotes = adminNotes;
-  recordAuditLog(store, "UPDATE_MESSAGE_STATUS", "MESSAGE", messageId, { status, adminNotes });
-  saveStore(store);
-  return { success: true, message: `Inquiry status updated to ${status}.` };
+export async function deleteAdminReview(reviewId: string): Promise<any> {
+  const res = await fetchStoreApi(`/admin/reviews/${encodeURIComponent(reviewId)}`, {
+    method: "DELETE",
+  });
+  const data = await parseStrictApiResponse(res, "Failed to delete review");
+  return {
+    success: true,
+    message: data.message || "Review deleted successfully from PostgreSQL.",
+    isLive: true,
+  };
+}
+
+export async function getAdminMessages(params: any = {}): Promise<any> {
+  const query = new URLSearchParams();
+  if (params.status && params.status !== "all") {
+    query.set("status", String(params.status));
+  }
+  if (params.search && String(params.search).trim()) {
+    query.set("search", String(params.search).trim());
+  }
+  if (params.page) {
+    query.set("page", String(params.page));
+  }
+  if (params.limit) {
+    query.set("limit", String(params.limit));
+  }
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  const res = await fetchStoreApi(`/admin/messages${qs}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to load customer messages (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return {
+    success: true,
+    count: Number(data.count ?? (data.messages || []).length),
+    total: Number(data.total ?? (data.messages || []).length),
+    messages: Array.isArray(data.messages) ? data.messages : [],
+    counts: data.counts,
+    pagination: data.pagination || {
+      page: Number(params.page || 1),
+      limit: Number(params.limit || 20),
+      totalItems: Number(data.total ?? (data.messages || []).length),
+      totalPages: Math.max(1, Math.ceil(Number(data.total ?? (data.messages || []).length) / Number(params.limit || 20))),
+    },
+  };
+}
+
+export async function updateAdminMessageStatus(
+  messageId: string,
+  status: string,
+  adminNotes?: string,
+): Promise<any> {
+  const cleanId = String(messageId || "").trim();
+  if (!cleanId) {
+    const err = new Error("Message ID is required.") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+  const res = await fetchStoreApi(`/admin/messages/${encodeURIComponent(cleanId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status,
+      ...(adminNotes !== undefined ? { adminNotes } : {}),
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to update inquiry status (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return data;
 }
 
 export async function deleteAdminMessage(messageId: string): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.messages = store.messages || [];
-  const idx = store.messages.findIndex((m) => m.id === messageId);
-  if (idx !== -1) {
-    store.messages.splice(idx, 1);
-    recordAuditLog(store, "DELETE_MESSAGE", "MESSAGE", messageId, {});
-    saveStore(store);
+  const cleanId = String(messageId || "").trim();
+  if (!cleanId) {
+    const err = new Error("Message ID is required.") as Error & { status?: number };
+    err.status = 400;
+    throw err;
   }
-  return { success: true, message: "Inquiry successfully deleted." };
+  const res = await fetchStoreApi(`/admin/messages/${encodeURIComponent(cleanId)}`, {
+    method: "DELETE",
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to delete inquiry (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return data;
 }
 
-export async function replyAdminMessage(messageId: string, replyText: string): Promise<any> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  store.messages = store.messages || [];
-  const msg = store.messages.find((m) => m.id === messageId);
-  if (!msg) throw new Error("Inquiry not found");
-  msg.reply = { text: replyText, sentAt: new Date().toISOString() };
-  msg.status = "RESOLVED";
-  recordAuditLog(store, "REPLY_MESSAGE", "MESSAGE", messageId, { replyText });
-  saveStore(store);
-  return { success: true, message: "Reply logged and inquiry marked as resolved." };
+export async function replyAdminMessage(
+  messageId: string,
+  replyText: string,
+  status: string = "RESOLVED",
+): Promise<any> {
+  const cleanId = String(messageId || "").trim();
+  const cleanReply = String(replyText || "").trim();
+  if (!cleanId) {
+    const err = new Error("Message ID is required.") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+  if (!cleanReply) {
+    const err = new Error("Reply text is required.") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+  const res = await fetchStoreApi(`/admin/messages/${encodeURIComponent(cleanId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ replyText: cleanReply, status }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to save reply (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return data;
 }
 
 export function resetDemoData(): any {
   if (typeof window !== "undefined" && window.localStorage) {
     try {
       window.localStorage.removeItem(STORAGE_KEY_STORE);
+      window.localStorage.removeItem("hv-catalog-overrides");
+      window.localStorage.removeItem("hv-admin-records");
+      window.localStorage.removeItem("hv-store");
       for (let i = window.localStorage.length - 1; i >= 0; i--) {
         const k = window.localStorage.key(i);
         if (k && k.startsWith("vertex_prod_spec_")) {
@@ -2956,7 +1980,7 @@ export function resetDemoData(): any {
   }
   const fresh = createInitialStore();
   saveStore(fresh);
-  return { success: true, message: "Demo data reset to clean initial factory state." };
+  return { success: true, message: "Cleared cached browser preferences." };
 }
 
 
@@ -2978,34 +2002,38 @@ export function getLowStockThreshold(): number {
 }
 
 /**
- * Updates and persists the low-stock alert threshold in localStorage.
+ * Updates and persists the low-stock alert threshold in PostgreSQL store settings and UI preference cache.
  */
 export async function updateLowStockThreshold(
   newThreshold: number,
   operator: string = "Chief Administrator"
 ): Promise<{ success: boolean; threshold: number; message: string }> {
-  await new Promise((r) => setTimeout(r, 40));
   const val = Number(newThreshold);
   if (isNaN(val) || val < 0 || !Number.isInteger(val)) {
     throw new Error("Threshold must be a non-negative whole integer (e.g. 0, 10, 25, 50, 100).");
   }
 
-  const store = getStore();
-  const previous = getLowStockThreshold();
-  store.inventorySettings = {
+  const nextInventorySettings: InventorySettings = {
     lowStockThreshold: val,
     updatedAt: new Date().toISOString(),
     updatedBy: operator,
   };
 
-  recordAuditLog(store, "LOW_STOCK_THRESHOLD_UPDATED", "SETTINGS", "lowStockThreshold", {
-    previousThreshold: previous,
-    newThreshold: val,
-    operator,
+  const res = await fetchStoreApi("/admin/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inventory_settings: nextInventorySettings }),
   });
+  await parseStrictApiResponse(res, "Failed to update low-stock threshold");
 
+  const store = getStore();
+  store.inventorySettings = nextInventorySettings;
   saveStore(store);
-  return { success: true, threshold: val, message: `Low-stock threshold updated to ${val} units.` };
+  return {
+    success: true,
+    threshold: val,
+    message: `Low-stock threshold updated to ${val} units in database.`,
+  };
 }
 
 /**
@@ -3017,7 +2045,7 @@ export const DEFAULT_CONSIGNOR_SETTINGS: ConsignorSettings = {
   warehouseAddress: "[Warehouse Dispatch Street Address, City, State, PIN]",
   gstin: "[Consignor Business Reference - Optional]",
   phone: "[Warehouse Dispatch Contact Phone]",
-  contactEmail: "support@vertex.local",
+  contactEmail: "support@hvvertex.in",
   defaultPackageWeightKg: null,
 };
 
@@ -3037,135 +2065,106 @@ export function getConsignorSettings(): ConsignorSettings {
 }
 
 /**
- * Updates configurable consignor dispatch settings.
+ * Updates configurable consignor dispatch settings in PostgreSQL.
  */
 export async function updateConsignorSettings(
   settings: Partial<ConsignorSettings>,
-  operator: string = "Chief Administrator"
+  _operator: string = "Chief Administrator"
 ): Promise<{ success: boolean; consignorSettings: ConsignorSettings; message: string }> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
   const current = getConsignorSettings();
   const updated: ConsignorSettings = {
     ...current,
     ...settings,
   };
 
-  try {
-    await fetchStoreApi("/admin/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ consignor_settings: updated }),
-    });
-  } catch (err) {
-    console.warn("[AdminApi] Live store settings sync failed:", err);
-  }
-
-  store.consignorSettings = updated;
-
-  recordAuditLog(store, "CONSIGNOR_SETTINGS_UPDATED", "SETTINGS", "Consignor Details", {
-    previous: current,
-    updated,
-    operator,
+  const res = await fetchStoreApi("/admin/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consignor_settings: updated }),
   });
+  const data = await parseStrictApiResponse(res, "Failed to save consignor settings");
 
+  const store = getStore();
+  store.consignorSettings = updated;
   saveStore(store);
   return {
     success: true,
     consignorSettings: updated,
-    message: "Consignor dispatch details saved successfully in PostgreSQL.",
+    message: data?.message || "Consignor dispatch details saved successfully in PostgreSQL.",
   };
 }
 
 /**
- * Returns filtered inventory movement history.
+ * Returns filtered inventory movement history from PostgreSQL.
  */
 export async function getAdminStockMovements(params: {
   search?: string;
   type?: string;
   dateRange?: string;
 } = {}): Promise<{ success: boolean; count: number; movements: StockMovement[] }> {
-  try {
-    const query = new URLSearchParams();
-    if (params.search) query.set("search", params.search);
-    if (params.type && params.type !== "all") query.set("type", params.type);
-    const queryString = query.toString() ? `?${query.toString()}` : "";
+  const query = new URLSearchParams();
+  if (params.search) query.set("search", params.search);
+  if (params.type && params.type !== "all") query.set("type", params.type);
+  const queryString = query.toString() ? `?${query.toString()}` : "";
 
-    const res = await fetchStoreApi(`/inventory/movements${queryString}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.movements) && data.movements.length > 0) {
-        const mappedMovements: StockMovement[] = data.movements.map((m: any) => ({
-          id: m.id,
-          productId: m.productId || "prod-default",
-          productName: m.productName || "Engineering Component",
-          sku: m.sku,
-          variantId: m.variantId,
-          movementType:
-            m.movementType === "STOCK_IN"
-              ? "Stock Added"
-              : m.movementType === "STOCK_OUT"
-                ? "Stock Reduced"
-                : m.movementType === "RESERVATION"
-                  ? "Stock Reserved"
-                  : m.movementType === "RELEASE"
-                    ? "Stock Released"
-                    : "Stock Adjustment",
-          previousQuantity: Number(m.previousQuantity) || 0,
-          newQuantity: Number(m.newQuantity) || 0,
-          quantityDelta: Number(m.delta) || 0,
-          timestamp: m.createdAt,
-          date: m.createdAt,
-          reason: m.reason || "Inventory ledger update",
-          operator: m.actorId || "ADMIN",
-          reference: m.orderId || m.referenceId || undefined,
-        }));
-        return {
-          success: true,
-          count: data.total || mappedMovements.length,
-          movements: clone(mappedMovements),
-        };
-      }
-    }
-  } catch (err: any) {
-    console.warn("[AdminApi] Live stock movements query failed, using local store fallback:", err?.message || err);
+  const res = await fetchStoreApi(`/inventory/movements${queryString}`);
+  const data = await parseStrictApiResponse(res, "Failed to load inventory stock movements");
+  if (!Array.isArray(data.movements)) {
+    throw new Error(data?.error || "Inventory movements API returned an invalid response.");
   }
 
-  await new Promise((r) => setTimeout(r, 30));
-  const store = getStore();
-  let list = clone(store.stockMovements || []);
-
-  if (params.search && params.search.trim()) {
-    const q = params.search.toLowerCase().trim();
-    list = list.filter(
-      (m: StockMovement) =>
-        m.productName.toLowerCase().includes(q) ||
-        m.sku.toLowerCase().includes(q) ||
-        (m.reason && m.reason.toLowerCase().includes(q)) ||
-        (m.operator && m.operator.toLowerCase().includes(q))
-    );
-  }
-
-  if (params.type && params.type !== "all") {
-    list = list.filter((m: StockMovement) => m.movementType === params.type);
-  }
+  let mappedMovements: StockMovement[] = data.movements.map((m: any) => ({
+    id: m.id,
+    productId: m.productId || "prod-default",
+    productName: m.productName || "Engineering Component",
+    sku: m.sku,
+    variantId: m.variantId,
+    movementType:
+      m.movementType === "STOCK_IN"
+        ? "Stock Added"
+        : m.movementType === "STOCK_OUT"
+          ? "Stock Reduced"
+          : m.movementType === "RESERVATION"
+            ? "Stock Reserved"
+            : m.movementType === "RELEASE"
+              ? "Stock Released"
+              : "Stock Adjustment",
+    previousQuantity: Number(m.previousQuantity) || 0,
+    newQuantity: Number(m.newQuantity) || 0,
+    quantityDelta: Number(m.delta) || 0,
+    timestamp: m.createdAt,
+    date: m.createdAt,
+    reason: m.reason || "Inventory ledger update",
+    operator: m.actorId || "ADMIN",
+    reference: m.orderId || m.referenceId || undefined,
+  }));
 
   if (params.dateRange && params.dateRange !== "all") {
-    const now = new Date().getTime();
+    const now = Date.now();
     if (params.dateRange === "today") {
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
-      list = list.filter((m: StockMovement) => new Date(m.timestamp).getTime() >= todayStart.getTime());
+      mappedMovements = mappedMovements.filter(
+        (m: StockMovement) => new Date(m.timestamp).getTime() >= todayStart.getTime(),
+      );
     } else if (params.dateRange === "7days") {
       const sevenDaysAgo = now - 7 * 86400000;
-      list = list.filter((m: StockMovement) => new Date(m.timestamp).getTime() >= sevenDaysAgo);
+      mappedMovements = mappedMovements.filter(
+        (m: StockMovement) => new Date(m.timestamp).getTime() >= sevenDaysAgo,
+      );
     } else if (params.dateRange === "30days") {
       const thirtyDaysAgo = now - 30 * 86400000;
-      list = list.filter((m: StockMovement) => new Date(m.timestamp).getTime() >= thirtyDaysAgo);
+      mappedMovements = mappedMovements.filter(
+        (m: StockMovement) => new Date(m.timestamp).getTime() >= thirtyDaysAgo,
+      );
     }
   }
 
-  return { success: true, count: list.length, movements: list };
+  return {
+    success: true,
+    count: Number(data.total ?? mappedMovements.length),
+    movements: clone(mappedMovements),
+  };
 }
 
 /**
@@ -3230,52 +2229,15 @@ export async function exportAdminProductsToCsv(params: {
   stockStatus?: string | undefined;
   scope?: "official" | "all" | undefined;
 } = {}): Promise<string> {
-  const store = getStore();
-  let list = clone(store.products || []);
-
-  if (params.scope !== "all") {
-    list = list.filter((p: any) => p.isOfficialCatalog !== false);
-  }
-
-  if (params.search && params.search.trim()) {
-    const q = params.search.toLowerCase().trim();
-    list = list.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.slug.toLowerCase().includes(q) ||
-        (p.sku && p.sku.toLowerCase().includes(q)) ||
-        (p.variants && p.variants.some((v: any) => v.sku && v.sku.toLowerCase().includes(q)))
-    );
-  }
-
-  if (params.category && params.category !== "all") {
-    const sel = String(params.category).toLowerCase().trim();
-    list = list.filter(
-      (p) =>
-        (p.categoryId && p.categoryId.toLowerCase() === sel) ||
-        (p.category && (p.category.id?.toLowerCase() === sel || p.category.slug?.toLowerCase() === sel))
-    );
-  }
-
+  const productsRes = await getAdminProducts({
+    scope: params.scope || "all",
+    search: params.search,
+    category: params.category,
+    stockStatus: params.stockStatus,
+    limit: 500,
+  });
+  const list: any[] = productsRes.products || [];
   const threshold = getLowStockThreshold();
-  if (params.stockStatus && params.stockStatus !== "all") {
-    if (params.stockStatus === "in_stock") {
-      list = list.filter((p) => {
-        const total = p.variants?.reduce((s: number, v: any) => s + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
-        return total > 0 && p.inStock !== false;
-      });
-    } else if (params.stockStatus === "low_stock") {
-      list = list.filter((p) => {
-        const total = p.variants?.reduce((s: number, v: any) => s + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
-        return total > 0 && total <= threshold;
-      });
-    } else if (params.stockStatus === "out_of_stock") {
-      list = list.filter((p) => {
-        const total = p.variants?.reduce((s: number, v: any) => s + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
-        return total <= 0 || p.inStock === false;
-      });
-    }
-  }
 
   const escapeCell = (val: any): string => {
     if (val === null || val === undefined) return '""';
@@ -3362,8 +2324,12 @@ export async function importAdminProductsFromCsv(
   skippedCount: number;
   errors: string[];
 }> {
-  await new Promise((r) => setTimeout(r, 60));
-  const store = getStore();
+  const [liveProductsRes, liveCategoriesRes] = await Promise.all([
+    getAdminProducts({ scope: "all", limit: 500 }),
+    getAdminCategories(),
+  ]);
+  const liveProducts: Product[] = liveProductsRes.products || [];
+  const liveCategories: ProductCategory[] = liveCategoriesRes.categories || [];
   const operator = options.operator || "Chief Administrator";
   let importedCount = 0;
   let updatedCount = 0;
@@ -3371,7 +2337,7 @@ export async function importAdminProductsFromCsv(
   const errors: string[] = [];
 
   const existingSkuMap = new Map<string, { product: Product; variant: ProductVariant }>();
-  for (const prod of store.products) {
+  for (const prod of liveProducts) {
     if (prod.variants) {
       for (const v of prod.variants) {
         if (v.sku) {
@@ -3410,31 +2376,26 @@ export async function importAdminProductsFromCsv(
     if (existingSkuMap.has(cleanSkuLower)) {
       const match = existingSkuMap.get(cleanSkuLower)!;
       if (options.updateDuplicates) {
-        const prevStock = Number(match.variant.stockQuantity) || 0;
-        match.variant.price = price;
-        if (r.mrp !== undefined && !isNaN(Number(r.mrp))) {
-          match.variant.mrp = Number(r.mrp);
+        try {
+          if (match.variant.id) {
+            await updateProductPrice(match.product.id, price, match.variant.id);
+            await updateVariantStock(
+              match.variant.id,
+              stock,
+              `CSV Import update for SKU ${cleanSku}`,
+              operator,
+            );
+          } else {
+            await updateAdminProduct(match.product.id, {
+              price,
+              stockQuantity: stock,
+              inStock: stock > 0,
+            });
+          }
+          updatedCount++;
+        } catch (rowErr: any) {
+          errors.push(`Row ${rowNum} (${cleanSku}): ${rowErr?.message || "Failed to update SKU in database."}`);
         }
-        match.variant.stockQuantity = stock;
-        match.variant.inStock = stock > 0;
-        match.product.updatedAt = new Date().toISOString();
-
-        if (stock !== prevStock) {
-          const diff = stock - prevStock;
-          recordStockMovement(store, {
-            productId: match.product.id,
-            productName: match.product.name,
-            sku: match.variant.sku,
-            variantId: match.variant.id,
-            previousQuantity: prevStock,
-            newQuantity: stock,
-            quantityDifference: diff,
-            movementType: diff > 0 ? "Stock Added" : "Stock Reduced",
-            reason: `CSV Import update for SKU ${cleanSku}`,
-            operator,
-          });
-        }
-        updatedCount++;
       } else {
         skippedCount++;
       }
@@ -3442,81 +2403,59 @@ export async function importAdminProductsFromCsv(
     }
 
     const categoryName = (r.category || "General").trim();
-    let category = store.categories.find(
-      (c) => c.name.toLowerCase() === categoryName.toLowerCase() || c.slug.toLowerCase() === categoryName.toLowerCase()
-    );
-    if (!category) {
-      category = store.categories[0] || { id: "cat-fasteners", name: "Fasteners", slug: "fasteners" };
-    }
+    const category =
+      liveCategories.find(
+        (c) =>
+          c.name.toLowerCase() === categoryName.toLowerCase() ||
+          c.slug.toLowerCase() === categoryName.toLowerCase(),
+      ) || liveCategories[0];
 
-    const newProdId = `prod-custom-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-    const newVarId = `var-${newProdId}-1`;
-    const slug = (r.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const slug = (r.name || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
 
-    const newVariant: ProductVariant = {
-      id: newVarId,
-      sku: cleanSku,
-      name: `${r.name.trim()} (Standard)`,
-      price,
-      mrp: r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
-      stockQuantity: stock,
-      inStock: stock > 0,
-    };
-
-    const newProduct: Product = {
-      id: newProdId,
-      name: r.name.trim(),
-      slug: `${slug}-${cleanSkuLower}`,
-      sku: cleanSku,
-      categoryId: category.id,
-      category: { id: category.id, name: category.name, slug: category.slug },
-      brand: r.brand || "HV Vertex",
-      description: r.description || `Industrial product import for ${r.name}`,
-      price,
-      mrp: r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
-      stockQuantity: stock,
-      inStock: stock > 0,
-      hsnCode: r.hsnCode || "8542",
-      unit: r.unit || "Unit",
-      isOfficialCatalog: false,
-      isCustom: true,
-      isFixture: false,
-      createdAt: new Date().toISOString(),
-      variants: [newVariant],
-    };
-
-    store.products.push(newProduct);
-    existingSkuMap.set(cleanSkuLower, { product: newProduct, variant: newVariant });
-
-    if (stock > 0) {
-      recordStockMovement(store, {
-        productId: newProdId,
-        productName: newProduct.name,
+    try {
+      const createdRes = await createAdminProduct({
+        name: r.name.trim(),
+        slug: `${slug}-${cleanSkuLower}`,
         sku: cleanSku,
-        variantId: newVarId,
-        previousQuantity: 0,
-        newQuantity: stock,
-        quantityDifference: stock,
-        movementType: "Stock Added",
-        reason: `Initial stock from CSV Import for new SKU ${cleanSku}`,
-        operator,
+        categoryId: category?.id,
+        brand: r.brand || "HV Vertex",
+        description: r.description || `Industrial product import for ${r.name}`,
+        price,
+        mrp: r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
+        stockQuantity: stock,
+        inStock: stock > 0,
+        hsnCode: r.hsnCode || "8542",
+        unit: r.unit || "Unit",
+        isCustom: true,
+        isOfficialCatalog: false,
+        variants: [
+          {
+            sku: cleanSku,
+            name: `${r.name.trim()} (Standard)`,
+            price,
+            mrp: r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
+            stockQuantity: stock,
+            inStock: stock > 0,
+          },
+        ],
       });
+      if (createdRes?.product?.variants?.[0]) {
+        existingSkuMap.set(cleanSkuLower, {
+          product: createdRes.product,
+          variant: createdRes.product.variants[0],
+        });
+      }
+      importedCount++;
+    } catch (rowErr: any) {
+      errors.push(`Row ${rowNum} (${cleanSku}): ${rowErr?.message || "Failed to import product in database."}`);
     }
-
-    importedCount++;
   }
 
-  recordAuditLog(store, "PRODUCTS_CSV_IMPORTED", "CATALOG", `import-${Date.now()}`, {
-    importedCount,
-    updatedCount,
-    skippedCount,
-    errorCount: errors.length,
-    operator,
-  });
-
-  saveStore(store);
   return {
-    success: true,
+    success: errors.length === 0 || importedCount > 0 || updatedCount > 0,
     importedCount,
     updatedCount,
     skippedCount,
@@ -3537,11 +2476,18 @@ export async function generateCourierManifest(
   manifest: CourierManifest;
   csvContent: string;
 }> {
-  await new Promise((r) => setTimeout(r, 40));
-  const store = getStore();
-  const selectedOrders = store.orders.filter(
+  const [ordersRes, productsRes] = await Promise.all([
+    getAdminOrders({ limit: 500 }),
+    getAdminProducts({ scope: "all", limit: 500 }).catch(() => ({ products: [] })),
+  ]);
+  const liveOrders: Order[] = ordersRes.orders || [];
+  const liveProducts: Product[] = productsRes.products || [];
+  const selectedOrders = liveOrders.filter(
     (o) => orderIds.includes(o.id) || orderIds.includes(o.orderNumber)
   );
+  if (orderIds.length > 0 && selectedOrders.length === 0) {
+    throw new Error("No matching orders found in database for manifest generation.");
+  }
 
   const manifestItems: CourierManifestItem[] = [];
   let totalPackages = 0;
@@ -3599,7 +2545,7 @@ export async function generateCourierManifest(
           itemWeightTotalGrams += itGrams * itQty;
           hasItemWeight = true;
         } else {
-          const matchedProd = store.products?.find((p) => p.id === it.productId || p.sku === it.sku);
+          const matchedProd = liveProducts.find((p) => p.id === it.productId || p.sku === it.sku);
           if (matchedProd && typeof matchedProd.weightGrams === "number" && matchedProd.weightGrams > 0) {
             itemWeightTotalGrams += matchedProd.weightGrams * itQty;
             hasItemWeight = true;
@@ -3735,44 +2681,31 @@ export async function generateCourierManifest(
     consignor: getConsignorSettings(),
   };
 
-  recordAuditLog(store, "DISPATCH_MANIFEST_GENERATED", "FULFILLMENT", manifestId, {
-    courier,
-    orderCount: manifestItems.length,
-    totalPackages,
-    totalValue,
-    operator,
-  });
-
-  saveStore(store);
-
   // Synchronize generated parcels into PostgreSQL shipments ledger
-  try {
-    for (const item of manifestItems) {
-      if (item.isValid) {
-        fetchStoreApi("/admin/shipments", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orderId: item.orderId,
-            courierProvider: courier,
-            packageWeightKg: item.weightKg || 0.5,
-            totalPackages: item.totalQuantity || 1,
-            declaredValue: item.orderValue || 0,
-            recipientAddress: {
-              name: item.customerName,
-              phone: item.phone,
-              address: item.shippingAddress,
-              city: item.city,
-              state: item.state,
-              postalCode: item.postalCode,
-            },
-            status: "MANIFESTED",
-          }),
-        }).catch(() => {});
-      }
+  for (const item of manifestItems) {
+    if (item.isValid) {
+      const shipRes = await fetchStoreApi("/admin/shipments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: item.orderId,
+          courierProvider: courier,
+          packageWeightKg: item.weightKg || 0.5,
+          totalPackages: item.totalQuantity || 1,
+          declaredValue: item.orderValue || 0,
+          recipientAddress: {
+            name: item.customerName,
+            phone: item.phone,
+            address: item.shippingAddress,
+            city: item.city,
+            state: item.state,
+            postalCode: item.postalCode,
+          },
+          status: "MANIFESTED",
+        }),
+      });
+      await parseStrictApiResponse(shipRes, `Failed to record shipment for order ${item.orderNumber}`);
     }
-  } catch {
-    // Non-blocking manifest export
   }
 
   return {
@@ -3791,60 +2724,59 @@ export async function getAdminShipments(params: any = {}): Promise<any> {
   if (params.limit) query.set("limit", String(params.limit));
   const queryString = query.toString() ? `?${query.toString()}` : "";
 
-  try {
-    const res = await fetchStoreApi(`/admin/shipments${queryString}`);
-    if (res.ok) {
-      const data = await res.json();
-      return data;
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminShipments failed:", err);
-  }
-  return { success: true, count: 0, total: 0, shipments: [] };
+  const res = await fetchStoreApi(`/admin/shipments${queryString}`);
+  const data = await parseStrictApiResponse(res, "Failed to load shipments");
+  return {
+    ...data,
+    shipments: Array.isArray(data.shipments) ? data.shipments : [],
+    isLive: true,
+  };
 }
 
 export async function createAdminShipment(payload: any): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/admin/shipments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live createAdminShipment failed:", err);
-  }
-  return { success: false, error: "Failed to create shipment." };
+  const res = await fetchStoreApi("/admin/shipments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return await parseStrictApiResponse(res, "Failed to create shipment");
 }
 
 export async function updateAdminShipmentStatus(shipmentId: string, status: string, notes?: string): Promise<any> {
-  try {
-    const res = await fetchStoreApi(`/admin/shipments/${encodeURIComponent(shipmentId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status, notes }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn("[AdminApi] Live updateAdminShipmentStatus failed:", err);
-  }
-  return { success: false, error: "Failed to update shipment status." };
+  const res = await fetchStoreApi(`/admin/shipments/${encodeURIComponent(shipmentId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status, notes }),
+  });
+  return await parseStrictApiResponse(res, "Failed to update shipment status");
 }
 
 export async function getAdminStoreSettings(): Promise<any> {
-  try {
-    const res = await fetchStoreApi("/admin/settings");
-    if (res.ok) {
-      return await res.json();
+  const res = await fetchStoreApi("/admin/settings");
+  const data = await parseStrictApiResponse(res, "Failed to load store settings");
+  const settings = data?.settings && typeof data.settings === "object" ? data.settings : {};
+
+  if (settings.inventory_settings || settings.consignor_settings) {
+    const store = getStore();
+    if (
+      settings.inventory_settings &&
+      typeof settings.inventory_settings.lowStockThreshold === "number"
+    ) {
+      store.inventorySettings = {
+        ...store.inventorySettings,
+        ...settings.inventory_settings,
+      };
     }
-  } catch (err) {
-    console.warn("[AdminApi] Live getAdminStoreSettings failed:", err);
+    if (settings.consignor_settings && typeof settings.consignor_settings === "object") {
+      store.consignorSettings = {
+        ...DEFAULT_CONSIGNOR_SETTINGS,
+        ...settings.consignor_settings,
+      };
+    }
+    saveStore(store);
   }
-  return { success: true, settings: {} };
+
+  return { success: true, settings, isLive: true };
 }
 
 export async function updateAdminSocialLinks(links: {
@@ -3883,4 +2815,282 @@ export async function updateAdminSocialLinks(links: {
     instagramUrl: typeof storeInfo.instagramUrl === "string" ? storeInfo.instagramUrl : "",
     message: data?.message,
   };
+}
+
+function buildAnalyticsQueryString(params: Record<string, unknown> = {}): string {
+  const query = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val === undefined || val === null || val === "" || key === "timeoutMs") continue;
+    query.set(key, String(val));
+  }
+  const qs = query.toString();
+  return qs ? `?${qs}` : "";
+}
+
+function isPlainObj(v: unknown): v is Record<string, any> {
+  return Boolean(v && typeof v === "object" && !Array.isArray(v));
+}
+
+const DEFAULT_ORDERS_ANALYTICS = {
+  totalOrders: 0,
+  activeOrders: 0,
+  paidOrders: 0,
+  pendingPaymentOrders: 0,
+  deliveredOrders: 0,
+  shippedOrders: 0,
+  pendingOrders: 0,
+  cancelledOrders: 0,
+  refundedOrders: 0,
+  grossRevenue: 0,
+  netRevenue: 0,
+  allOrdersAmount: 0,
+  paidRevenue: 0,
+  pendingRevenue: 0,
+  cancelledAmount: 0,
+  refundedOrderAmount: 0,
+  averageOrderValue: 0,
+  cancellationRate: 0,
+};
+
+const DEFAULT_PAYMENTS_ANALYTICS = {
+  totalPayments: 0,
+  paidPayments: 0,
+  pendingPayments: 0,
+  failedPayments: 0,
+  refundedPayments: 0,
+  capturedAmount: 0,
+};
+
+const DEFAULT_REFUNDS_ANALYTICS = {
+  totalRefunds: 0,
+  successfulRefunds: 0,
+  pendingRefunds: 0,
+  failedRefunds: 0,
+  totalRefundedAmount: 0,
+  pendingRefundAmount: 0,
+  failedRefundAmount: 0,
+};
+
+const DEFAULT_CUSTOMERS_ANALYTICS = {
+  totalRegisteredCustomers: 0,
+  individualCustomers: 0,
+  b2bCustomers: 0,
+  activeCustomers: 0,
+  newCustomersInRange: 0,
+  orderingCustomersInRange: 0,
+  repeatCustomersInRange: 0,
+  topCustomers: [],
+};
+
+const DEFAULT_INVENTORY_ANALYTICS = {
+  totalProducts: 0,
+  totalVariants: 0,
+  totalStockUnits: 0,
+  totalInventoryValuation: 0,
+  lowStockVariants: 0,
+  outOfStockVariants: 0,
+  categoryShare: [],
+};
+
+const DEFAULT_PAYMENT_BREAKDOWN = {
+  prepaidOrders: 0,
+  prepaidRevenue: 0,
+  prepaidShare: 0,
+  codOrders: 0,
+  codRevenue: 0,
+  codShare: 0,
+  totalOrdersCount: 0,
+  totalRevenue: 0,
+};
+
+const DEFAULT_PERIOD_SUMMARY = {
+  daily: { orders: 0, revenue: 0 },
+  weekly: { orders: 0, revenue: 0 },
+  monthly: { orders: 0, revenue: 0 },
+  yearly: { orders: 0, revenue: 0 },
+};
+
+export async function getAdminAnalyticsOverview(
+  params: {
+    preset?: string;
+    startDate?: string;
+    endDate?: string;
+    timeoutMs?: number;
+  } = {},
+): Promise<any> {
+  const qs = buildAnalyticsQueryString({
+    preset: params.preset,
+    startDate: params.startDate,
+    endDate: params.endDate,
+  });
+  const res = await fetchStoreApi(`/admin/analytics/overview${qs}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to load analytics overview (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return {
+    success: true,
+    currency: data.currency || "INR",
+    dateRange: isPlainObj(data.dateRange)
+      ? data.dateRange
+      : { preset: params.preset || "all", startAt: null, endAt: null, label: "All Time" },
+    orders: {
+      ...DEFAULT_ORDERS_ANALYTICS,
+      ...(isPlainObj(data.orders) ? data.orders : {}),
+    },
+    payments: {
+      ...DEFAULT_PAYMENTS_ANALYTICS,
+      ...(isPlainObj(data.payments) ? data.payments : {}),
+    },
+    refunds: {
+      ...DEFAULT_REFUNDS_ANALYTICS,
+      ...(isPlainObj(data.refunds) ? data.refunds : {}),
+    },
+    customers: {
+      ...DEFAULT_CUSTOMERS_ANALYTICS,
+      ...(isPlainObj(data.customers) ? data.customers : {}),
+    },
+    inventory: {
+      ...DEFAULT_INVENTORY_ANALYTICS,
+      ...(isPlainObj(data.inventory) ? data.inventory : {}),
+    },
+    paymentBreakdown: {
+      ...DEFAULT_PAYMENT_BREAKDOWN,
+      ...(isPlainObj(data.paymentBreakdown) ? data.paymentBreakdown : {}),
+    },
+    statusBreakdown: Array.isArray(data.statusBreakdown) ? data.statusBreakdown : [],
+    periodSummary: isPlainObj(data.periodSummary) ? data.periodSummary : DEFAULT_PERIOD_SUMMARY,
+  };
+}
+
+export async function getAdminAnalyticsSales(
+  params: {
+    preset?: string;
+    startDate?: string;
+    endDate?: string;
+    granularity?: string;
+    productSearch?: string;
+    category?: string;
+    sortBy?: string;
+    sortOrder?: string;
+    page?: number;
+    limit?: number;
+    timeoutMs?: number;
+  } = {},
+): Promise<any> {
+  const qs = buildAnalyticsQueryString({
+    preset: params.preset,
+    startDate: params.startDate,
+    endDate: params.endDate,
+    granularity: params.granularity,
+    productSearch: params.productSearch,
+    category: params.category,
+    sortBy: params.sortBy,
+    sortOrder: params.sortOrder,
+    page: params.page,
+    limit: params.limit,
+  });
+  const res = await fetchStoreApi(`/admin/analytics/sales${qs}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to load sales analytics (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return {
+    success: true,
+    currency: data.currency || "INR",
+    dateRange: isPlainObj(data.dateRange)
+      ? data.dateRange
+      : { preset: params.preset || "all", startAt: null, endAt: null, label: "All Time" },
+    granularity: data.granularity || params.granularity || "daily",
+    kpis: {
+      ...DEFAULT_ORDERS_ANALYTICS,
+      ...(isPlainObj(data.kpis) ? data.kpis : {}),
+    },
+    periodSummary: isPlainObj(data.periodSummary) ? data.periodSummary : DEFAULT_PERIOD_SUMMARY,
+    timeSeries: Array.isArray(data.timeSeries) ? data.timeSeries : [],
+    paymentBreakdown: {
+      ...DEFAULT_PAYMENT_BREAKDOWN,
+      ...(isPlainObj(data.paymentBreakdown) ? data.paymentBreakdown : {}),
+    },
+    statusBreakdown: Array.isArray(data.statusBreakdown) ? data.statusBreakdown : [],
+    refunds: {
+      ...DEFAULT_REFUNDS_ANALYTICS,
+      ...(isPlainObj(data.refunds) ? data.refunds : {}),
+    },
+    payments: {
+      ...DEFAULT_PAYMENTS_ANALYTICS,
+      ...(isPlainObj(data.payments) ? data.payments : {}),
+    },
+    customers: {
+      ...DEFAULT_CUSTOMERS_ANALYTICS,
+      ...(isPlainObj(data.customers) ? data.customers : {}),
+    },
+    categorySales: Array.isArray(data.categorySales) ? data.categorySales : [],
+    topSelling: Array.isArray(data.topSelling) ? data.topSelling : [],
+    leastSelling: Array.isArray(data.leastSelling) ? data.leastSelling : [],
+    productSales: Array.isArray(data.productSales) ? data.productSales : [],
+    productPagination: isPlainObj(data.productPagination)
+      ? data.productPagination
+      : {
+          page: Number(params.page || 1),
+          limit: Number(params.limit || 20),
+          totalItems: Array.isArray(data.productSales) ? data.productSales.length : 0,
+          totalPages: 1,
+        },
+    allProductSalesCount: Number(data.allProductSalesCount ?? (Array.isArray(data.productSales) ? data.productSales.length : 0)),
+    totalCatalogRevenue: Number(data.totalCatalogRevenue ?? 0),
+    totalUnitsSold: Number(data.totalUnitsSold ?? 0),
+    categoriesList: Array.isArray(data.categoriesList) ? data.categoriesList : [],
+  };
+}
+
+export async function getAdminAnalyticsProducts(
+  params: {
+    preset?: string;
+    startDate?: string;
+    endDate?: string;
+    search?: string;
+    category?: string;
+    sortBy?: string;
+    sortOrder?: string;
+    page?: number;
+    limit?: number;
+    timeoutMs?: number;
+  } = {},
+): Promise<any> {
+  const qs = buildAnalyticsQueryString({
+    preset: params.preset,
+    startDate: params.startDate,
+    endDate: params.endDate,
+    search: params.search,
+    category: params.category,
+    sortBy: params.sortBy,
+    sortOrder: params.sortOrder,
+    page: params.page,
+    limit: params.limit,
+  });
+  const res = await fetchStoreApi(`/admin/analytics/products${qs}`, {
+    timeoutMs: params.timeoutMs,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    const err = new Error(
+      data?.error || `Failed to load product sales analytics (HTTP ${res.status}).`,
+    ) as Error & { status?: number };
+    err.status = res.status || 500;
+    throw err;
+  }
+  return data;
 }

@@ -1079,6 +1079,8 @@ export default function Discounts() {
                     if (cat === "college_promotion") {
                       setFormPromotionType("limited_time_unlimited");
                       setFormIsUnlimited(true);
+                    } else {
+                      setFormIsUnlimited(false);
                     }
                   }}
                 >
@@ -1100,8 +1102,11 @@ export default function Discounts() {
                     setFormPromotionType(pType);
                     if (pType === "limited_time_unlimited") {
                       setFormIsUnlimited(true);
-                    } else if (pType === "one_time_per_customer") {
-                      setFormPerCustomerLimit("1");
+                    } else {
+                      setFormIsUnlimited(false);
+                      if (pType === "one_time_per_customer") {
+                        setFormPerCustomerLimit("1");
+                      }
                     }
                   }}
                 >
