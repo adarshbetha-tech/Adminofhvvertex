@@ -95,7 +95,11 @@ describe("Admin Telemetry Queries, Pagination & Timeout Isolation", () => {
       const sql = typeof arg === "string" ? arg : String(arg?.text || "");
       sqlLog.push(sql);
 
-      if (sql.includes("FROM users") && sql.includes("role = 'CUSTOMER'") && sql.includes("LIMIT 5")) {
+      if (
+        sql.includes("FROM users") &&
+        (sql.includes("role = 'CUSTOMER'") || sql.includes("'B2B'")) &&
+        sql.includes("LIMIT 5")
+      ) {
         return {
           rows: [
             {
@@ -112,7 +116,10 @@ describe("Admin Telemetry Queries, Pagination & Timeout Isolation", () => {
         } as any;
       }
 
-      if (sql.includes("COUNT(*) AS total FROM users WHERE role = 'CUSTOMER'")) {
+      if (
+        sql.includes("COUNT(*) AS total FROM users") &&
+        (sql.includes("role = 'CUSTOMER'") || sql.includes("'B2B'"))
+      ) {
         return { rows: [{ total: "12" }], rowCount: 1 } as any;
       }
 

@@ -7,9 +7,18 @@ import * as settingsRepo from "@/server/db/repositories/settingsRepository";
 import * as auditLogRepo from "@/server/db/repositories/auditLogRepository";
 import * as authMiddleware from "@/server/middleware/authMiddleware";
 import { ToastProvider } from "@/admin/context/ToastContext";
-import { DEV_ADMIN_CREDENTIALS } from "@/admin/config/authConfig";
 import { setStoredSession } from "@/admin/services/authApi";
 import AdminSettings from "@/admin/pages/Settings";
+import type { AdminUser } from "@/admin/types";
+
+const TEST_ADMIN_USER: AdminUser = {
+  id: "admin-test-01",
+  fullName: "Test Administrator",
+  email: "admin-test@example.com",
+  role: "ADMIN",
+  status: "ACTIVE",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
 
 describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
   let inMemorySettings: Record<string, any>;
@@ -122,7 +131,7 @@ describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
   });
 
   it("renders Settings > Store > Social media form with inline validation and Save", async () => {
-    setStoredSession(DEV_ADMIN_CREDENTIALS.user);
+    setStoredSession(TEST_ADMIN_USER);
     let putPayload: any = null;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -150,7 +159,7 @@ describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
     await act(async () => {
       render(
         <ToastProvider>
-          <AdminSettings healthStatus={{ status: "UP" }} currentAdminUser={DEV_ADMIN_CREDENTIALS.user} />
+          <AdminSettings healthStatus={{ status: "UP" }} currentAdminUser={TEST_ADMIN_USER} />
         </ToastProvider>,
       );
     });

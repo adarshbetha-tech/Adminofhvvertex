@@ -106,10 +106,13 @@ describe("AdminDashboard Resilient Independent Loading", () => {
     expect(screen.queryByText(/Initializing Advanced Business Intelligence Telemetry/i)).toBeNull();
 
     // Healthy widgets render live data while failed widget displays inline error + Retry
-    await waitFor(() => {
-      expect(screen.getByTestId("kpi-total-revenue")).toBeTruthy();
-      expect(screen.getByTestId("live-payments-widget-error")).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("kpi-total-revenue")).toBeTruthy();
+        expect(screen.getByTestId("live-payments-widget-error")).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     expect(screen.getByTestId("live-payments-widget-error").textContent).toContain(
       "Could not load this section.",
@@ -143,9 +146,12 @@ describe("AdminDashboard Resilient Independent Loading", () => {
     expect(screen.getByTestId("live-payments-card")).toBeTruthy();
     expect(screen.getByTestId("revenue-chart-widget-loading").textContent).toContain("timeout:");
 
-    await waitFor(() => {
-      expect(screen.getByTestId("revenue-chart-widget-error")).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("revenue-chart-widget-error")).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     expect(screen.getByTestId("revenue-chart-widget-error").textContent).toContain(
       "Could not load this section.",

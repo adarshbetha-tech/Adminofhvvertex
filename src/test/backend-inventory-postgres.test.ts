@@ -2,17 +2,44 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import * as inventoryRepo from "../server/db/repositories/inventoryRepository";
 import * as catalogRepo from "../server/db/repositories/catalogRepository";
 import * as orderRepo from "../server/db/repositories/orderRepository";
+import * as sessionRepo from "../server/db/repositories/sessionRepository";
+import * as userRepo from "../server/db/repositories/userRepository";
+import { hashPassword, sha256 } from "../server/crypto";
 import { query, closePool } from "../server/db";
 import { handleInventoryFetchApi } from "../server/inventoryApi";
 
 describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Audit Ledger", () => {
   const testVariantSku = `INV-TEST-SKU-${Date.now()}`;
   const testProdId = `inv_prod_${Date.now()}`;
+  const testAdminId = `inv_admin_${Date.now()}`;
+  const testSessionId = `inv_sess_${Date.now()}`;
+  const testAdminSessionToken = `inv_test_sess_tok_${Date.now()}`;
   let testVariantId = "";
 
   beforeAll(async () => {
     // 1. Ensure catalog is seeded
     await catalogRepo.seedCatalogIfEmpty();
+
+    // 1b. Provision isolated test administrator & session for REST auth tests
+    const passwordHash = await hashPassword(`InvTestPass!${Date.now()}`);
+    await userRepo.createUser({
+      id: testAdminId,
+      name: "Inventory Test Admin",
+      email: `inv.admin.${Date.now()}@example.com`,
+      phone: "+91 98765 00001",
+      role: "ADMIN",
+      passwordHash,
+      isActive: true,
+      mfaEnabled: true,
+      emailVerified: true,
+    });
+    await sessionRepo.createSession({
+      id: testSessionId,
+      userId: testAdminId,
+      tokenHash: sha256(testAdminSessionToken),
+      role: "ADMIN",
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
 
     // 2. Create dedicated isolated test product & variant for inventory tests
     const prod = await catalogRepo.createProduct({
@@ -40,6 +67,8 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       await query("DELETE FROM stock_movements WHERE sku = $1 OR sku LIKE 'INV-TEST-%';", [testVariantSku]);
       await query("DELETE FROM order_items WHERE order_id LIKE 'inv_ord_%';");
       await query("DELETE FROM orders WHERE id LIKE 'inv_ord_%';");
+      await query("DELETE FROM sessions WHERE id = $1 OR id LIKE 'inv_sess_%';", [testSessionId]);
+      await query("DELETE FROM users WHERE id = $1 OR id LIKE 'inv_admin_%';", [testAdminId]);
       if (testProdId) {
         await catalogRepo.deleteProduct(testProdId);
       }
@@ -414,15 +443,35 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
   // 7. REST API & Administrator Authorization
   // ----------------------------------------------------
   describe("7. REST API & Admin Authorization Enforcement", () => {
-    it("allows public access to read inventory and movements", async () => {
-      const invReq = new Request(`http://localhost:3000/api/inventory/${testVariantSku}`);
+    it("rejects unauthenticated and X-Admin-Role header-only reads on protected inventory endpoints", async () => {
+      const unauthInvReq = new Request(`http://localhost:3001/api/inventory/${testVariantSku}`);
+      const unauthInvRes = await handleInventoryFetchApi(unauthInvReq);
+      expect(unauthInvRes?.status).toBe(401);
+
+      const spoofInvReq = new Request(`http://localhost:3001/api/inventory/${testVariantSku}`, {
+        headers: { "X-Admin-Role": "ADMIN" },
+      });
+      const spoofInvRes = await handleInventoryFetchApi(spoofInvReq);
+      expect(spoofInvRes?.status).toBe(401);
+
+      const unauthMovReq = new Request(`http://localhost:3001/api/inventory/movements?sku=${testVariantSku}`);
+      const unauthMovRes = await handleInventoryFetchApi(unauthMovReq);
+      expect(unauthMovRes?.status).toBe(403);
+    });
+
+    it("allows authenticated admin cookie session to read protected inventory and movements", async () => {
+      const invReq = new Request(`http://localhost:3001/api/inventory/${testVariantSku}`, {
+        headers: { Cookie: `vertex_admin_session_token=${testAdminSessionToken}` },
+      });
       const invRes = await handleInventoryFetchApi(invReq);
       expect(invRes?.status).toBe(200);
       const invData = await invRes?.json();
       expect(invData.success).toBe(true);
       expect(invData.item.sku).toBe(testVariantSku);
 
-      const movReq = new Request(`http://localhost:3000/api/inventory/movements?sku=${testVariantSku}`);
+      const movReq = new Request(`http://localhost:3001/api/inventory/movements?sku=${testVariantSku}`, {
+        headers: { Cookie: `vertex_admin_session_token=${testAdminSessionToken}` },
+      });
       const movRes = await handleInventoryFetchApi(movReq);
       expect(movRes?.status).toBe(200);
       const movData = await movRes?.json();
@@ -431,7 +480,7 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
     });
 
     it("rejects unauthorized stock adjustment without admin privileges (403)", async () => {
-      const unauthorizedReq = new Request("http://localhost:3000/api/inventory/adjust", {
+      const unauthorizedReq = new Request("http://localhost:3001/api/inventory/adjust", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -448,12 +497,32 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       expect(data.error).toMatch(/Administrator privileges required/i);
     });
 
-    it("allows authorized admin stock adjustment with X-Admin-Role: ADMIN header", async () => {
-      const adminReq = new Request("http://localhost:3000/api/inventory/adjust", {
+    it("rejects forged X-Admin-Role: ADMIN header on stock adjustment (403)", async () => {
+      const spoofedReq = new Request("http://localhost:3001/api/inventory/adjust", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "X-Admin-Role": "ADMIN",
+        },
+        body: JSON.stringify({
+          sku: testVariantSku,
+          newQuantity: 888,
+          reason: "Forged header attempt",
+        }),
+      });
+
+      const resp = await handleInventoryFetchApi(spoofedReq);
+      expect(resp?.status).toBe(403);
+      const data = await resp?.json();
+      expect(data.success).toBe(false);
+    });
+
+    it("allows authorized admin stock adjustment with valid HttpOnly admin session cookie", async () => {
+      const adminReq = new Request("http://localhost:3001/api/inventory/adjust", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `vertex_admin_session_token=${testAdminSessionToken}`,
         },
         body: JSON.stringify({
           sku: testVariantSku,

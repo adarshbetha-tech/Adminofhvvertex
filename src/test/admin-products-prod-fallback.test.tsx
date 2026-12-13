@@ -32,13 +32,11 @@ describe("HV VERTEX — getAdminProducts Production Error Handling", () => {
     await expect(getAdminProducts({ limit: 10 })).rejects.toThrow(/HTTP 500/);
   });
 
-  it("keeps the localStorage fallback when NODE_ENV is not production", async () => {
+  it("throws instead of falling back to localStorage even when NODE_ENV is not production", async () => {
     process.env["NODE_ENV"] = "development";
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("Network offline"));
 
-    const res = await getAdminProducts({ limit: 10 });
-    expect(Array.isArray(res.products)).toBe(true);
-    expect(res.products.length).toBeGreaterThan(0);
+    await expect(getAdminProducts({ limit: 10 })).rejects.toThrow("Network offline");
   });
 
   it("shows Products error state with Retry in production and recovers when Retry succeeds", async () => {

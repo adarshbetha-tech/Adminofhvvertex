@@ -3,8 +3,17 @@ import { render, cleanup, act, waitFor } from "@testing-library/react";
 import React from "react";
 import { getLowStockThreshold } from "@/admin/services/adminApi";
 import { ToastProvider } from "@/admin/context/ToastContext";
-import { DEV_ADMIN_CREDENTIALS } from "@/admin/config/authConfig";
 import { setStoredSession } from "@/admin/services/authApi";
+import type { AdminUser } from "@/admin/types";
+
+const TEST_ADMIN_USER: AdminUser = {
+  id: "admin-test-01",
+  fullName: "Test Administrator",
+  email: "admin-test@example.com",
+  role: "ADMIN",
+  status: "ACTIVE",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
 
 import Dashboard from "@/admin/pages/Dashboard";
 import Orders from "@/admin/pages/Orders";
@@ -30,7 +39,7 @@ const EMPTY_TARGET_PAGES: Array<{
 describe("HV VERTEX Admin — Storage Version Migration & Admin Empty States", () => {
   beforeEach(() => {
     localStorage.clear();
-    setStoredSession(DEV_ADMIN_CREDENTIALS.user);
+    setStoredSession(TEST_ADMIN_USER);
 
     if (typeof globalThis.ResizeObserver === "undefined") {
       globalThis.ResizeObserver = class {

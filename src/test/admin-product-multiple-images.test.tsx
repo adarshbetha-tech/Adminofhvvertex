@@ -24,10 +24,53 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal("FileReader", MockFileReader);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any) => {
+      const url = typeof input === "string" ? input : input?.url || "";
+      if (url.includes("/api/categories")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            categories: [{ id: "cat-fasteners", name: "Fasteners", slug: "fasteners" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/products")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            products: [
+              {
+                id: "prod-slotted-chhd",
+                slug: "slotted-chhd-screw",
+                name: "Slotted CHHD Screw",
+                price: 1,
+                mrp: 16,
+                status: "ACTIVE",
+                categoryId: "cat-fasteners",
+                categoryName: "Fasteners",
+                categorySlug: "fasteners",
+                imageUrl: "/images/products/slotted-chhd.jpg",
+                imageGallery: ["/images/products/slotted-chhd.jpg"],
+                variants: [
+                  { id: "v-1", sku: "CHHD-M3", name: "M3 - 1 Piece", price: 1, stockQuantity: 100 },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
   });
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     localStorage.clear();
     vi.unstubAllGlobals();
   });

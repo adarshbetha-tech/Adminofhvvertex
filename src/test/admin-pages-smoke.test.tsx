@@ -2,8 +2,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, cleanup, act } from "@testing-library/react";
 import React from "react";
 import { ToastProvider } from "@/admin/context/ToastContext";
-import { DEV_ADMIN_CREDENTIALS } from "@/admin/config/authConfig";
 import { setStoredSession } from "@/admin/services/authApi";
+import type { AdminUser } from "@/admin/types";
+
+const TEST_ADMIN_USER: AdminUser = {
+  id: "admin-test-01",
+  fullName: "Test Administrator",
+  email: "admin-test@example.com",
+  role: "ADMIN",
+  status: "ACTIVE",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
 
 import Dashboard from "@/admin/pages/Dashboard";
 import Orders from "@/admin/pages/Orders";
@@ -43,14 +52,14 @@ const ALL_PAGES: Array<{ name: string; renderPage: () => React.ReactNode }> = [
   { name: "Categories", renderPage: () => <Categories /> },
   {
     name: "Users",
-    renderPage: () => <Users currentAdminUser={DEV_ADMIN_CREDENTIALS.user} />,
+    renderPage: () => <Users currentAdminUser={TEST_ADMIN_USER} />,
   },
   {
     name: "Settings",
     renderPage: () => (
       <Settings
         healthStatus={{ status: "UP" }}
-        currentAdminUser={DEV_ADMIN_CREDENTIALS.user}
+        currentAdminUser={TEST_ADMIN_USER}
       />
     ),
   },
@@ -61,7 +70,7 @@ const ALL_PAGES: Array<{ name: string; renderPage: () => React.ReactNode }> = [
 describe("HV VERTEX — Admin Pages Smoke Test (Light & Dark Themes)", () => {
   beforeEach(() => {
     localStorage.clear();
-    setStoredSession(DEV_ADMIN_CREDENTIALS.user);
+    setStoredSession(TEST_ADMIN_USER);
 
     if (typeof globalThis.ResizeObserver === "undefined") {
       globalThis.ResizeObserver = class {

@@ -34,11 +34,33 @@ describe("Admin Catalog Sync: Mock Data, Image Paths & Catalog Write Endpoints",
       expect(Number(p.price)).toBe(1);
     }
 
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline unit test"));
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("offline unit test"));
+    await expect(getAdminProducts({ page: 1, limit: 100 })).rejects.toThrow("offline unit test");
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          products: [
+            {
+              id: "prod-pan-head-screw",
+              slug: "pan-head-screw",
+              name: "Pan Head Screw",
+              price: 1,
+              mrp: 16,
+              status: "ACTIVE",
+              imageUrl: "/images/products/pan-head-screw.jpg",
+              variants: [{ id: "var-1", name: "M4 - 1 Piece", sku: "PHS-1", price: 1, stockQuantity: 100 }],
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
     const adminRes = await getAdminProducts({ page: 1, limit: 100 });
     expect(adminRes.success).toBe(true);
-    expect(adminRes.products).toHaveLength(39);
-    expect(adminRes.products.some((p: { slug?: string }) => p.slug === "pan-head-screw")).toBe(true);
+    expect(adminRes.products).toHaveLength(1);
+    expect(adminRes.products[0].slug).toBe("pan-head-screw");
   });
 
   it("enforces admin auth on PATCH /api/products/:id and persists updates via catalogRepository", async () => {

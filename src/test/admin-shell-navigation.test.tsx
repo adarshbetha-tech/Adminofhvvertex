@@ -3,9 +3,18 @@ import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/re
 import React from "react";
 import AdminShell from "@/admin/layouts/AdminShell";
 import { ADMIN_THEME_STORAGE_KEY } from "@/admin/context/AdminThemeContext";
-import { DEV_ADMIN_CREDENTIALS } from "@/admin/config/authConfig";
 import { setStoredSession } from "@/admin/services/authApi";
 import { OFFICIAL_LOGO_SRC } from "@/components/Logo";
+import type { AdminUser } from "@/admin/types";
+
+const TEST_ADMIN_USER: AdminUser = {
+  id: "admin-test-01",
+  fullName: "Test Administrator",
+  email: "admin-test@example.com",
+  role: "ADMIN",
+  status: "ACTIVE",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
 
 vi.mock("@/admin/pages/Dashboard", () => ({
   default: () => <div data-testid="mock-dashboard-page">Mock Dashboard</div>,
@@ -22,24 +31,36 @@ vi.mock("@/admin/pages/Products", () => ({
 describe("HV VERTEX — AdminShell, Theme Toggle & Sidebar Navigation", () => {
   beforeEach(() => {
     localStorage.clear();
-    setStoredSession(DEV_ADMIN_CREDENTIALS.user);
+    setStoredSession(TEST_ADMIN_USER);
 
     if (typeof globalThis.ResizeObserver === "undefined") {
       globalThis.ResizeObserver = class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
+        observe() { }
+        unobserve() { }
+        disconnect() { }
       } as any;
     }
     if (!Element.prototype.scrollIntoView) {
-      Element.prototype.scrollIntoView = () => {};
+      Element.prototype.scrollIntoView = () => { };
     }
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ success: true, status: "UP", products: [], orders: [], payments: [], messages: [], quotes: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({
+          success: true,
+          user: TEST_ADMIN_USER,
+          status: "UP",
+          products: [],
+          orders: [],
+          payments: [],
+          messages: [],
+          quotes: [],
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
     );
   });
 
@@ -53,7 +74,7 @@ describe("HV VERTEX — AdminShell, Theme Toggle & Sidebar Navigation", () => {
 
   it("renders unified shell with grouped sidebar sections, shared Logo, and plain labels", async () => {
     const { unmount } = render(
-      <AdminShell initialSection="dashboard" currentUser={DEV_ADMIN_CREDENTIALS.user} />,
+      <AdminShell initialSection="dashboard" currentUser={TEST_ADMIN_USER} />,
     );
 
     await waitFor(() => {
@@ -85,7 +106,7 @@ describe("HV VERTEX — AdminShell, Theme Toggle & Sidebar Navigation", () => {
 
   it("persists light/dark theme toggle under versioned localStorage key", async () => {
     const { container } = render(
-      <AdminShell initialSection="dashboard" currentUser={DEV_ADMIN_CREDENTIALS.user} />,
+      <AdminShell initialSection="dashboard" currentUser={TEST_ADMIN_USER} />,
     );
 
     await waitFor(() => {
@@ -104,7 +125,7 @@ describe("HV VERTEX — AdminShell, Theme Toggle & Sidebar Navigation", () => {
   });
 
   it("navigates between admin sections via sidebar and command palette", async () => {
-    render(<AdminShell initialSection="dashboard" currentUser={DEV_ADMIN_CREDENTIALS.user} />);
+    render(<AdminShell initialSection="dashboard" currentUser={TEST_ADMIN_USER} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("adm-nav-orders")).toBeInTheDocument();
