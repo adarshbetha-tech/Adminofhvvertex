@@ -21,6 +21,8 @@ dist-ssr
 .env.*
 !.env.example
 .dev.vars
+*.crt
+*.pem
 
 # Editor & OS
 .vscode/*

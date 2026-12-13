@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError, isAbortError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleFetchApi } from "./server/ordersApi";
+import { applySecurityHeaders } from "./server/middleware/securityHeaders";
 import { setRuntimeEnv } from "./server/db/config";
 import { verifyAdminDatabaseStartup } from "./server/db/startupCheck";
 
@@ -76,7 +77,8 @@ export default {
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, activeEnv || env, ctx);
-      return await normalizeCatastrophicSsrResponse(response, request);
+      const normalized = await normalizeCatastrophicSsrResponse(response, request);
+      return applySecurityHeaders(normalized, request);
     } catch (error) {
       if (isAbortError(error) || request.signal.aborted) {
         return new Response(null, {

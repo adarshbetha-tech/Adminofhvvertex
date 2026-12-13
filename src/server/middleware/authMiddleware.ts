@@ -7,10 +7,21 @@ import {
   CORS_HEADERS,
   getCorsHeaders,
   SECURITY_HEADERS,
+  getSecurityHeaders,
   getAllowedOrigin,
+  isAllowedOrigin,
+  createOptionsPreflightResponse,
 } from "./securityHeaders";
 
-export { CORS_HEADERS, getCorsHeaders, SECURITY_HEADERS, getAllowedOrigin };
+export {
+  CORS_HEADERS,
+  getCorsHeaders,
+  SECURITY_HEADERS,
+  getSecurityHeaders,
+  getAllowedOrigin,
+  isAllowedOrigin,
+  createOptionsPreflightResponse,
+};
 
 /**
  * Resolves the client IP address safely.
@@ -21,6 +32,8 @@ export function getClientIp(requestOrHeaders: Request | { headers: Record<string
 
   if (requestOrHeaders instanceof Request) {
     if (trustProxy) {
+      const cfIp = requestOrHeaders.headers.get("cf-connecting-ip")?.trim();
+      if (cfIp) return cfIp;
       const xff = requestOrHeaders.headers.get("x-forwarded-for");
       if (xff) {
         const first = xff.split(",")[0]?.trim();
@@ -31,6 +44,11 @@ export function getClientIp(requestOrHeaders: Request | { headers: Record<string
   }
 
   if (trustProxy) {
+    const cfRaw = requestOrHeaders.headers?.["cf-connecting-ip"];
+    const cfStr = Array.isArray(cfRaw) ? cfRaw[0] : cfRaw;
+    if (typeof cfStr === "string" && cfStr.trim()) {
+      return cfStr.trim();
+    }
     const xff = requestOrHeaders.headers?.["x-forwarded-for"];
     const xffStr = Array.isArray(xff) ? xff[0] : xff;
     if (typeof xffStr === "string" && xffStr.trim()) {
@@ -75,7 +93,7 @@ export function isTestEnvironment(): boolean {
   if (process.env["NODE_ENV"] === "production") {
     return false;
   }
-  return process.env["NODE_ENV"] === "test" || Boolean(process.env["VITEST"]);
+  return process.env["VITEST"] === "true";
 }
 
 /**
@@ -142,46 +160,17 @@ export async function validateSessionToken(token: string): Promise<AuthResult> {
 
   const cleanToken = token.trim();
 
-  // Known test/dev admin tokens for automated test harness compatibility ONLY
-  // Strictly disallowed in production (NODE_ENV=production) to prevent backdoor access
-  if (isTestEnvironment()) {
-    if (
-      cleanToken === "admin-test-token" ||
-      cleanToken === "mock-admin-token" ||
-      cleanToken.startsWith("test_admin_")
-    ) {
-      const mockAdminUser: StoredUser = {
-        id: "admin-system",
-        name: "Chief Engineer (Administrator)",
-        fullName: "Chief Engineer (Administrator)",
-        email: process.env["ADMIN_EMAIL"] || "admin@example.com",
-        phone: "+91 98765 43210",
-        company: "HV VERTEX Corporate",
-        role: "ADMIN",
-        status: "ACTIVE",
-        isActive: true,
-        mfaEnabled: true,
-        emailVerified: true,
-        createdAt: new Date().toISOString(),
-        passwordHash: "",
-      };
-
-      const mockAdminSession: StoredSession = {
-        id: "mock_admin_session",
-        userId: "admin-system",
-        tokenHash: sha256(cleanToken),
-        role: "ADMIN",
-        expiresAt: new Date(Date.now() + 86400000),
-        createdAt: new Date(),
-        lastActiveAt: new Date(),
-      };
-
-      return {
-        authenticated: true,
-        user: mockAdminUser,
-        session: mockAdminSession,
-      };
-    }
+  // Reject legacy demo/mock tokens in all environments
+  if (
+    cleanToken === "admin-test-token" ||
+    cleanToken === "mock-admin-token" ||
+    cleanToken.startsWith("test_admin_")
+  ) {
+    return {
+      authenticated: false,
+      status: 401,
+      error: "Demo or mock authentication tokens are not allowed.",
+    };
   }
 
   // 1. One-way SHA-256 token hashing
@@ -257,40 +246,6 @@ export async function validateSessionToken(token: string): Promise<AuthResult> {
  * Authentication Guard: Requires a valid authenticated session from any active user.
  */
 export async function requireAuth(request: Request): Promise<AuthResult> {
-  // Test harness admin role header support: STRICTLY ISOLATED TO TEST ENVIRONMENT.
-  // In production (NODE_ENV=production), header-based role claims are completely ignored.
-  if (isTestEnvironment()) {
-    const roleHeader = request.headers.get("X-Admin-Role") || request.headers.get("x-admin-role");
-    const emailHeader = request.headers.get("X-Admin-Email") || request.headers.get("x-admin-email");
-    if (roleHeader && (roleHeader.toUpperCase() === "ADMIN" || roleHeader.toUpperCase() === "SUPER_ADMIN")) {
-      const adminEmail = emailHeader || process.env["ADMIN_EMAIL"] || "admin@example.com";
-      const testAdmin: StoredUser = {
-        id: "admin-override",
-        name: "Administrator",
-        fullName: "Administrator",
-        email: adminEmail,
-        phone: "+91 98765 43210",
-        role: "ADMIN",
-        status: "ACTIVE",
-        isActive: true,
-        mfaEnabled: true,
-        emailVerified: true,
-        createdAt: new Date().toISOString(),
-        passwordHash: "",
-      };
-      const testSession: StoredSession = {
-        id: "admin-override-session",
-        userId: "admin-override",
-        tokenHash: "admin-override-hash",
-        role: "ADMIN",
-        expiresAt: new Date(Date.now() + 86400000),
-        createdAt: new Date(),
-        lastActiveAt: new Date(),
-      };
-      return { authenticated: true, user: testAdmin, session: testSession };
-    }
-  }
-
   const token = extractToken(request);
   if (!token) {
     return {

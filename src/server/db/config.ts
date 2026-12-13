@@ -2,14 +2,29 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PoolConfig } from "pg";
 import { getCachedHostIp, isIPv4Address } from "./dnsResolver";
+import {
+  parseAndValidatePemCa,
+  resolveSupabaseSslConfig,
+  resolveLocalSslConfig,
+  stripSslQueryParamsFromUrl,
+  type DbSslConfig,
+} from "./tlsHelper.mjs";
+
+export { parseAndValidatePemCa, type DbSslConfig };
 
 export type DatabaseProvider = "local" | "supabase";
+
+let localEnvLoadedOnce = false;
 
 /**
  * Automatically loads local .env file if available in the current working directory.
  * Warns on duplicate keys (never printing values) because the last occurrence wins.
  */
 export function loadLocalEnv(): void {
+  if (process.env["VITEST"] === "true" && localEnvLoadedOnce) {
+    return;
+  }
+  localEnvLoadedOnce = true;
   try {
     const envPath = path.resolve(process.cwd(), ".env");
     if (fs.existsSync(envPath)) {
@@ -197,7 +212,7 @@ export interface DbConfig {
   max: number;
   idleTimeoutMillis: number;
   connectionTimeoutMillis: number;
-  ssl?: boolean | { rejectUnauthorized: boolean } | undefined;
+  ssl?: DbSslConfig | undefined;
   isPooler: boolean;
   keepAlive: boolean;
   keepAliveInitialDelayMillis: number;
@@ -240,20 +255,12 @@ export function getDbConfig(explicitProvider?: DatabaseProvider): DbConfig {
 
   const isTest = getEnvVar("NODE_ENV") === "test" || Boolean(process.env["VITEST"]);
 
-  // Supabase ALWAYS requires SSL; local respects PGSSLMODE
-  let ssl: boolean | { rejectUnauthorized: boolean } | undefined = undefined;
-  if (provider === "supabase") {
-    ssl = { rejectUnauthorized: false };
-  } else {
-    const sslMode = getEnvVar("PGSSLMODE").toLowerCase();
-    if (
-      sslMode === "require" ||
-      sslMode === "true" ||
-      connectionString.includes("sslmode=require")
-    ) {
-      ssl = { rejectUnauthorized: false };
-    }
-  }
+  // Supabase ALWAYS requires strict TLS certificate verification; local respects PGSSLMODE
+  const envLookup = (key: string) => getEnvVar(key);
+  const ssl: DbSslConfig | undefined =
+    provider === "supabase"
+      ? resolveSupabaseSslConfig(connectionString, host, envLookup)
+      : resolveLocalSslConfig(connectionString, host, envLookup);
 
   // Determine connection pool settings based on environment
   let max: number;
@@ -328,7 +335,9 @@ export function createPoolConfig(
           password: cfg.password,
         }
       : {
-          connectionString: cfg.connectionString,
+          connectionString: cfg.ssl
+            ? stripSslQueryParamsFromUrl(cfg.connectionString)
+            : cfg.connectionString,
           host: cfg.host,
           port: cfg.port,
           database: cfg.database,
@@ -354,7 +363,11 @@ export function createPoolConfig(
   }
 
   if (cfg.ssl !== undefined) {
-    poolCfg.ssl = cfg.ssl;
+    poolCfg.ssl = {
+      ...cfg.ssl,
+      rejectUnauthorized: true,
+      ...(cfg.host && !isIPv4Address(cfg.host) ? { servername: cfg.host } : {}),
+    };
   }
 
   return poolCfg;

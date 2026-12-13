@@ -20,7 +20,9 @@ export const ENDPOINT_RATE_LIMITS: Record<
   | "admin_login_step1"
   | "admin_verify_2fa"
   | "admin_resend_2fa"
-  | "admin_forgot_password",
+  | "admin_forgot_password"
+  | "admin_reset_password"
+  | "admin_change_password",
   { ip: RateLimitRule; email?: RateLimitRule }
 > = {
   rfq: {
@@ -57,6 +59,12 @@ export const ENDPOINT_RATE_LIMITS: Record<
   },
   admin_forgot_password: {
     ip: { max: 5, windowMs: 15 * 60 * 1000 },
+  },
+  admin_reset_password: {
+    ip: { max: 5, windowMs: 15 * 60 * 1000 },
+  },
+  admin_change_password: {
+    ip: { max: 10, windowMs: 15 * 60 * 1000 },
   },
 };
 

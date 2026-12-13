@@ -4,6 +4,15 @@ import net from "node:net";
 import { maskEmail } from "../crypto.ts";
 import { loadLocalEnv, getEnvVar } from "../db/config.ts";
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 // Ensure local environment variables are initialized
 loadLocalEnv();
 
@@ -537,7 +546,7 @@ export function renderOtpEmailTemplate(options: {
             <td style="padding: 36px 32px 28px 32px;">
               <h1 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 700; color: #0f172a;">Two-Step Verification Code</h1>
               <p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #475569;">
-                Hello <strong>${userName}</strong>,<br>
+                Hello <strong>${escapeHtml(userName)}</strong>,<br>
                 You recently initiated a sign-in to the HV VERTEX platform. Enter the verification code below to authorize your session:
               </p>
 
@@ -1402,13 +1411,16 @@ export async function sendViaSmtp(options: TransactionalEmailInput): Promise<Ema
       provider: "SMTP",
       recipientMasked: masked,
       quotaExceeded: isQuota,
-      error: isTimeoutOrSlowGreeting
-        ? `The mail server (${config.host}:${activePort}) was slow to respond and did not finish in time. Please try again in a moment.`
-        : isFastConnectionFailure
-          ? `Could not connect to the SMTP server on port ${activePort} (${errCode}). Check your network or try the other port (587 or 465).`
-          : isDnsError
-            ? `Network/DNS problem reaching SMTP host (${config.host}:${activePort}, ${errCode}), not a credentials issue: ${errResponse}`
-            : `SMTP delivery failed (${errCode}): ${errResponse}`,
+      error:
+        process.env["NODE_ENV"] === "production"
+          ? "Unable to send verification email at the moment. Please try again later."
+          : isTimeoutOrSlowGreeting
+            ? `The mail server (${config.host}:${activePort}) was slow to respond and did not finish in time. Please try again in a moment.`
+            : isFastConnectionFailure
+              ? `Could not connect to the SMTP server on port ${activePort} (${errCode}). Check your network or try the other port (587 or 465).`
+              : isDnsError
+                ? `Network/DNS problem reaching SMTP host (${config.host}:${activePort}, ${errCode}), not a credentials issue: ${errResponse}`
+                : `SMTP delivery failed (${errCode}): ${errResponse}`,
     };
   }
 }
@@ -1673,10 +1685,10 @@ export async function sendPasswordResetEmail(options: {
 
   const html = `<div style="font-family: sans-serif; max-width: 560px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
     <h2 style="color: #0f172a;">HV VERTEX — Password Reset</h2>
-    <p>Hello <strong>${userName}</strong>,</p>
+    <p>Hello <strong>${escapeHtml(userName)}</strong>,</p>
     <p>We received a request to reset your password. Use the code below to complete the reset:</p>
-    ${options.otp ? `<div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; padding: 16px; background: #f8fafc; text-align: center; border-radius: 6px;">${options.otp}</div>` : ""}
-    ${options.resetUrl ? `<p><a href="${options.resetUrl}" style="display: inline-block; padding: 10px 20px; background: #0f172a; color: #fff; text-decoration: none; border-radius: 6px;">Reset Password</a></p>` : ""}
+    ${options.otp ? `<div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; padding: 16px; background: #f8fafc; text-align: center; border-radius: 6px;">${escapeHtml(options.otp)}</div>` : ""}
+    ${options.resetUrl ? `<p><a href="${escapeHtml(options.resetUrl)}" style="display: inline-block; padding: 10px 20px; background: #0f172a; color: #fff; text-decoration: none; border-radius: 6px;">Reset Password</a></p>` : ""}
     <p style="font-size: 12px; color: #64748b; margin-top: 24px;">If you did not request this, you can safely ignore this email.</p>
   </div>`;
 
@@ -1724,15 +1736,15 @@ export async function sendOrderNotificationEmail(options: {
 
   const html = `<div style="font-family: sans-serif; max-width: 560px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
     <h2 style="color: #0f172a;">HV VERTEX Order Confirmation</h2>
-    <p>Hello <strong>${options.customerName}</strong>,</p>
+    <p>Hello <strong>${escapeHtml(options.customerName)}</strong>,</p>
     <p>Thank you for choosing HV VERTEX. Your order has been placed successfully:</p>
     <table style="width: 100%; border-collapse: collapse; margin: 16px 0;">
-      <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Order Number:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">#${options.orderNumber}</td></tr>
-      <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Status:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${options.status}</td></tr>
+      <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Order Number:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">#${escapeHtml(options.orderNumber)}</td></tr>
+      <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Status:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${escapeHtml(options.status)}</td></tr>
       <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Total Amount:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">INR ${options.totalAmount.toFixed(2)}</td></tr>
       <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Items:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${options.itemsCount} item(s)</td></tr>
     </table>
-    <p style="font-size: 13px; color: #475569;">Track your shipment anytime in your <a href="${siteUrl}/account" style="color: #16A34A;">Account Dashboard</a>.</p>
+    <p style="font-size: 13px; color: #475569;">Track your shipment anytime in your <a href="${escapeHtml(siteUrl)}/account" style="color: #16A34A;">Account Dashboard</a>.</p>
   </div>`;
 
   return dispatchTransactionalEmail({
