@@ -82,6 +82,7 @@ export interface CreateProductInput {
   imageUrl?: string | null | undefined;
   imageGallery?: string[] | null | undefined;
   specs?: Record<string, string> | undefined;
+  specifications?: Record<string, unknown> | null | undefined;
   unit?: string | undefined;
   price?: number | undefined;
   mrp?: number | undefined;
@@ -114,6 +115,7 @@ export interface UpdateProductInput {
   imageUrl?: string | null | undefined;
   imageGallery?: string[] | null | undefined;
   specs?: Record<string, string> | undefined;
+  specifications?: Record<string, unknown> | null | undefined;
   unit?: string | undefined;
   price?: number | undefined;
   mrp?: number | undefined;
@@ -175,6 +177,7 @@ function mapCategoryRow(row: any): CategoryRecord {
     icon: row.icon ?? null,
     imageUrl: row.image_url ?? null,
     isActive: Boolean(row.is_active),
+    ...(row.products_count !== undefined ? { productsCount: Number(row.products_count) } : {}),
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
   };
@@ -264,12 +267,15 @@ function mapProductRow(row: any, variants?: VariantRecord[]): ProductRecord {
 // ----------------------------------------------------
 
 export async function getAllCategories(includeInactive = false): Promise<CategoryRecord[]> {
-  const where = includeInactive ? "" : "WHERE is_active = TRUE";
+  const where = includeInactive ? "" : "WHERE c.is_active = TRUE";
   const res = await query<any>(
-    `SELECT id, parent_id, name, slug, group_name, description, icon, image_url, is_active, created_at, updated_at
-     FROM categories
+    `SELECT c.id, c.parent_id, c.name, c.slug, c.group_name, c.description, c.icon, c.image_url, c.is_active, c.created_at, c.updated_at,
+            COUNT(p.id)::int AS products_count
+     FROM categories c
+     LEFT JOIN products p ON p.category_id = c.id
      ${where}
-     ORDER BY group_name ASC NULLS LAST, parent_id ASC NULLS FIRST, name ASC;`
+     GROUP BY c.id
+     ORDER BY c.group_name ASC NULLS LAST, c.parent_id ASC NULLS FIRST, c.name ASC;`
   );
 
   const flatList = res.rows.map(mapCategoryRow);
@@ -856,9 +862,15 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
     fields.push(`image_gallery = $${idx++}`);
     values.push(JSON.stringify(updates.imageGallery || []));
   }
-  if (updates.specs !== undefined) {
+  const resolvedSpecs =
+    updates.specs !== undefined
+      ? updates.specs
+      : updates.specifications !== undefined
+        ? updates.specifications
+        : undefined;
+  if (resolvedSpecs !== undefined) {
     fields.push(`specs = $${idx++}`);
-    values.push(JSON.stringify(updates.specs));
+    values.push(resolvedSpecs === null ? null : JSON.stringify(resolvedSpecs));
   }
   if (updates.unit !== undefined) {
     fields.push(`unit = $${idx++}`);

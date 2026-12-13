@@ -10,6 +10,8 @@ import {
   createAuthErrorResponse,
   getCorsHeaders,
   CORS_HEADERS,
+  isAllowedOrigin,
+  createOptionsPreflightResponse,
   logAndSanitizeError,
 } from "./middleware/authMiddleware";
 
@@ -93,7 +95,7 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
   const pathname = url.pathname;
 
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
+    return createOptionsPreflightResponse(request);
   }
 
   // =========================================================================
@@ -536,8 +538,9 @@ export async function handleAddressAuditMiddleware(
     return false;
   }
 
-  const originHeader = (req.headers["origin"] as string) || (req.headers["host"] ? `http://${req.headers["host"]}` : null);
-  const corsHeaders = getCorsHeaders(originHeader);
+  const rawOrigin = req.headers["origin"] ?? req.headers["Origin"];
+  const originHeader = Array.isArray(rawOrigin) ? (rawOrigin[0] ?? null) : (rawOrigin ?? null);
+  const corsHeaders = getCorsHeaders(req);
 
   const sendJson = (statusCode: number, data: unknown) => {
     const json = JSON.stringify(data);
@@ -549,7 +552,15 @@ export async function handleAddressAuditMiddleware(
   };
 
   if (req.method === "OPTIONS") {
-    res.writeHead(204, corsHeaders);
+    if (originHeader && !isAllowedOrigin(originHeader)) {
+      res.writeHead(403, {
+        ...corsHeaders,
+        "Content-Type": "application/json; charset=utf-8",
+      });
+      res.end(JSON.stringify({ success: false, error: "Origin not allowed." }));
+      return true;
+    }
+    res.writeHead(204, { ...corsHeaders, "Content-Length": "0" });
     res.end();
     return true;
   }

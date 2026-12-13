@@ -79,7 +79,7 @@ export async function listReviews(params: {
 
   if (params.productId) {
     values.push(params.productId);
-    where += ` AND r.product_id = $${values.length}`;
+    where += ` AND (r.product_id = $${values.length} OR LOWER(p.slug) = LOWER($${values.length}))`;
   }
 
   const countRes = await query<{ count: string }>(
@@ -88,18 +88,21 @@ export async function listReviews(params: {
   );
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
-  const limit = params.limit && params.limit > 0 ? params.limit : 50;
-  const page = params.page && params.page > 0 ? params.page : 1;
+  const rawLimit = Number(params.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
+  const rawPage = Number(params.page);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;
 
+  const queryValues = [...values, limit, offset];
   const res = await query<any>(
     `SELECT r.*, p.name AS product_name
      FROM product_reviews r
      LEFT JOIN products p ON p.id = r.product_id
      ${where}
      ORDER BY r.created_at DESC
-     LIMIT ${limit} OFFSET ${offset};`,
-    values,
+     LIMIT $${values.length + 1} OFFSET $${values.length + 2};`,
+    queryValues,
   );
 
   return { reviews: res.rows.map(mapReviewRow), total };
@@ -123,6 +126,19 @@ export async function createReview(input: CreateReviewInput): Promise<StoredRevi
   if (!input.comment) throw new Error("Review comment cannot be empty.");
   const rating = Math.min(5, Math.max(1, Math.round(input.rating || 5)));
 
+  let canonicalProductId = input.productId;
+  try {
+    const prodRes = await query<{ id: string }>(
+      "SELECT id FROM products WHERE id = $1 OR LOWER(slug) = LOWER($1) LIMIT 1;",
+      [input.productId.trim()],
+    );
+    if (prodRes.rowCount && prodRes.rows[0]?.id) {
+      canonicalProductId = prodRes.rows[0].id;
+    }
+  } catch {
+    // Fallback in isolated unit tests
+  }
+
   const id = `rev_${Date.now()}_${randomUUID().slice(0, 6)}`;
   const now = new Date();
 
@@ -136,7 +152,7 @@ export async function createReview(input: CreateReviewInput): Promise<StoredRevi
     ) RETURNING *;`,
     [
       id,
-      input.productId,
+      canonicalProductId,
       input.variantId || null,
       input.customerId || null,
       input.customerName.trim(),

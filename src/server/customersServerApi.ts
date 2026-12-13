@@ -137,7 +137,8 @@ export async function getCustomerDirectoryAsync(params: {
     b2bCount = Number(row.b2b_count || 0);
     verifiedBusinessCount = Number(row.verified_business_count || 0);
   } catch (err: any) {
-    console.warn("[CustomersApi] Failed to count customers in PostgreSQL:", err.message);
+    console.error("[CustomersApi] Failed to count customers in PostgreSQL:", err?.message || err);
+    throw err;
   }
 
   const totalPages = Math.max(1, Math.ceil(totalItems / limit));
@@ -164,7 +165,8 @@ export async function getCustomerDirectoryAsync(params: {
     );
     pagedRows = usersRes.rows || [];
   } catch (err: any) {
-    console.warn("[CustomersApi] Failed to fetch customers from PostgreSQL:", err.message);
+    console.error("[CustomersApi] Failed to fetch customers from PostgreSQL:", err?.message || err);
+    throw err;
   }
 
   if (pagedRows.length === 0) {

@@ -1,3 +1,5 @@
+import * as path from "node:path";
+import { randomUUID } from "node:crypto";
 import {
   requireAdmin,
   createAuthErrorResponse,
@@ -12,6 +14,7 @@ import * as newsletterRepo from "./db/repositories/newsletterRepository";
 import * as shipmentRepo from "./db/repositories/shipmentRepository";
 import * as settingsRepo from "./db/repositories/settingsRepository";
 import * as auditLogRepo from "./db/repositories/auditLogRepository";
+import * as contactRepo from "./db/repositories/contactRepository";
 import { validateSocialUrl } from "../lib/socialLinks";
 
 export async function handleAdminModulesFetchApi(request: Request): Promise<Response | null> {
@@ -321,40 +324,68 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     }
   }
 
-  // Admin-gated: POST /api/rfq/upload-attachment
+  // Admin-gated: POST /api/rfq/upload-attachment (persisted via quoteRepo.saveRfqAttachment)
   if (pathname === "/api/rfq/upload-attachment" && request.method === "POST") {
     const auth = await requireAdmin(request);
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
       const body = await request.json().catch(() => ({}));
-      const fileName = String(body.fileName || `attachment_${Date.now()}`).trim();
+      const rawName = String(body.fileName || `attachment_${Date.now()}`).trim();
+      const baseName = path.basename(rawName).replace(/[^\w.\-() ]+/g, "_").trim() || "attachment";
+      const extRaw = path.extname(baseName).toLowerCase();
       const fileData = String(body.fileData || body.base64 || "").trim();
-      const fileType = String(body.fileType || "application/octet-stream").trim().toLowerCase();
-      const fileSize = Number(body.fileSize || 0);
 
-      // Validate allowed mime types
-      const allowedTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-      if (fileType && !allowedTypes.includes(fileType) && !fileName.match(/\.(pdf|jpe?g|png|webp)$/i)) {
+      if (!fileData) {
+        return jsonResponse(400, { success: false, error: "Attachment file content is required." });
+      }
+
+      const b64Body = fileData.replace(/^data:[^;]+;base64,/, "");
+      const buffer = Buffer.from(b64Body, "base64");
+      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+        return jsonResponse(400, { success: false, error: "File size must be between 1 byte and 5MB." });
+      }
+
+      const isPdf = buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+      const isPng = buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+      const isJpg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+      let resolvedMime = "";
+
+      if (extRaw === ".pdf" && isPdf) resolvedMime = "application/pdf";
+      else if (extRaw === ".png" && isPng) resolvedMime = "image/png";
+      else if ((extRaw === ".jpg" || extRaw === ".jpeg") && isJpg) resolvedMime = "image/jpeg";
+      else if (extRaw === ".dxf") {
+        const sample = buffer.subarray(0, Math.min(buffer.length, 65536)).toString("utf8");
+        if (!buffer.includes(0x00) && !/<(?:!doctype|html|script|svg)\b/i.test(sample)) {
+          resolvedMime = "application/dxf";
+        }
+      }
+
+      if (!resolvedMime) {
         return jsonResponse(400, {
           success: false,
-          error: "Invalid file type. Allowed formats: PDF, PNG, JPG, JPEG, WEBP.",
+          error: "Invalid file type or mismatched content. Allowed formats: PDF, PNG, JPG, DXF (max 5MB).",
         });
       }
 
-      // Max size: 10MB
-      if (fileSize > 10 * 1024 * 1024) {
-        return jsonResponse(400, { success: false, error: "File exceeds maximum size limit (10MB)." });
-      }
+      const id = `rfqatt_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const canonicalDataUrl = `data:${resolvedMime};base64,${buffer.toString("base64")}`;
+      const saved = await quoteRepo.saveRfqAttachment({
+        id,
+        fileName: baseName,
+        fileType: resolvedMime,
+        fileSize: buffer.length,
+        dataUrl: canonicalDataUrl,
+      });
 
-      // Return stored attachment metadata
       return jsonResponse(200, {
         success: true,
         attachment: {
-          fileName,
-          fileUrl: fileData || `data:${fileType};base64,mock_data`,
-          fileType,
-          fileSize,
+          id: saved.id,
+          fileName: saved.fileName,
+          fileType: saved.fileType,
+          fileSize: saved.fileSize,
+          fileUrl: `/api/admin/rfq/attachments/${saved.id}`,
         },
       });
     } catch (err: any) {
@@ -1033,6 +1064,217 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       return jsonResponse(200, { success: true, settings: updated, message: "Store settings saved successfully in PostgreSQL." });
     } catch (err: any) {
       return jsonResponse(400, { success: false, error: err.message || "Failed to save store settings." });
+    }
+  }
+
+  // =========================================================================
+  // 7. CUSTOMER CONTACT MESSAGES (Shared Supabase contact_messages table)
+  // =========================================================================
+
+  // Admin: GET /api/admin/messages
+  if (pathname === "/api/admin/messages" && request.method === "GET") {
+    const auth = await requireAdmin(request);
+    if (!auth.authenticated) return createAuthErrorResponse(auth, request);
+
+    const search = url.searchParams.get("search") || url.searchParams.get("q") || undefined;
+    const rawStatus = url.searchParams.get("status") || undefined;
+    if (
+      rawStatus &&
+      rawStatus.toLowerCase() !== "all" &&
+      !contactRepo.isValidContactStatus(rawStatus)
+    ) {
+      return jsonResponse(400, { success: false, error: "Invalid message status filter." });
+    }
+
+    const rawPage = parseInt(url.searchParams.get("page") || "1", 10);
+    const rawLimit = parseInt(url.searchParams.get("limit") || "20", 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, rawLimit) : 20;
+
+    try {
+      const result = await contactRepo.listContactMessages({
+        search,
+        status: rawStatus,
+        page,
+        limit,
+      });
+      return jsonResponse(200, {
+        success: true,
+        count: result.messages.length,
+        total: result.total,
+        messages: result.messages,
+        counts: result.counts,
+        pagination: {
+          page,
+          limit,
+          totalItems: result.total,
+          totalPages: Math.max(1, Math.ceil(result.total / limit)),
+        },
+      });
+    } catch (err: unknown) {
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to retrieve customer messages."),
+      });
+    }
+  }
+
+  // Admin: PATCH /api/admin/messages/:id
+  const msgPatchMatch = pathname.match(/^\/api\/admin\/messages\/([^/]+)$/);
+  if (msgPatchMatch && request.method === "PATCH") {
+    const auth = await requireAdmin(request);
+    if (!auth.authenticated) return createAuthErrorResponse(auth, request);
+
+    const messageId = decodeURIComponent(msgPatchMatch[1] || "").trim();
+    if (!messageId) {
+      return jsonResponse(400, { success: false, error: "Message ID is required." });
+    }
+
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse(400, { success: false, error: "Invalid update payload." });
+    }
+
+    const rawStatus = body.status;
+    const rawReply = body.replyText !== undefined ? body.replyText : body.reply;
+    const rawNotes = body.adminNotes;
+
+    if (
+      rawStatus === undefined &&
+      rawReply === undefined &&
+      rawNotes === undefined
+    ) {
+      return jsonResponse(400, {
+        success: false,
+        error: "At least one update field (status, replyText, or adminNotes) is required.",
+      });
+    }
+
+    let normalizedStatus: contactRepo.ContactMessageStatus | undefined;
+    if (rawStatus !== undefined) {
+      if (!contactRepo.isValidContactStatus(rawStatus)) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Invalid message status. Allowed values: NEW, READ, IN_REVIEW, REPLIED, RESOLVED, ARCHIVED.",
+        });
+      }
+      normalizedStatus = rawStatus.trim().toUpperCase() as contactRepo.ContactMessageStatus;
+    }
+
+    let normalizedReply: string | undefined;
+    if (rawReply !== undefined) {
+      if (typeof rawReply !== "string" || !rawReply.trim()) {
+        return jsonResponse(400, { success: false, error: "Reply text must not be empty." });
+      }
+      if (rawReply.trim().length > 5000) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Reply text must be 5000 characters or fewer.",
+        });
+      }
+      normalizedReply = rawReply.trim();
+      if (normalizedStatus === undefined) {
+        normalizedStatus = "RESOLVED";
+      }
+    }
+
+    let normalizedNotes: string | undefined;
+    if (rawNotes !== undefined) {
+      if (typeof rawNotes !== "string") {
+        return jsonResponse(400, { success: false, error: "adminNotes must be a string." });
+      }
+      if (rawNotes.trim().length > 5000) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Admin notes must be 5000 characters or fewer.",
+        });
+      }
+      normalizedNotes = rawNotes.trim();
+    }
+
+    try {
+      const updated = await contactRepo.updateContactMessage(messageId, {
+        status: normalizedStatus,
+        adminNotes: normalizedNotes,
+        replyText: normalizedReply,
+      });
+
+      if (!updated) {
+        return jsonResponse(404, { success: false, error: "Customer message not found." });
+      }
+
+      await auditLogRepo
+        .recordAuditLog({
+          action: "CONTACT_MESSAGE_UPDATED",
+          entityType: "CONTACT_MESSAGE",
+          entityId: messageId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          actorRole: auth.user.role,
+          details: {
+            status: updated.status,
+            hasReply: Boolean(updated.reply),
+          },
+        })
+        .catch(() => {});
+
+      return jsonResponse(200, {
+        success: true,
+        message: normalizedReply
+          ? "Reply saved and inquiry updated."
+          : `Inquiry status updated to ${updated.status}.`,
+        contactMessage: updated,
+      });
+    } catch (err: unknown) {
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to update customer message."),
+      });
+    }
+  }
+
+  // Admin: DELETE /api/admin/messages/:id
+  const msgDeleteMatch = pathname.match(/^\/api\/admin\/messages\/([^/]+)$/);
+  if (msgDeleteMatch && request.method === "DELETE") {
+    const auth = await requireAdmin(request);
+    if (!auth.authenticated) return createAuthErrorResponse(auth, request);
+
+    const messageId = decodeURIComponent(msgDeleteMatch[1] || "").trim();
+    if (!messageId) {
+      return jsonResponse(400, { success: false, error: "Message ID is required." });
+    }
+
+    try {
+      const deleted = await contactRepo.deleteContactMessage(messageId);
+      if (!deleted) {
+        return jsonResponse(404, { success: false, error: "Customer message not found." });
+      }
+
+      await auditLogRepo
+        .recordAuditLog({
+          action: "CONTACT_MESSAGE_DELETED",
+          entityType: "CONTACT_MESSAGE",
+          entityId: messageId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          actorRole: auth.user.role,
+        })
+        .catch(() => {});
+
+      return jsonResponse(200, {
+        success: true,
+        message: "Customer message deleted successfully.",
+      });
+    } catch (err: unknown) {
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to delete customer message."),
+      });
     }
   }
 

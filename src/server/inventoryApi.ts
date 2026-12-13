@@ -5,6 +5,7 @@ import {
   createAuthErrorResponse,
   getCorsHeaders,
   CORS_HEADERS,
+  createOptionsPreflightResponse,
   logAndSanitizeError,
 } from "./middleware/authMiddleware";
 
@@ -18,15 +19,18 @@ export function jsonResponse(status: number, data: unknown, request?: Request): 
   });
 }
 
+const buildJsonResponse = jsonResponse;
+
 /**
  * Handles HTTP requests for /api/inventory and /api/inventory/movements
  */
 export async function handleInventoryFetchApi(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   const pathname = url.pathname;
+  const jsonResponse = (status: number, data: unknown) => buildJsonResponse(status, data, request);
 
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: getCorsHeaders(request) });
+    return createOptionsPreflightResponse(request);
   }
 
   if (!pathname.startsWith("/api/inventory")) {
@@ -58,27 +62,34 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
     const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
     const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
 
-    const res = await inventoryRepo.getStockMovements({
-      search,
-      sku,
-      variantId,
-      movementType: type,
-      orderId,
-      startDate,
-      endDate,
-      page,
-      limit,
-    });
+    try {
+      const res = await inventoryRepo.getStockMovements({
+        search,
+        sku,
+        variantId,
+        movementType: type,
+        orderId,
+        startDate,
+        endDate,
+        page,
+        limit,
+      });
 
-    return jsonResponse(200, {
-      success: true,
-      count: res.movements.length,
-      total: res.total,
-      page: res.page,
-      limit: res.limit,
-      totalPages: Math.ceil(res.total / res.limit) || 1,
-      movements: res.movements,
-    });
+      return jsonResponse(200, {
+        success: true,
+        count: res.movements.length,
+        total: res.total,
+        page: res.page,
+        limit: res.limit,
+        totalPages: Math.ceil(res.total / res.limit) || 1,
+        movements: res.movements,
+      });
+    } catch (err: unknown) {
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("InventoryApi", err, "Failed to retrieve stock movements."),
+      });
+    }
   }
 
   // ----------------------------------------------------
@@ -96,12 +107,19 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
     const thresholdParam = url.searchParams.get("threshold") || url.searchParams.get("lowStockThreshold");
     const customThreshold = thresholdParam ? parseInt(thresholdParam, 10) : undefined;
 
-    const lowStockItems = await inventoryRepo.getLowStockProducts(customThreshold);
-    return jsonResponse(200, {
-      success: true,
-      count: lowStockItems.length,
-      items: lowStockItems,
-    });
+    try {
+      const lowStockItems = await inventoryRepo.getLowStockProducts(customThreshold);
+      return jsonResponse(200, {
+        success: true,
+        count: lowStockItems.length,
+        items: lowStockItems,
+      });
+    } catch (err: unknown) {
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("InventoryApi", err, "Failed to retrieve low-stock items."),
+      });
+    }
   }
 
   // ----------------------------------------------------
@@ -263,43 +281,50 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
       return createAuthErrorResponse(auth, request);
     }
 
-    if (resourceOrId) {
-      let record = await inventoryRepo.getStockBySku(resourceOrId);
-      if (!record) {
-        record = await inventoryRepo.getStockByVariantId(resourceOrId);
+    try {
+      if (resourceOrId) {
+        let record = await inventoryRepo.getStockBySku(resourceOrId);
+        if (!record) {
+          record = await inventoryRepo.getStockByVariantId(resourceOrId);
+        }
+        if (!record) {
+          return jsonResponse(404, { success: false, error: `Inventory for '${resourceOrId}' not found.` });
+        }
+        return jsonResponse(200, { success: true, item: record });
       }
-      if (!record) {
-        return jsonResponse(404, { success: false, error: `Inventory for '${resourceOrId}' not found.` });
-      }
-      return jsonResponse(200, { success: true, item: record });
+
+      const search = url.searchParams.get("search") || url.searchParams.get("q") || undefined;
+      const status = url.searchParams.get("status") || undefined;
+      const category = url.searchParams.get("category") || undefined;
+      const thresholdParam = url.searchParams.get("lowStockThreshold") || url.searchParams.get("threshold");
+      const lowStockThreshold = thresholdParam ? parseInt(thresholdParam, 10) : undefined;
+      const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
+      const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
+
+      const result = await inventoryRepo.getAllInventory({
+        search,
+        status,
+        category,
+        lowStockThreshold,
+        page,
+        limit,
+      });
+
+      return jsonResponse(200, {
+        success: true,
+        count: result.inventory.length,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        totalPages: Math.ceil(result.total / result.limit) || 1,
+        items: result.inventory,
+      });
+    } catch (err: unknown) {
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("InventoryApi", err, "Failed to retrieve inventory."),
+      });
     }
-
-    const search = url.searchParams.get("search") || url.searchParams.get("q") || undefined;
-    const status = url.searchParams.get("status") || undefined;
-    const category = url.searchParams.get("category") || undefined;
-    const thresholdParam = url.searchParams.get("lowStockThreshold") || url.searchParams.get("threshold");
-    const lowStockThreshold = thresholdParam ? parseInt(thresholdParam, 10) : undefined;
-    const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
-    const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
-
-    const result = await inventoryRepo.getAllInventory({
-      search,
-      status,
-      category,
-      lowStockThreshold,
-      page,
-      limit,
-    });
-
-    return jsonResponse(200, {
-      success: true,
-      count: result.inventory.length,
-      total: result.total,
-      page: result.page,
-      limit: result.limit,
-      totalPages: Math.ceil(result.total / result.limit) || 1,
-      items: result.inventory,
-    });
   }
 
   return jsonResponse(405, { success: false, error: "Method not allowed on /api/inventory" });

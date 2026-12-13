@@ -58,6 +58,79 @@ export interface StoredReplacement {
   updatedAt: string;
 }
 
+export const VALID_DAMAGE_CLAIM_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "REPLACED",
+  "REFUNDED",
+] as const;
+
+export const VALID_RESOLUTION_TYPES = [
+  "REPLACEMENT",
+  "REFUND_EXCEPTION",
+  "REJECTED",
+] as const;
+
+export const VALID_REPLACEMENT_STATUSES = [
+  "PROCESSING",
+  "DISPATCHED",
+  "DELIVERED",
+  "CANCELLED",
+] as const;
+
+export type DamageClaimStatus = (typeof VALID_DAMAGE_CLAIM_STATUSES)[number];
+export type DamageClaimResolutionType = (typeof VALID_RESOLUTION_TYPES)[number];
+export type ReplacementShipmentStatus = (typeof VALID_REPLACEMENT_STATUSES)[number];
+
+export function isValidDamageClaimStatus(value: unknown): value is DamageClaimStatus {
+  if (typeof value !== "string") return false;
+  return (VALID_DAMAGE_CLAIM_STATUSES as readonly string[]).includes(value.trim().toUpperCase());
+}
+
+export function isValidResolutionType(value: unknown): value is DamageClaimResolutionType {
+  if (typeof value !== "string") return false;
+  return (VALID_RESOLUTION_TYPES as readonly string[]).includes(value.trim().toUpperCase());
+}
+
+export function isValidReplacementStatus(value: unknown): value is ReplacementShipmentStatus {
+  if (typeof value !== "string") return false;
+  return (VALID_REPLACEMENT_STATUSES as readonly string[]).includes(value.trim().toUpperCase());
+}
+
+export interface EnrichedDamageClaim extends StoredDamageClaim {
+  claimId: string;
+  orderNumber: string;
+  orderStatus?: string | null;
+  deliveryDate?: string | null;
+  orderCreatedAt?: string | null;
+  isWithinWindow: boolean;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string | null;
+  companyName?: string | null;
+  customer: {
+    fullName: string;
+    email: string;
+    phone?: string | null;
+    companyName?: string | null;
+  };
+  productId?: string | null;
+  productName: string;
+  variantName?: string | null;
+  sku?: string | null;
+  packSize?: string | null;
+  orderedQuantity?: number | null;
+  reason: string;
+  replacementId?: string | null;
+  replacementStatus?: StoredReplacement["status"] | null;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  replacementAdminNotes?: string | null;
+  dispatchedAt?: string | null;
+  deliveredAt?: string | null;
+}
+
 // -------------------------------------------------------------
 // 1. Cancellation Requests
 // -------------------------------------------------------------
@@ -437,4 +510,241 @@ function mapReplacementRow(row: any): StoredReplacement {
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
   };
+}
+
+// -------------------------------------------------------------
+// 5. Enriched Admin Damage Claims & Replacements Queries
+// -------------------------------------------------------------
+
+export async function getEvidenceByClaimIds(
+  claimIds: string[],
+): Promise<Record<string, StoredClaimEvidence[]>> {
+  const uniqueIds = Array.from(new Set(claimIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  const res = await query<any>(
+    "SELECT * FROM claim_evidence WHERE claim_id = ANY($1::varchar[]) ORDER BY uploaded_at ASC;",
+    [uniqueIds],
+  );
+  const grouped: Record<string, StoredClaimEvidence[]> = {};
+  for (const row of res.rows) {
+    const mapped = mapEvidenceRow(row);
+    if (!grouped[mapped.claimId]) {
+      grouped[mapped.claimId] = [];
+    }
+    grouped[mapped.claimId]!.push(mapped);
+  }
+  return grouped;
+}
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function mapEnrichedClaimRow(
+  row: any,
+  evidenceList: StoredClaimEvidence[],
+): EnrichedDamageClaim {
+  const base = mapDamageClaimRow(row);
+  const deliveryIso = row.order_delivered_at
+    ? new Date(row.order_delivered_at).toISOString()
+    : null;
+  const orderCreatedIso = row.order_created_at
+    ? new Date(row.order_created_at).toISOString()
+    : null;
+
+  let isWithinWindow = false;
+  if (deliveryIso) {
+    const delivMs = new Date(deliveryIso).getTime();
+    const claimMs = new Date(base.createdAt).getTime();
+    if (Number.isFinite(delivMs) && Number.isFinite(claimMs)) {
+      isWithinWindow = claimMs >= delivMs && claimMs - delivMs <= SEVEN_DAYS_MS;
+    }
+  }
+
+  const customerName = String(
+    row.customer_name || row.user_full_name || row.customer_email || row.user_email || "Verified Customer",
+  );
+  const customerEmail = String(row.customer_email || row.user_email || "");
+  const customerPhone = row.customer_phone || row.user_phone || null;
+  const companyName = row.order_company || row.user_company_name || null;
+
+  return {
+    ...base,
+    claimId: base.id,
+    orderNumber: String(row.order_number || base.orderId),
+    orderStatus: row.order_status || null,
+    deliveryDate: deliveryIso,
+    orderCreatedAt: orderCreatedIso,
+    isWithinWindow,
+    customerName,
+    customerEmail,
+    customerPhone,
+    companyName,
+    customer: {
+      fullName: customerName,
+      email: customerEmail,
+      phone: customerPhone,
+      companyName,
+    },
+    productId: row.item_product_id || null,
+    productName: String(row.item_product_name || "Ordered Component"),
+    variantName: row.item_variant_name || null,
+    sku: row.item_sku || null,
+    packSize: row.item_pack_size || null,
+    orderedQuantity:
+      row.item_quantity !== undefined && row.item_quantity !== null
+        ? Number(row.item_quantity)
+        : null,
+    reason: base.description,
+    evidence: evidenceList,
+    replacementId: row.replacement_id || null,
+    replacementStatus: row.replacement_status || null,
+    carrier: row.replacement_carrier || null,
+    trackingNumber: row.replacement_tracking_number || null,
+    replacementAdminNotes: row.replacement_admin_notes || null,
+    dispatchedAt: row.replacement_dispatched_at
+      ? new Date(row.replacement_dispatched_at).toISOString()
+      : null,
+    deliveredAt: row.replacement_delivered_at
+      ? new Date(row.replacement_delivered_at).toISOString()
+      : null,
+  };
+}
+
+const ENRICHED_CLAIM_SELECT = `
+  SELECT
+    dc.*,
+    o.order_number,
+    o.order_status,
+    o.delivered_at AS order_delivered_at,
+    o.created_at AS order_created_at,
+    o.customer_name,
+    o.customer_email,
+    o.customer_phone,
+    o.company AS order_company,
+    u.full_name AS user_full_name,
+    u.email AS user_email,
+    u.phone AS user_phone,
+    u.company_name AS user_company_name,
+    oi.product_id AS item_product_id,
+    oi.product_name AS item_product_name,
+    oi.variant_name AS item_variant_name,
+    oi.sku AS item_sku,
+    oi.pack_size AS item_pack_size,
+    oi.quantity AS item_quantity,
+    r.id AS replacement_id,
+    r.status AS replacement_status,
+    r.carrier AS replacement_carrier,
+    r.tracking_number AS replacement_tracking_number,
+    r.admin_notes AS replacement_admin_notes,
+    r.dispatched_at AS replacement_dispatched_at,
+    r.delivered_at AS replacement_delivered_at
+  FROM damage_claims dc
+  LEFT JOIN orders o ON o.id = dc.order_id
+  LEFT JOIN order_items oi ON oi.id = dc.order_item_id
+  LEFT JOIN users u ON u.id = dc.customer_id
+  LEFT JOIN replacements r ON r.claim_id = dc.id
+`;
+
+export async function listEnrichedDamageClaims(
+  options: {
+    search?: string | undefined;
+    status?: string | undefined;
+    page?: number | undefined;
+    limit?: number | undefined;
+  } = {},
+): Promise<{
+  claims: EnrichedDamageClaim[];
+  total: number;
+  counts: Record<string, number>;
+}> {
+  const conditions: string[] = [];
+  const params: any[] = [];
+
+  const cleanStatus = options.status ? String(options.status).trim().toUpperCase() : "";
+  if (cleanStatus && cleanStatus !== "ALL") {
+    if (isValidDamageClaimStatus(cleanStatus)) {
+      params.push(cleanStatus);
+      conditions.push(`dc.status = $${params.length}`);
+    } else if (isValidReplacementStatus(cleanStatus)) {
+      params.push(cleanStatus);
+      conditions.push(`r.status = $${params.length}`);
+    }
+  }
+
+  const cleanSearch = options.search ? String(options.search).trim() : "";
+  if (cleanSearch) {
+    params.push(`%${cleanSearch}%`);
+    const p = `$${params.length}`;
+    conditions.push(
+      `(dc.id ILIKE ${p} OR COALESCE(o.order_number, '') ILIKE ${p} OR COALESCE(o.customer_name, '') ILIKE ${p} OR COALESCE(o.customer_email, '') ILIKE ${p} OR COALESCE(u.full_name, '') ILIKE ${p} OR COALESCE(u.email, '') ILIKE ${p} OR COALESCE(oi.product_name, '') ILIKE ${p} OR COALESCE(oi.sku, '') ILIKE ${p} OR dc.description ILIKE ${p} OR COALESCE(r.tracking_number, '') ILIKE ${p})`,
+    );
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const page = options.page && options.page >= 1 ? Math.floor(options.page) : 1;
+  const limit =
+    options.limit && options.limit >= 1 ? Math.min(200, Math.floor(options.limit)) : 50;
+  const offset = (page - 1) * limit;
+
+  const countSql = `
+    SELECT COUNT(*)::int AS total
+    FROM damage_claims dc
+    LEFT JOIN orders o ON o.id = dc.order_id
+    LEFT JOIN order_items oi ON oi.id = dc.order_item_id
+    LEFT JOIN users u ON u.id = dc.customer_id
+    LEFT JOIN replacements r ON r.claim_id = dc.id
+    ${whereClause};
+  `;
+  const countRes = await query<any>(countSql, params);
+  const total = Number(countRes.rows[0]?.total ?? 0);
+
+  const summaryRes = await query<any>(
+    `SELECT dc.status, COUNT(*)::int AS cnt FROM damage_claims dc GROUP BY dc.status;`,
+  );
+  const counts: Record<string, number> = {
+    all: 0,
+    PENDING: 0,
+    APPROVED: 0,
+    REJECTED: 0,
+    REPLACED: 0,
+    REFUNDED: 0,
+  };
+  for (const row of summaryRes.rows) {
+    const key = String(row.status || "").toUpperCase();
+    const cnt = Number(row.cnt ?? 0);
+    counts[key] = cnt;
+    counts["all"] = (counts["all"] || 0) + cnt;
+  }
+
+  const dataParams = [...params, limit, offset];
+  const dataSql = `
+    ${ENRICHED_CLAIM_SELECT}
+    ${whereClause}
+    ORDER BY dc.created_at DESC
+    LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length};
+  `;
+  const dataRes = await query<any>(dataSql, dataParams);
+
+  const claimIds = dataRes.rows.map((r: any) => String(r.id)).filter(Boolean);
+  const evidenceByClaim = claimIds.length > 0 ? await getEvidenceByClaimIds(claimIds) : {};
+
+  const claims = dataRes.rows.map((row: any) =>
+    mapEnrichedClaimRow(row, evidenceByClaim[String(row.id)] || []),
+  );
+
+  return { claims, total, counts };
+}
+
+export async function findEnrichedDamageClaimById(
+  id: string,
+): Promise<EnrichedDamageClaim | null> {
+  const res = await query<any>(
+    `${ENRICHED_CLAIM_SELECT} WHERE dc.id = $1 LIMIT 1;`,
+    [id],
+  );
+  if (res.rowCount === 0 || !res.rows[0]) return null;
+  const claimId = String(res.rows[0].id);
+  const evidence = await getEvidenceByClaimId(claimId);
+  return mapEnrichedClaimRow(res.rows[0], evidence);
 }

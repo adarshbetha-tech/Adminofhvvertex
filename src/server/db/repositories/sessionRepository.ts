@@ -88,6 +88,16 @@ export async function deleteUserSessions(userId: string): Promise<void> {
   await query("DELETE FROM sessions WHERE user_id = $1;", [userId]);
 }
 
+export async function deleteOtherUserSessions(
+  userId: string,
+  keepSessionId: string,
+): Promise<void> {
+  await query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2;", [
+    userId,
+    keepSessionId,
+  ]);
+}
+
 export async function cleanupExpiredSessions(): Promise<number> {
   const res = await query("DELETE FROM sessions WHERE expires_at < NOW();");
   return res.rowCount || 0;

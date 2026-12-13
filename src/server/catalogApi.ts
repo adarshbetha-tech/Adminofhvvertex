@@ -4,6 +4,7 @@ import {
   createAuthErrorResponse,
   getCorsHeaders,
   CORS_HEADERS,
+  createOptionsPreflightResponse,
   logAndSanitizeError,
 } from "./middleware/authMiddleware";
 import { getEnvVar } from "./db/config";
@@ -17,6 +18,8 @@ export function jsonResponse(status: number, data: unknown, request?: Request): 
     },
   });
 }
+
+const buildJsonResponse = jsonResponse;
 
 /**
  * Validates whether the incoming HTTP request is from an authorized Administrator.
@@ -39,9 +42,10 @@ export async function verifyAdminRequest(request: Request): Promise<{
 export async function handleCatalogFetchApi(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   const pathname = url.pathname;
+  const jsonResponse = (status: number, data: unknown) => buildJsonResponse(status, data, request);
 
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: getCorsHeaders(request) });
+    return createOptionsPreflightResponse(request);
   }
 
   // ----------------------------------------------------
@@ -58,20 +62,36 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         return createAuthErrorResponse(auth, request);
       }
 
-      if (categoryIdOrSlug) {
-        let cat = await catalogRepo.findCategoryById(categoryIdOrSlug);
-        if (!cat) {
-          cat = await catalogRepo.findCategoryBySlug(categoryIdOrSlug);
+      try {
+        if (categoryIdOrSlug) {
+          let cat = await catalogRepo.findCategoryById(categoryIdOrSlug);
+          if (!cat) {
+            cat = await catalogRepo.findCategoryBySlug(categoryIdOrSlug);
+          }
+          if (!cat) {
+            return jsonResponse(404, { success: false, error: `Category '${categoryIdOrSlug}' not found.` });
+          }
+          const catProducts = await catalogRepo.getAllProducts({
+            category: cat.slug,
+            includeInactive: true,
+            limit: 200,
+          });
+          return jsonResponse(200, {
+            success: true,
+            category: cat,
+            products: catProducts.products,
+          });
         }
-        if (!cat) {
-          return jsonResponse(404, { success: false, error: `Category '${categoryIdOrSlug}' not found.` });
-        }
-        return jsonResponse(200, { success: true, category: cat });
-      }
 
-      const includeInactive = url.searchParams.get("includeInactive") === "true";
-      const categories = await catalogRepo.getAllCategories(includeInactive);
-      return jsonResponse(200, { success: true, count: categories.length, categories });
+        const includeInactive = url.searchParams.get("includeInactive") === "true";
+        const categories = await catalogRepo.getAllCategories(includeInactive);
+        return jsonResponse(200, { success: true, count: categories.length, categories });
+      } catch (err: unknown) {
+        return jsonResponse(500, {
+          success: false,
+          error: logAndSanitizeError("CatalogApi", err, "Failed to retrieve categories."),
+        });
+      }
     }
 
     // POST /api/categories (Admin only)
@@ -140,6 +160,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
     const productIdOrSlug = parts[0] ? decodeURIComponent(parts[0]) : null;
     const subResource = parts[1] ? decodeURIComponent(parts[1]) : null;
 
+    if (subResource === "reviews") {
+      return null;
+    }
+
     // GET /api/products or /api/products/:slugOrId or /api/products/:id/variants (Admin only)
     if (request.method === "GET") {
       const auth = await requireAdmin(request);
@@ -147,50 +171,57 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         return createAuthErrorResponse(auth, request);
       }
 
-      if (productIdOrSlug) {
-        if (subResource === "variants") {
-          const variants = await catalogRepo.getVariantsByProductId(productIdOrSlug);
-          return jsonResponse(200, { success: true, count: variants.length, variants });
+      try {
+        if (productIdOrSlug) {
+          if (subResource === "variants") {
+            const variants = await catalogRepo.getVariantsByProductId(productIdOrSlug);
+            return jsonResponse(200, { success: true, count: variants.length, variants });
+          }
+
+          let product = await catalogRepo.findProductBySlug(productIdOrSlug);
+          if (!product) {
+            product = await catalogRepo.findProductById(productIdOrSlug);
+          }
+          if (!product) {
+            return jsonResponse(404, { success: false, error: `Product '${productIdOrSlug}' not found.` });
+          }
+          return jsonResponse(200, { success: true, product });
         }
 
-        let product = await catalogRepo.findProductBySlug(productIdOrSlug);
-        if (!product) {
-          product = await catalogRepo.findProductById(productIdOrSlug);
-        }
-        if (!product) {
-          return jsonResponse(404, { success: false, error: `Product '${productIdOrSlug}' not found.` });
-        }
-        return jsonResponse(200, { success: true, product });
+        // Query products
+        const category = url.searchParams.get("category") || undefined;
+        const search = url.searchParams.get("q") || url.searchParams.get("search") || undefined;
+        const material = url.searchParams.get("material") || undefined;
+        const status = url.searchParams.get("status") || undefined;
+        const includeInactive = url.searchParams.get("includeInactive") === "true";
+        const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
+        const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
+
+        const result = await catalogRepo.getAllProducts({
+          category,
+          search,
+          material,
+          status,
+          includeInactive,
+          page,
+          limit,
+        });
+
+        return jsonResponse(200, {
+          success: true,
+          count: result.products.length,
+          total: result.total,
+          page: result.page,
+          limit: result.limit,
+          totalPages: Math.ceil(result.total / result.limit) || 1,
+          products: result.products,
+        });
+      } catch (err: unknown) {
+        return jsonResponse(500, {
+          success: false,
+          error: logAndSanitizeError("CatalogApi", err, "Failed to retrieve products."),
+        });
       }
-
-      // Query products
-      const category = url.searchParams.get("category") || undefined;
-      const search = url.searchParams.get("q") || url.searchParams.get("search") || undefined;
-      const material = url.searchParams.get("material") || undefined;
-      const status = url.searchParams.get("status") || undefined;
-      const includeInactive = url.searchParams.get("includeInactive") === "true";
-      const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
-      const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
-
-      const result = await catalogRepo.getAllProducts({
-        category,
-        search,
-        material,
-        status,
-        includeInactive,
-        page,
-        limit,
-      });
-
-      return jsonResponse(200, {
-        success: true,
-        count: result.products.length,
-        total: result.total,
-        page: result.page,
-        limit: result.limit,
-        totalPages: Math.ceil(result.total / result.limit) || 1,
-        products: result.products,
-      });
     }
 
     // POST /api/products (Admin only)
@@ -294,14 +325,21 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         return createAuthErrorResponse(auth, request);
       }
 
-      let v = await catalogRepo.findVariantById(variantIdOrSku);
-      if (!v) {
-        v = await catalogRepo.findVariantBySku(variantIdOrSku);
+      try {
+        let v = await catalogRepo.findVariantById(variantIdOrSku);
+        if (!v) {
+          v = await catalogRepo.findVariantBySku(variantIdOrSku);
+        }
+        if (!v) {
+          return jsonResponse(404, { success: false, error: `Variant '${variantIdOrSku}' not found.` });
+        }
+        return jsonResponse(200, { success: true, variant: v });
+      } catch (err: unknown) {
+        return jsonResponse(500, {
+          success: false,
+          error: logAndSanitizeError("CatalogApi", err, "Failed to retrieve variant."),
+        });
       }
-      if (!v) {
-        return jsonResponse(404, { success: false, error: `Variant '${variantIdOrSku}' not found.` });
-      }
-      return jsonResponse(200, { success: true, variant: v });
     }
 
     // PATCH /api/variants/:idOrSku/price (Admin only)

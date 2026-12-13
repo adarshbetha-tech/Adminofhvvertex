@@ -23,6 +23,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { createSupabasePoolOptions, resolveLocalSslConfig } from "../src/server/db/tlsHelper.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -318,11 +319,15 @@ async function run() {
     console.log(`Backup Stamp    : ${restoreTimestamp}`);
   }
 
-  const pool = new pg.Pool({
-    connectionString,
-    ssl: provider === "supabase" ? { rejectUnauthorized: false } : undefined,
-    connectionTimeoutMillis: 15000,
-  });
+  const pool = new pg.Pool(
+    provider === "supabase"
+      ? createSupabasePoolOptions(connectionString, { connectionTimeoutMillis: 15000 })
+      : {
+          connectionString,
+          ssl: resolveLocalSslConfig(connectionString),
+          connectionTimeoutMillis: 15000,
+        },
+  );
 
   const client = await pool.connect();
   try {

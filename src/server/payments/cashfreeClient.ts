@@ -203,10 +203,11 @@ export async function createCashfreeRefund(
     return { success: false, error: "Refund amount must be greater than zero." };
   }
 
+  const isProductionRuntime = process.env["NODE_ENV"] === "production";
   const isTest =
     (process.env["NODE_ENV"] === "test" || Boolean(process.env["VITEST"])) &&
     !process.env["CF_LIVE_TEST"];
-  if (!config.clientId || !config.clientSecret || isTest) {
+  if (!isProductionRuntime && (!config.clientId || !config.clientSecret || isTest)) {
     return {
       success: true,
       data: {
@@ -220,6 +221,12 @@ export async function createCashfreeRefund(
         refundArn: `ARN-SIM-${Date.now()}`,
         rawResponse: { simulated: true },
       },
+    };
+  }
+  if (!config.clientId || !config.clientSecret) {
+    return {
+      success: false,
+      error: "Cashfree credentials are not configured for production refund processing.",
     };
   }
 

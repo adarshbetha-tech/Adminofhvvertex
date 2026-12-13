@@ -87,18 +87,21 @@ export async function listShipments(params: {
   );
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
-  const limit = params.limit && params.limit > 0 ? params.limit : 50;
-  const page = params.page && params.page > 0 ? params.page : 1;
+  const rawLimit = Number(params.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
+  const rawPage = Number(params.page);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;
 
+  const queryValues = [...values, limit, offset];
   const res = await query<any>(
     `SELECT s.*, o.order_number, o.customer_name, o.customer_email
      FROM shipments s
      LEFT JOIN orders o ON o.id = s.order_id
      ${where}
      ORDER BY s.created_at DESC
-     LIMIT ${limit} OFFSET ${offset};`,
-    values,
+     LIMIT $${values.length + 1} OFFSET $${values.length + 2};`,
+    queryValues,
   );
 
   return { shipments: res.rows.map(mapShipmentRow), total };

@@ -186,7 +186,7 @@ export function checkOtpRateLimit(
   }
 
   // 2. Per-IP rate limit (max 10 per hour)
-  if (cleanIp && cleanIp !== "127.0.0.1" && cleanIp !== "::1") {
+  if (cleanIp) {
     const ipHistory = (ipOtpTimestamps.get(cleanIp) || []).filter(
       (t) => now - t < OTP_RATE_LIMITS.IP_WINDOW_MS,
     );
@@ -219,7 +219,7 @@ export function consumeOtpRateLimit(email: string, clientIp?: string): void {
   emailHistory.push(now);
   emailOtpTimestamps.set(cleanEmail, emailHistory);
 
-  if (cleanIp && cleanIp !== "127.0.0.1" && cleanIp !== "::1") {
+  if (cleanIp) {
     const ipHistory = (ipOtpTimestamps.get(cleanIp) || []).filter(
       (t) => now - t < OTP_RATE_LIMITS.IP_WINDOW_MS,
     );
@@ -436,7 +436,8 @@ export async function handleLoginStep1(
     recordFailedDirectLogin(normalizedEmail, clientIp);
     return { success: false, error: "Incorrect email or password." };
   }
-  if ((user.role || "").toUpperCase() !== "ADMIN") {
+  const upperUserRole = (user.role || "").toUpperCase();
+  if (upperUserRole !== "ADMIN" && upperUserRole !== "SUPER_ADMIN") {
     return { success: false, error: "Administrator access required." };
   }
   clearFailedDirectLogin(normalizedEmail);
@@ -463,6 +464,7 @@ export async function handleLoginStep1(
     userId: user.id,
     email: user.email,
     role: user.role,
+    purpose: "LOGIN_2FA",
     codeHash,
     expiresAt: Date.now() + expiresInSeconds * 1000,
     attemptsRemaining: 5,
@@ -567,6 +569,13 @@ export async function handleVerify2Fa(body: any): Promise<{
     };
   }
 
+  if (challenge.purpose && challenge.purpose !== "LOGIN_2FA") {
+    return {
+      success: false,
+      error: "Invalid verification challenge purpose. Please sign in again.",
+    };
+  }
+
   if (Date.now() > challenge.expiresAt) {
     activeChallenges.delete(challengeId);
     try {
@@ -614,7 +623,8 @@ export async function handleVerify2Fa(body: any): Promise<{
     };
   }
 
-  if ((challenge.role || "").toUpperCase() !== "ADMIN") {
+  const upperChallengeRole = (challenge.role || "").toUpperCase();
+  if (upperChallengeRole !== "ADMIN" && upperChallengeRole !== "SUPER_ADMIN") {
     activeChallenges.delete(challengeId);
     try {
       await otpRepo.deleteOtpChallenge(challengeId);
@@ -699,107 +709,24 @@ export async function handleVerify2Fa(body: any): Promise<{
 }
 
 /**
- * Direct customer login with email/password, returning an active PostgreSQL session token.
+ * Password-only direct login is permanently disabled in the Admin Portal.
+ * All administrator logins must complete 2FA via handleLoginStep1 + handleVerify2Fa.
  */
 export async function handleDirectLogin(
-  body: any,
-  clientIp?: string,
-  userAgent?: string,
+  _body: any,
+  _clientIp?: string,
+  _userAgent?: string,
 ): Promise<{
   success: boolean;
   user?: SanitizedUser;
   token?: string;
   error?: string;
 }> {
-  const rawId = body.email || body.username || body.identifier || "";
-  const emailOrUsername = String(rawId).trim().toLowerCase();
-  const password = String(body.password || "").trim();
-
-  if (!emailOrUsername || !password) {
-    return { success: false, error: "Please enter your email and password." };
-  }
-
-  let user: StoredUser | null = null;
-  const envAdminEmail = (process.env["ADMIN_EMAIL"] || "").trim().toLowerCase();
-  const normalizedEmail =
-    emailOrUsername === "admin" && envAdminEmail ? envAdminEmail : emailOrUsername;
-
-  if (isDirectLoginLocked(normalizedEmail, clientIp)) {
-    return {
-      success: false,
-      error: "Too many failed login attempts. Please try again in 15 minutes.",
-    };
-  }
-
-  try {
-    user = await userRepo.findUserByEmail(normalizedEmail);
-    if (!user && normalizedEmail.replace(/\D/g, "").length >= 10) {
-      user = await userRepo.findUserByPhone(normalizedEmail);
-    }
-  } catch (dbErr: any) {
-    console.warn("[AuthServerApi] PostgreSQL user query warning:", dbErr.message);
-  }
-
-  if (!user) {
-    recordFailedDirectLogin(normalizedEmail, clientIp);
-    return { success: false, error: "Incorrect email or password." };
-  }
-
-  if (!user.isActive || user.status === "SUSPENDED") {
-    return {
-      success: false,
-      error: "Incorrect email or password.",
-    };
-  }
-
-  const isValidPassword = await verifyAndUpgradePassword(user, password);
-  if (!isValidPassword) {
-    recordFailedDirectLogin(normalizedEmail, clientIp);
-    return { success: false, error: "Incorrect email or password." };
-  }
-  if ((user.role || "").toUpperCase() !== "ADMIN") {
-    return { success: false, error: "Administrator access required." };
-  }
-
-  clearFailedDirectLogin(normalizedEmail);
-
-  // Update last login
-  try {
-    await userRepo.updateUserLastLogin(user.id);
-  } catch {}
-
-  // Generate cryptographically secure random session token
-  const rawSessionToken = generateSessionToken();
-  const tokenHash = sha256(rawSessionToken);
-  const sessionId = `sess_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-
-  try {
-    await sessionRepo.createSession({
-      id: sessionId,
-      userId: user.id,
-      tokenHash,
-      role: user.role || "CUSTOMER",
-      ipAddress: clientIp || body?.ipAddress || undefined,
-      userAgent: userAgent || body?.userAgent || undefined,
-      expiresAt,
-    });
-  } catch (err: any) {
-    console.warn("[AuthServerApi] Failed to create PostgreSQL session:", err.message);
-  }
-
-  auditLogRepo
-    .recordAuditLog({
-      action: "CUSTOMER_LOGIN",
-      entityType: "USER",
-      entityId: user.id,
-      actorEmail: user.email,
-      actorRole: user.role,
-      details: { role: user.role, storage: "PostgreSQL" },
-    })
-    .catch(() => {});
-
-  return { success: true, user: sanitizeUser(user), token: rawSessionToken };
+  return {
+    success: false,
+    error:
+      "Direct password-only login is disabled for administrator accounts. Two-factor authentication via /api/auth/login-step1 and /api/auth/verify-2fa is required.",
+  };
 }
 
 /**
@@ -877,6 +804,10 @@ export async function handleResend2Fa(
 
   if (!challenge) {
     return { success: false, error: "Verification session has expired. Please sign in again." };
+  }
+
+  if (challenge.purpose && challenge.purpose !== "LOGIN_2FA") {
+    return { success: false, error: "Invalid verification challenge purpose." };
   }
 
   const cooldownSec = challenge.resendCooldownSeconds || OTP_RATE_LIMITS.COOLDOWN_SECONDS;
@@ -1214,16 +1145,13 @@ export async function handleForgotPassword(
     console.warn("[AuthServerApi] User lookup error during forgot-password:", err.message);
   }
 
-  if (!user) {
-    // Non-leaking generic response to prevent account enumeration
+  const upperResetRole = (user?.role || "").toUpperCase();
+  if (!user || !user.isActive || user.status === "SUSPENDED" || (upperResetRole !== "ADMIN" && upperResetRole !== "SUPER_ADMIN")) {
+    // Non-leaking generic response to prevent account or role enumeration
     return {
       success: true,
       message: "If an account matches this email, a password reset code has been dispatched.",
     };
-  }
-
-  if (!user.isActive || user.status === "SUSPENDED" || (user.role || "").toUpperCase() !== "ADMIN") {
-    return { success: false, error: "Administrator account required or account is suspended." };
   }
 
   // Generate 6-digit cryptographic OTP code
@@ -1323,7 +1251,15 @@ export async function handleResetPassword(body: any): Promise<{
     };
   }
 
+  if (challenge.purpose && challenge.purpose !== "PASSWORD_RESET") {
+    return {
+      success: false,
+      error: "Invalid password reset session purpose. Please request a new reset code.",
+    };
+  }
+
   if (Date.now() > challenge.expiresAt) {
+    activeChallenges.delete(challengeId);
     try {
       await otpRepo.deleteOtpChallenge(challengeId);
     } catch {}
@@ -1331,6 +1267,7 @@ export async function handleResetPassword(body: any): Promise<{
   }
 
   if (challenge.attemptsRemaining <= 0) {
+    activeChallenges.delete(challengeId);
     try {
       await otpRepo.deleteOtpChallenge(challengeId);
     } catch {}
@@ -1339,9 +1276,22 @@ export async function handleResetPassword(body: any): Promise<{
 
   const isMatch = verifyVerificationCode(code, challenge.codeHash);
   if (!isMatch) {
-    await otpRepo.decrementOtpAttempts(challengeId);
+    const remaining = await otpRepo.decrementOtpAttempts(challengeId);
+    if (remaining <= 0) {
+      activeChallenges.delete(challengeId);
+      try {
+        await otpRepo.deleteOtpChallenge(challengeId);
+      } catch {}
+      return { success: false, error: "Too many incorrect attempts. Reset session cancelled." };
+    }
     return { success: false, error: "Incorrect verification code. Please check and try again." };
   }
+
+  // Delete challenge immediately (single-use) before updating credentials
+  activeChallenges.delete(challengeId);
+  try {
+    await otpRepo.deleteOtpChallenge(challengeId);
+  } catch {}
 
   // Hash new password using OWASP PBKDF2 (220,000 iterations)
   const passwordHash = await hashPassword(newPassword);
@@ -1359,14 +1309,11 @@ export async function handleResetPassword(body: any): Promise<{
         [passwordHash, challenge.email],
       );
     }
-  } catch (dbErr: any) {
-    return { success: false, error: "Failed to update password in database." };
+  } catch {
+    return { success: false, error: "Failed to update password. Please try again later." };
   }
 
-  // Delete challenge immediately (single-use) and revoke all active sessions for this user
-  try {
-    await otpRepo.deleteOtpChallenge(challengeId);
-  } catch {}
+  // Revoke all active sessions for this user
   try {
     if (challenge.userId) {
       await sessionRepo.deleteUserSessions(challenge.userId);
@@ -1394,5 +1341,139 @@ export async function handleResetPassword(body: any): Promise<{
   return {
     success: true,
     message: "Password reset successfully. You may now sign in with your new password.",
+  };
+}
+
+export const MIN_PASSWORD_LENGTH = 6;
+
+/**
+ * Changes the password for an already-authenticated Administrator session.
+ * Verifies currentPassword via PBKDF2-SHA512, enforces password policy, hashes with PBKDF2-SHA512,
+ * updates users.password_hash, revokes all OTHER sessions while preserving the current verified session,
+ * and records PASSWORD_CHANGED in audit_logs.
+ */
+export async function handleChangePassword(params: {
+  userId: string;
+  currentSessionId: string;
+  body: any;
+}): Promise<{
+  success: boolean;
+  statusCode: number;
+  message?: string | undefined;
+  error?: string | undefined;
+}> {
+  const { userId, currentSessionId, body } = params;
+  const currentPassword = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+  const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+  const confirmPassword = typeof body?.confirmPassword === "string" ? body.confirmPassword : "";
+
+  if (!currentPassword || !newPassword || !confirmPassword) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: "Current password, new password, and password confirmation are required.",
+    };
+  }
+
+  if (newPassword.trim().length < MIN_PASSWORD_LENGTH) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+    };
+  }
+
+  if (newPassword !== confirmPassword) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: "New password and confirmation password do not match.",
+    };
+  }
+
+  let user: StoredUser | null = null;
+  try {
+    user = await userRepo.findUserById(userId);
+  } catch (err: any) {
+    console.warn("[AuthServerApi] User lookup error during change-password:", err?.message);
+    return {
+      success: false,
+      statusCode: 500,
+      error: "Failed to verify account credentials.",
+    };
+  }
+
+  if (!user || !user.isActive || user.status === "SUSPENDED") {
+    return {
+      success: false,
+      statusCode: 403,
+      error: "Account is inactive or unavailable.",
+    };
+  }
+
+  const upperChangeRole = (user.role || "").toUpperCase();
+  if (upperChangeRole !== "ADMIN" && upperChangeRole !== "SUPER_ADMIN") {
+    return {
+      success: false,
+      statusCode: 403,
+      error: "Administrator privileges required.",
+    };
+  }
+
+  const currentValid = await verifyAndUpgradePassword(user, currentPassword);
+  if (!currentValid) {
+    return {
+      success: false,
+      statusCode: 401,
+      error: "Current password is incorrect.",
+    };
+  }
+
+  const nextHash = await hashPassword(newPassword);
+
+  try {
+    await query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2;", [
+      nextHash,
+      user.id,
+    ]);
+  } catch (dbErr: any) {
+    console.warn("[AuthServerApi] Password update failed:", dbErr?.message);
+    return {
+      success: false,
+      statusCode: 500,
+      error: "Failed to update password. Please try again later.",
+    };
+  }
+
+  // Revoke all other active sessions for this Admin account while preserving the verified current session
+  try {
+    if (currentSessionId) {
+      await sessionRepo.deleteOtherUserSessions(user.id, currentSessionId);
+    } else {
+      await sessionRepo.deleteUserSessions(user.id);
+    }
+  } catch (sessErr: any) {
+    console.warn("[AuthServerApi] Failed to revoke other sessions after password change:", sessErr?.message);
+  }
+
+  auditLogRepo
+    .recordAuditLog({
+      action: "PASSWORD_CHANGED",
+      entityType: "USER",
+      entityId: user.id,
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      details: {
+        preservedCurrentSession: Boolean(currentSessionId),
+        revokedOtherSessions: true,
+      },
+    })
+    .catch(() => {});
+
+  return {
+    success: true,
+    statusCode: 200,
+    message: "Password updated successfully. Other active sessions have been signed out.",
   };
 }

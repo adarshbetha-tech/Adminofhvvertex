@@ -1019,9 +1019,9 @@ export async function getDashboardStatsAdmin(): Promise<DashboardStatsAdmin> {
     const ordAggRes = await adminQuery<any>(`
       SELECT
         COUNT(*) AS total_orders,
-        COALESCE(SUM(CASE WHEN payment_status = 'PAID' OR order_status = 'DELIVERED' THEN total_amount ELSE 0 END), 0) AS paid_revenue,
-        COALESCE(SUM(CASE WHEN payment_status = 'PENDING' THEN total_amount ELSE 0 END), 0) AS pending_revenue,
-        COALESCE(SUM(total_amount), 0) AS total_revenue,
+        COALESCE(SUM(CASE WHEN payment_status = 'PAID' AND order_status <> 'CANCELLED' THEN total_amount ELSE 0 END), 0) AS paid_revenue,
+        COALESCE(SUM(CASE WHEN payment_status = 'PENDING' AND order_status <> 'CANCELLED' THEN total_amount ELSE 0 END), 0) AS pending_revenue,
+        COALESCE(SUM(CASE WHEN order_status <> 'CANCELLED' THEN total_amount ELSE 0 END), 0) AS total_revenue,
         COUNT(CASE WHEN order_status = 'PENDING' THEN 1 END) AS pending_count,
         COUNT(CASE WHEN order_status = 'CONFIRMED' THEN 1 END) AS confirmed_count,
         COUNT(CASE WHEN order_status = 'PROCESSING' THEN 1 END) AS processing_count,
@@ -1094,14 +1094,14 @@ export async function getDashboardStatsAdmin(): Promise<DashboardStatsAdmin> {
 
   try {
     const custCountRes = await adminQuery<any>(
-      "SELECT COUNT(*) AS total FROM users WHERE role = 'CUSTOMER';",
+      "SELECT COUNT(*) AS total FROM users WHERE UPPER(role) IN ('CUSTOMER', 'B2B');",
     );
     totalCustomers = Number(custCountRes.rows[0]?.total || 0);
 
     const recentCustRes = await adminQuery<any>(`
       SELECT id, full_name, email, phone, role, status, created_at
       FROM users
-      WHERE role = 'CUSTOMER'
+      WHERE UPPER(role) IN ('CUSTOMER', 'B2B')
       ORDER BY created_at DESC
       LIMIT 5;
     `);

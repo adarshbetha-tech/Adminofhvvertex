@@ -3,6 +3,11 @@ import { createConnection } from "node:net";
 import pg from "pg";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import {
+  resolveSupabaseSslConfig,
+  resolveLocalSslConfig,
+  stripSslQueryParamsFromUrl,
+} from "../src/server/db/tlsHelper.mjs";
 
 const { Pool } = pg;
 
@@ -61,23 +66,25 @@ function resolveConfig(provider) {
 
     try {
       const parsed = new URL(supabaseUrl);
+      const ssl = resolveSupabaseSslConfig(supabaseUrl, parsed.hostname);
       return {
         provider: "supabase",
         configured: true,
-        connectionString: supabaseUrl,
+        connectionString: stripSslQueryParamsFromUrl(supabaseUrl),
         host: parsed.hostname,
         port: parsed.port ? parseInt(parsed.port, 10) : 5432,
         database: parsed.pathname ? parsed.pathname.replace(/^\//, "") : "postgres",
         user: parsed.username ? decodeURIComponent(parsed.username) : "postgres",
         hasPassword: Boolean(parsed.password),
-        ssl: { rejectUnauthorized: false },
+        ssl,
         isPooler: parsed.port === "6543" || parsed.searchParams.has("pgbouncer") || parsed.hostname.includes("pooler"),
       };
     } catch (err) {
       return {
         provider: "supabase",
         configured: false,
-        error: `Malformed SUPABASE_DATABASE_URL: ${err.message}`,
+        tlsError: String(err.message || "").includes("[Database TLS Error]"),
+        error: err.message,
       };
     }
   }
@@ -109,10 +116,7 @@ function resolveConfig(provider) {
       : `postgresql://${encodeURIComponent(user)}@${host}:${port}/${database}`;
   }
 
-  const sslMode = process.env.PGSSLMODE?.toLowerCase();
-  const ssl = sslMode === "require" || sslMode === "true" || (localUrl && localUrl.includes("sslmode=require"))
-    ? { rejectUnauthorized: false }
-    : undefined;
+  const ssl = resolveLocalSslConfig(connectionString, host);
 
   return {
     provider: "local",
@@ -273,7 +277,7 @@ async function main() {
     results.push(res);
   }
 
-  const failedConfigured = results.filter((r) => r.configured && !r.success);
+  const failedConfigured = results.filter((r) => (r.configured || r.tlsError) && !r.success);
   if (failedConfigured.length > 0) {
     process.exit(1);
   }

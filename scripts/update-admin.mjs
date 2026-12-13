@@ -1,6 +1,7 @@
 import { pbkdf2, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import pg from "pg";
+import { createSupabasePoolOptions } from "../src/server/db/tlsHelper.mjs";
 
 const pbkdf2Async = promisify(pbkdf2);
 const CURRENT_ITERATIONS = 220_000;
@@ -85,10 +86,11 @@ async function main() {
     process.exit(1);
   }
 
-  const pool = new pg.Pool({
-    connectionString: dbConfig.connectionString,
-    ssl: dbConfig.isSupabase ? { rejectUnauthorized: false } : undefined,
-  });
+  const pool = new pg.Pool(
+    dbConfig.isSupabase
+      ? createSupabasePoolOptions(dbConfig.connectionString)
+      : { connectionString: dbConfig.connectionString },
+  );
 
   const client = await pool.connect();
   try {

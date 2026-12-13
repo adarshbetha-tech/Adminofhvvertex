@@ -319,13 +319,16 @@ export async function listQuotes(params: {
   const countRes = await query<{ count: string }>(`SELECT COUNT(*) AS count FROM quote_requests ${where};`, values);
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
-  const limit = params.limit && params.limit > 0 ? params.limit : 50;
-  const page = params.page && params.page > 0 ? params.page : 1;
+  const rawLimit = Number(params.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
+  const rawPage = Number(params.page);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;
 
+  const queryValues = [...values, limit, offset];
   const res = await query<any>(
-    `SELECT * FROM quote_requests ${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset};`,
-    values,
+    `SELECT * FROM quote_requests ${where} ORDER BY created_at DESC LIMIT $${values.length + 1} OFFSET $${values.length + 2};`,
+    queryValues,
   );
 
   return { quotes: res.rows.map(mapQuoteRow), total };
