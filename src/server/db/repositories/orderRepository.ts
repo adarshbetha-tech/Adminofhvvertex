@@ -759,7 +759,16 @@ export async function updateOrderStatusInDb(
   let nextStatus = existing.orderStatus;
 
   if (updates.orderStatus || updates.status) {
-    const candidate = normalizeOrderStatus(updates.orderStatus || updates.status);
+    let candidate = normalizeOrderStatus(updates.orderStatus || updates.status);
+    if (candidate === "OUT_FOR_DELIVERY") {
+      candidate = "SHIPPED";
+    }
+    if (candidate === "REFUNDED") {
+      return {
+        success: false,
+        error: "Invalid orderStatus 'REFUNDED': use paymentStatus or refund workflow instead.",
+      };
+    }
 
     // Business rule: Shipped and Delivered orders cannot be cancelled
     if (candidate === "CANCELLED") {

@@ -251,6 +251,7 @@ export default function AdminProducts() {
   const [editImageError, setEditImageError] = useState<string>("");
   const editImageFileInputRef = useRef<HTMLInputElement | null>(null);
   const [editVariants, setEditVariants] = useState<any[]>([]);
+  const [removedVariantIds, setRemovedVariantIds] = useState<string[]>([]);
 
   // Dedicated Replace Image File Input Reference
 
@@ -1192,6 +1193,7 @@ export default function AdminProducts() {
       inStock: v.inStock !== false,
     }));
     setEditVariants(initialVariants);
+    setRemovedVariantIds([]);
     setEditModalMessage(null);
   };
 
@@ -1361,6 +1363,9 @@ export default function AdminProducts() {
           inStock: Number(v.stockQuantity) > 0,
         }));
         updatePayload.variants = mappedVariants;
+      }
+      if (removedVariantIds.length > 0) {
+        updatePayload.removedVariantIds = removedVariantIds;
       }
 
       const res = await updateAdminProduct(editingProduct.id, updatePayload);
@@ -4133,7 +4138,15 @@ export default function AdminProducts() {
                                 {editVariants.length > 1 && (
                                   <button
                                     type="button"
-                                    onClick={() => setEditVariants(editVariants.filter((_, i) => i !== vIdx))}
+                                    onClick={() => {
+                                      const removed = editVariants[vIdx];
+                                      if (removed?.id && !String(removed.id).startsWith("var-new-")) {
+                                        setRemovedVariantIds((prev) =>
+                                          prev.includes(removed.id) ? prev : [...prev, removed.id],
+                                        );
+                                      }
+                                      setEditVariants(editVariants.filter((_, i) => i !== vIdx));
+                                    }}
                                     className="cursor-pointer p-0.5 text-destructive hover:opacity-80"
                                     title="Remove variant"
                                     aria-label={`Remove variant ${vIdx + 1}`}

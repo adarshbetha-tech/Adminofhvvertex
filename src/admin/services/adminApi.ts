@@ -424,7 +424,24 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
     throw new Error(data?.error || "Products API returned an invalid response.");
   }
 
-  const allProducts: any[] = data.products
+  let collectedProducts: any[] = [...data.products];
+  const serverTotalPages = typeof data.totalPages === "number" ? data.totalPages : 1;
+  if (serverTotalPages > 1) {
+    const maxPages = Math.min(serverTotalPages, 10);
+    for (let pg = 2; pg <= maxPages; pg++) {
+      const pageQuery = new URLSearchParams(query);
+      pageQuery.set("page", String(pg));
+      const pageRes = await fetchStoreApi(`/products?${pageQuery.toString()}`, {
+        timeoutMs: params.timeoutMs,
+      });
+      const pageData = await parseStrictApiResponse(pageRes, "Failed to load products");
+      if (Array.isArray(pageData.products)) {
+        collectedProducts = collectedProducts.concat(pageData.products);
+      }
+    }
+  }
+
+  const allProducts: any[] = collectedProducts
     .filter((lp: any) => !UNWANTED_PRODUCT_IDS.has(lp.id) && !UNWANTED_PRODUCT_SLUGS.has(lp.slug))
     .map(normalizeLiveProduct);
 
@@ -742,9 +759,11 @@ export async function updateVariantStock(
     }),
   });
   const data = await parseStrictApiResponse(res, "Failed to update stock quantity");
+  const resolvedVariant = data.variant || data.inventory;
   return {
     success: true,
-    variant: data.variant ? clone(data.variant) : undefined,
+    variant: resolvedVariant ? clone(resolvedVariant) : undefined,
+    inventory: data.inventory ? clone(data.inventory) : undefined,
     movement: data.movement,
     message: data.message || "Inventory updated successfully.",
     isLive: true,

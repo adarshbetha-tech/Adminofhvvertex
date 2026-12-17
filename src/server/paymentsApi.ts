@@ -999,18 +999,29 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       const body = await request.json().catch(() => ({}));
       const action = String(body.action || "VERIFY_OFFLINE_SETTLEMENT");
       const notes = String(body.notes || "").trim();
-      const settlementRef = String(body.settlementRef || body.reference || "").trim();
+      const settlementRef = String(
+        body.settlementRef || body.settlementReference || body.reference || "",
+      ).trim();
 
       const detail = await paymentRepo.getAdminPaymentDetail(paymentId);
       if (!detail) {
         return jsonResponse(404, { success: false, error: "Payment transaction not found." });
       }
 
-      let newStatus: "PAID" | "FAILED" | "PENDING" = "PAID";
-      if (action === "FLAG_UNRESOLVED") {
+      let newStatus: "PAID" | "FAILED" | "PENDING";
+      if (action === "VERIFY_OFFLINE_SETTLEMENT") {
+        newStatus = "PAID";
+      } else if (action === "FLAG_UNRESOLVED") {
         newStatus = "FAILED";
       } else if (action === "RESET_PENDING") {
         newStatus = "PENDING";
+      } else if (action === "RETRY_RECONCILIATION") {
+        newStatus = detail.paymentStatus === "PAID" ? "PAID" : "PENDING";
+      } else {
+        return jsonResponse(400, {
+          success: false,
+          error: `Unsupported reconciliation action: ${action}`,
+        });
       }
 
       const effectiveRef = settlementRef || detail.transactionRef || detail.paymentId;

@@ -122,6 +122,7 @@ export interface UpdateProductInput {
   applyPriceToAllVariants?: boolean | undefined;
   inStock?: boolean | undefined;
   variants?: UpdateProductVariantInput[] | undefined;
+  removedVariantIds?: string[] | undefined;
 }
 
 export interface CreateVariantInput {
@@ -899,13 +900,23 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
     const res = await client.query<any>(sql, values);
     if (res.rowCount === 0) return null;
 
+    // Delete explicitly removed variants (when removed from Admin product edit UI)
+    if (Array.isArray(updates.removedVariantIds) && updates.removedVariantIds.length > 0) {
+      await client.query(
+        `DELETE FROM product_variants
+         WHERE product_id = $1
+           AND id = ANY($2::varchar[]);`,
+        [id, updates.removedVariantIds],
+      );
+    }
+
     // Persist explicit per-variant edits (prices, SKU, name, packSize, stock) when provided
     if (Array.isArray(updates.variants) && updates.variants.length > 0) {
       for (const v of updates.variants) {
         const existingVarRes = await client.query<any>(
           `SELECT id, price, mrp, name, sku, pack_size
            FROM product_variants
-           WHERE product_id = $1 AND ($2::varchar IS NOT NULL AND id = $2 OR $3::varchar IS NOT NULL AND LOWER(sku) = LOWER($3))
+           WHERE product_id = $1 AND (($2::varchar IS NOT NULL AND id = $2) OR ($3::varchar IS NOT NULL AND LOWER(sku) = LOWER($3)))
            LIMIT 1;`,
           [id, v.id || null, v.sku || null],
         );
