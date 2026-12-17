@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts",
     "test:watch": "vitest",
     "db:check": "node -e \"import('tsx/esm/api').then(({register})=>{register();import('./src/server/db/startupCheck.ts').then(m=>m.runAdminDbCheckCli())})\"",
     "db:test": "node scripts/test-db-connection.mjs"

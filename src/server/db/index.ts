@@ -146,12 +146,26 @@ export interface QueryExecutionOptions {
  * with automatic recovery for DNS resolution errors (switching to resolved IP)
  * and single-retry for transient connection reset errors.
  */
+function assertLiveSupabaseQueryAllowedInTests(): void {
+  if (
+    typeof process !== "undefined" &&
+    process.env["VITEST"] === "true" &&
+    process.env["RUN_LIVE_DB_TESTS"] !== "true" &&
+    getDatabaseProvider() === "supabase"
+  ) {
+    throw new Error(
+      "[Vitest Guard] Blocked live query against production Supabase during ordinary Vitest run. Mock repository/db calls or run DB integration tests with RUN_LIVE_DB_TESTS=true.",
+    );
+  }
+}
+
 export async function query<T extends QueryResultRow = QueryResultRow>(
   text: string,
   params?: unknown[],
   maxRetries = 2,
   options?: QueryExecutionOptions,
 ): Promise<QueryResult<T>> {
+  assertLiveSupabaseQueryAllowedInTests();
   let attempt = 0;
   while (attempt < maxRetries) {
     attempt++;
@@ -216,6 +230,7 @@ export async function adminQuery<T extends QueryResultRow = QueryResultRow>(
  * with automatic recovery for DNS errors and retry for transient resets.
  */
 export async function getClient(maxRetries = 2): Promise<PoolClient> {
+  assertLiveSupabaseQueryAllowedInTests();
   let attempt = 0;
   while (attempt < maxRetries) {
     attempt++;
