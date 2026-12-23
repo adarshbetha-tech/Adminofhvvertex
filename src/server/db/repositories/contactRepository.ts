@@ -2,12 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query } from "../index";
 
 export type ContactMessageStatus =
-  | "NEW"
-  | "READ"
-  | "IN_REVIEW"
-  | "REPLIED"
-  | "RESOLVED"
-  | "ARCHIVED";
+  "NEW" | "READ" | "IN_REVIEW" | "REPLIED" | "RESOLVED" | "ARCHIVED";
 
 export const VALID_CONTACT_STATUSES = new Set<ContactMessageStatus>([
   "NEW",

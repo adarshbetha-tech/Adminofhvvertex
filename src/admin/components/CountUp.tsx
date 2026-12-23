@@ -12,13 +12,15 @@ export interface CountUpProps {
  * Only animates numeric values, rendering non-numeric strings immediately.
  */
 export default function CountUp({ value, duration = 650, prefix = "", suffix = "" }: CountUpProps) {
-  const numericValue = typeof value === "number" ? value : parseFloat(String(value).replace(/,/g, ""));
+  const numericValue =
+    typeof value === "number" ? value : parseFloat(String(value).replace(/,/g, ""));
   const isNumeric = !isNaN(numericValue) && isFinite(numericValue);
 
-  const isTestEnv = typeof process !== "undefined" && Boolean(process?.env?.["NODE_ENV"] === "test");
+  const isTestEnv =
+    typeof process !== "undefined" && Boolean(process?.env?.["NODE_ENV"] === "test");
 
   const [displayValue, setDisplayValue] = useState<number | string>(
-    isTestEnv || !isNumeric ? numericValue : 0
+    isTestEnv || !isNumeric ? numericValue : 0,
   );
 
   useEffect(() => {
@@ -30,10 +32,7 @@ export default function CountUp({ value, duration = 650, prefix = "", suffix = "
     // Check if user prefers reduced motion (safely handle jsdom test environments)
     let prefersReducedMotion = false;
     try {
-      if (
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function"
-      ) {
+      if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
         const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
         prefersReducedMotion = Boolean(mql && mql.matches);
       }

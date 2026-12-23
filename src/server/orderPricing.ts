@@ -7,7 +7,9 @@ export {
 } from "../lib/pricingTotals";
 
 export function isSandboxPaymentOption(paymentMethod?: string | null): boolean {
-  const normalized = String(paymentMethod || "").trim().toLowerCase();
+  const normalized = String(paymentMethod || "")
+    .trim()
+    .toLowerCase();
   if (!normalized) return false;
   return (
     normalized === "sandbox" ||

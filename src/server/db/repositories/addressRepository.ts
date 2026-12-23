@@ -91,7 +91,7 @@ export async function getAddressesByUserId(userId: string): Promise<AddressRecor
     `SELECT * FROM addresses 
      WHERE user_id = $1 
      ORDER BY is_default_shipping DESC, is_default DESC, created_at DESC;`,
-    [userId.trim()]
+    [userId.trim()],
   );
   return res.rows.map(mapAddressRow);
 }
@@ -132,16 +132,13 @@ export async function getAddressById(id: string, userId?: string): Promise<Addre
   if (userId) {
     const res = await query<any>(
       `SELECT * FROM addresses WHERE id = $1 AND user_id = $2 LIMIT 1;`,
-      [id.trim(), userId.trim()]
+      [id.trim(), userId.trim()],
     );
     if (res.rowCount === 0 || !res.rows[0]) return null;
     return mapAddressRow(res.rows[0]);
   }
 
-  const res = await query<any>(
-    `SELECT * FROM addresses WHERE id = $1 LIMIT 1;`,
-    [id.trim()]
-  );
+  const res = await query<any>(`SELECT * FROM addresses WHERE id = $1 LIMIT 1;`, [id.trim()]);
   if (res.rowCount === 0 || !res.rows[0]) return null;
   return mapAddressRow(res.rows[0]);
 }
@@ -165,7 +162,8 @@ export async function addAddress(input: CreateAddressInput): Promise<AddressReco
     throw new Error("Contact phone number is required.");
   }
 
-  const id = input.id?.trim() || `addr_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const id =
+    input.id?.trim() || `addr_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const country = input.country?.trim() || "India";
   const addressType = input.addressType || "SHIPPING";
 
@@ -173,7 +171,7 @@ export async function addAddress(input: CreateAddressInput): Promise<AddressReco
     // Check existing address count for this user
     const countRes = await client.query<{ count: string }>(
       `SELECT COUNT(*) AS count FROM addresses WHERE user_id = $1;`,
-      [userId]
+      [userId],
     );
     const existingCount = parseInt(countRes.rows[0]?.count || "0", 10);
     const isFirstAddress = existingCount === 0;
@@ -184,13 +182,13 @@ export async function addAddress(input: CreateAddressInput): Promise<AddressReco
     if (isShippingDefault) {
       await client.query(
         `UPDATE addresses SET is_default_shipping = FALSE, is_default = FALSE, updated_at = NOW() WHERE user_id = $1;`,
-        [userId]
+        [userId],
       );
     }
     if (isBillingDefault) {
       await client.query(
         `UPDATE addresses SET is_default_billing = FALSE, updated_at = NOW() WHERE user_id = $1;`,
-        [userId]
+        [userId],
       );
     }
 
@@ -217,7 +215,7 @@ export async function addAddress(input: CreateAddressInput): Promise<AddressReco
         isShippingDefault,
         isShippingDefault,
         isBillingDefault,
-      ]
+      ],
     );
 
     return mapAddressRow(insertRes.rows[0]);
@@ -231,7 +229,7 @@ export async function addAddress(input: CreateAddressInput): Promise<AddressReco
 export async function updateAddress(
   id: string,
   userId: string,
-  patch: UpdateAddressInput
+  patch: UpdateAddressInput,
 ): Promise<AddressRecord> {
   if (!id || !id.trim()) throw new Error("Address ID is required.");
   if (!userId || !userId.trim()) throw new Error("Customer user ID is required.");
@@ -240,7 +238,7 @@ export async function updateAddress(
     // 1. Fetch current address with row-level lock
     const existingRes = await client.query<any>(
       `SELECT * FROM addresses WHERE id = $1 FOR UPDATE;`,
-      [id.trim()]
+      [id.trim()],
     );
 
     if (existingRes.rowCount === 0 || !existingRes.rows[0]) {
@@ -257,31 +255,35 @@ export async function updateAddress(
     if (wantsDefaultShipping === true) {
       await client.query(
         `UPDATE addresses SET is_default_shipping = FALSE, is_default = FALSE, updated_at = NOW() WHERE user_id = $1;`,
-        [userId.trim()]
+        [userId.trim()],
       );
     }
 
     if (patch.isDefaultBilling === true) {
       await client.query(
         `UPDATE addresses SET is_default_billing = FALSE, updated_at = NOW() WHERE user_id = $1;`,
-        [userId.trim()]
+        [userId.trim()],
       );
     }
 
     // 3. Construct update query
-    const recipientName = patch.recipientName !== undefined ? patch.recipientName.trim() : existing.recipient_name;
+    const recipientName =
+      patch.recipientName !== undefined ? patch.recipientName.trim() : existing.recipient_name;
     const line1 = patch.line1 !== undefined ? patch.line1.trim() : existing.line1;
-    const line2 = patch.line2 !== undefined ? (patch.line2?.trim() || null) : existing.line2;
+    const line2 = patch.line2 !== undefined ? patch.line2?.trim() || null : existing.line2;
     const city = patch.city !== undefined ? patch.city.trim() : existing.city;
     const state = patch.state !== undefined ? patch.state.trim() : existing.state;
-    const postalCode = patch.postalCode !== undefined ? patch.postalCode.trim() : existing.postal_code;
+    const postalCode =
+      patch.postalCode !== undefined ? patch.postalCode.trim() : existing.postal_code;
     const country = patch.country !== undefined ? patch.country.trim() : existing.country;
     const phone = patch.phone !== undefined ? patch.phone.trim() : existing.phone;
-    const company = patch.company !== undefined ? (patch.company?.trim() || null) : existing.company;
-    const label = patch.label !== undefined ? (patch.label?.trim() || null) : existing.label;
+    const company = patch.company !== undefined ? patch.company?.trim() || null : existing.company;
+    const label = patch.label !== undefined ? patch.label?.trim() || null : existing.label;
     const addressType = patch.addressType !== undefined ? patch.addressType : existing.address_type;
-    const isDefaultShipping = wantsDefaultShipping !== undefined ? wantsDefaultShipping : existing.is_default_shipping;
-    const isDefaultBilling = patch.isDefaultBilling !== undefined ? patch.isDefaultBilling : existing.is_default_billing;
+    const isDefaultShipping =
+      wantsDefaultShipping !== undefined ? wantsDefaultShipping : existing.is_default_shipping;
+    const isDefaultBilling =
+      patch.isDefaultBilling !== undefined ? patch.isDefaultBilling : existing.is_default_billing;
     const isDefault = isDefaultShipping;
 
     const updateRes = await client.query<any>(
@@ -320,7 +322,7 @@ export async function updateAddress(
         isDefaultBilling,
         id.trim(),
         userId.trim(),
-      ]
+      ],
     );
 
     return mapAddressRow(updateRes.rows[0]);
@@ -338,7 +340,7 @@ export async function deleteAddress(id: string, userId: string): Promise<boolean
   return withTransaction(async (client) => {
     const existingRes = await client.query<any>(
       `SELECT * FROM addresses WHERE id = $1 FOR UPDATE;`,
-      [id.trim()]
+      [id.trim()],
     );
 
     if (existingRes.rowCount === 0 || !existingRes.rows[0]) {
@@ -369,7 +371,7 @@ export async function deleteAddress(id: string, userId: string): Promise<boolean
            ORDER BY created_at DESC 
            LIMIT 1
          );`,
-        [userId.trim()]
+        [userId.trim()],
       );
     }
 
@@ -383,7 +385,7 @@ export async function deleteAddress(id: string, userId: string): Promise<boolean
            ORDER BY created_at DESC 
            LIMIT 1
          );`,
-        [userId.trim()]
+        [userId.trim()],
       );
     }
 
@@ -394,7 +396,10 @@ export async function deleteAddress(id: string, userId: string): Promise<boolean
 /**
  * Designate an address as the default shipping address.
  */
-export async function setDefaultShippingAddress(id: string, userId: string): Promise<AddressRecord> {
+export async function setDefaultShippingAddress(
+  id: string,
+  userId: string,
+): Promise<AddressRecord> {
   if (!id || !id.trim() || !userId || !userId.trim()) {
     throw new Error("Address ID and User ID are required.");
   }
@@ -402,7 +407,7 @@ export async function setDefaultShippingAddress(id: string, userId: string): Pro
   return withTransaction(async (client) => {
     const checkRes = await client.query<any>(
       `SELECT id, user_id FROM addresses WHERE id = $1 FOR UPDATE;`,
-      [id.trim()]
+      [id.trim()],
     );
 
     if (checkRes.rowCount === 0 || !checkRes.rows[0]) {
@@ -415,12 +420,12 @@ export async function setDefaultShippingAddress(id: string, userId: string): Pro
 
     await client.query(
       `UPDATE addresses SET is_default_shipping = FALSE, is_default = FALSE, updated_at = NOW() WHERE user_id = $1;`,
-      [userId.trim()]
+      [userId.trim()],
     );
 
     const updateRes = await client.query<any>(
       `UPDATE addresses SET is_default_shipping = TRUE, is_default = TRUE, updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING *;`,
-      [id.trim(), userId.trim()]
+      [id.trim(), userId.trim()],
     );
 
     return mapAddressRow(updateRes.rows[0]);
@@ -438,7 +443,7 @@ export async function setDefaultBillingAddress(id: string, userId: string): Prom
   return withTransaction(async (client) => {
     const checkRes = await client.query<any>(
       `SELECT id, user_id FROM addresses WHERE id = $1 FOR UPDATE;`,
-      [id.trim()]
+      [id.trim()],
     );
 
     if (checkRes.rowCount === 0 || !checkRes.rows[0]) {
@@ -451,15 +456,14 @@ export async function setDefaultBillingAddress(id: string, userId: string): Prom
 
     await client.query(
       `UPDATE addresses SET is_default_billing = FALSE, updated_at = NOW() WHERE user_id = $1;`,
-      [userId.trim()]
+      [userId.trim()],
     );
 
     const updateRes = await client.query<any>(
       `UPDATE addresses SET is_default_billing = TRUE, updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING *;`,
-      [id.trim(), userId.trim()]
+      [id.trim(), userId.trim()],
     );
 
     return mapAddressRow(updateRes.rows[0]);
   });
 }
-

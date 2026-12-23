@@ -1,10 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import {
-  ScrollText,
-  RefreshCw,
-  Download,
-  ShieldCheck,
-} from "lucide-react";
+import { ScrollText, RefreshCw, Download, ShieldCheck } from "lucide-react";
 import { getAdminAuditLogs } from "../services/adminApi";
 import { useToast } from "../context/ToastContext";
 import {
@@ -34,7 +29,8 @@ function getActionTone(action: string): "success" | "warning" | "danger" | "info
   if (action.includes("STOCK") || action.includes("INVENTORY")) return "warning";
   if (action.includes("ORDER") || action.includes("CONFIRM")) return "success";
   if (action.includes("PASSWORD") || action.includes("SECURITY")) return "danger";
-  if (action.includes("AUTH") || action.includes("LOGIN") || action.includes("SESSION")) return "info";
+  if (action.includes("AUTH") || action.includes("LOGIN") || action.includes("SESSION"))
+    return "info";
   return "info";
 }
 
@@ -71,7 +67,8 @@ export default function AdminAuditLogs() {
         }
       } catch (err: any) {
         if (currentRequestId === requestIdRef.current) {
-          const errMsg = (err as any)?.message || "Failed to query security audit logs from server.";
+          const errMsg =
+            (err as any)?.message || "Failed to query security audit logs from server.";
           setError(errMsg);
           toast.error(errMsg);
           setLogsResponse({
@@ -87,7 +84,7 @@ export default function AdminAuditLogs() {
         }
       }
     },
-    [toast]
+    [toast],
   );
 
   useEffect(() => {
@@ -120,7 +117,7 @@ export default function AdminAuditLogs() {
   const totalPages = Math.ceil(filteredLogs.length / pageSize) || 1;
   const paginatedLogs = useMemo(
     () => filteredLogs.slice((page - 1) * pageSize, page * pageSize),
-    [filteredLogs, page]
+    [filteredLogs, page],
   );
 
   const hasActiveFilters =
@@ -160,11 +157,11 @@ export default function AdminAuditLogs() {
 
   const availableActions = useMemo(
     () => Array.from(new Set(logs.map((l: any) => l.action).filter(Boolean))),
-    [logs]
+    [logs],
   );
   const availableEntities = useMemo(
     () => Array.from(new Set(logs.map((l: any) => l.entityType).filter(Boolean))),
-    [logs]
+    [logs],
   );
 
   const columns = useMemo<AdminColumnDef<any>[]>(
@@ -194,10 +191,7 @@ export default function AdminAuditLogs() {
         id: "action",
         header: "Action",
         cell: ({ row }) => (
-          <StatusBadge
-            tone={getActionTone(row.original.action)}
-            label={row.original.action}
-          />
+          <StatusBadge tone={getActionTone(row.original.action)} label={row.original.action} />
         ),
       },
       {
@@ -233,9 +227,7 @@ export default function AdminAuditLogs() {
               </div>
             );
           }
-          return (
-            <span className="text-xs text-muted-foreground">{log.actorId || "System"}</span>
-          );
+          return <span className="text-xs text-muted-foreground">{log.actorId || "System"}</span>;
         },
       },
       {
@@ -259,7 +251,7 @@ export default function AdminAuditLogs() {
         },
       },
     ],
-    []
+    [],
   );
 
   return (
@@ -464,10 +456,7 @@ export default function AdminAuditLogs() {
       )}
 
       {/* Audit Log Entry Inspection Sheet */}
-      <Sheet
-        open={Boolean(inspectingLog)}
-        onOpenChange={(open) => !open && setInspectingLog(null)}
-      >
+      <Sheet open={Boolean(inspectingLog)} onOpenChange={(open) => !open && setInspectingLog(null)}>
         <SheetContent
           side="right"
           className="w-full overflow-y-auto sm:max-w-2xl"
@@ -502,7 +491,7 @@ export default function AdminAuditLogs() {
                       <span className="text-xs text-muted-foreground">Event Timestamp</span>
                       <div className="mt-0.5 text-foreground">
                         {new Date(
-                          inspectingLog.createdAt || inspectingLog.timestamp
+                          inspectingLog.createdAt || inspectingLog.timestamp,
                         ).toLocaleString("en-IN")}
                       </div>
                     </div>
@@ -557,11 +546,7 @@ export default function AdminAuditLogs() {
               </div>
 
               <SheetFooter className="border-t border-border pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setInspectingLog(null)}
-                >
+                <Button type="button" variant="outline" onClick={() => setInspectingLog(null)}>
                   Close Record
                 </Button>
               </SheetFooter>

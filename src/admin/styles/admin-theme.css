@@ -4,7 +4,8 @@
  */
 
 [data-admin-theme] {
-  --font-sans: "Barlow", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans:
+    "Barlow", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-display: "Archivo", "Barlow", sans-serif;
   --font-mono: "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
 
@@ -62,7 +63,7 @@
   --chart-1: oklch(0.55 0.16 145);
   --chart-2: oklch(0.45 0.08 195);
   --chart-3: oklch(0.62 0.12 145);
-  --chart-4: oklch(0.70 0.14 85);
+  --chart-4: oklch(0.7 0.14 85);
   --chart-5: oklch(0.38 0.02 250);
 
   --sidebar: oklch(1 0 0);
@@ -71,7 +72,7 @@
   --sidebar-primary-foreground: oklch(0.14 0.03 145);
   --sidebar-accent: oklch(0.95 0.03 145);
   --sidebar-accent-foreground: oklch(0.32 0.12 145);
-  --sidebar-border: oklch(0.90 0.006 250);
+  --sidebar-border: oklch(0.9 0.006 250);
   --sidebar-ring: oklch(0.52 0.16 145);
 
   /* Map legacy --adm-* variables onto scoped tokens (WCAG AA contrast) */
@@ -148,7 +149,7 @@
   --foreground: oklch(0.96 0.004 250);
   --card: oklch(0.185 0.008 260);
   --card-foreground: oklch(0.96 0.004 250);
-  --popover: oklch(0.20 0.008 260);
+  --popover: oklch(0.2 0.008 260);
   --popover-foreground: oklch(0.96 0.004 250);
 
   --primary: oklch(0.62 0.17 145);
@@ -170,7 +171,7 @@
   --ring: oklch(0.62 0.17 145);
 
   --chart-1: oklch(0.68 0.16 145);
-  --chart-2: oklch(0.65 0.10 195);
+  --chart-2: oklch(0.65 0.1 195);
   --chart-3: oklch(0.76 0.14 145);
   --chart-4: oklch(0.78 0.14 85);
   --chart-5: oklch(0.72 0.02 250);

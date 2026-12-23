@@ -5,10 +5,7 @@
  * and specification PDFs/spreadsheets using browser storage with zero backend dependency.
  */
 
-import {
-  uploadAdminProductSpecification,
-  deleteAdminProductSpecification,
-} from "./adminApi";
+import { uploadAdminProductSpecification, deleteAdminProductSpecification } from "./adminApi";
 
 const STORAGE_PREFIX = "vertex_prod_spec_";
 
@@ -25,7 +22,7 @@ export interface SpecificationFileMeta {
  */
 export async function saveSpecificationFile(
   productKey: string,
-  file: File
+  file: File,
 ): Promise<SpecificationFileMeta> {
   return new Promise((resolve, reject) => {
     try {
@@ -42,10 +39,7 @@ export async function saveSpecificationFile(
 
         try {
           if (typeof window !== "undefined" && window.localStorage) {
-            window.localStorage.setItem(
-              `${STORAGE_PREFIX}${productKey}`,
-              JSON.stringify(meta)
-            );
+            window.localStorage.setItem(`${STORAGE_PREFIX}${productKey}`, JSON.stringify(meta));
           }
         } catch (storageErr) {
           console.warn("Storage quota exceeded; keeping spec file in session memory:", storageErr);
@@ -184,7 +178,7 @@ export function openOrDownloadSpecFile(fileName: string, dataUrl?: string): void
         [
           `%PDF-1.4\nVERTEX INDUSTRIAL DATASHEET & MECHANICAL SPECIFICATION\nFile: ${fileName}\nAuthorized Catalog Asset (Standalone Offline Copy)`,
         ],
-        { type: "application/pdf" }
+        { type: "application/pdf" },
       );
       const simUrl = URL.createObjectURL(simulatedBlob);
       if (typeof document !== "undefined") {

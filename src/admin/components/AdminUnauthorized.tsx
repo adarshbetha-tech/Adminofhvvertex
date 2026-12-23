@@ -54,8 +54,8 @@ export default function AdminUnauthorized({
                 <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-semibold text-foreground">
                   {currentUser?.role || "CUSTOMER"}
                 </span>
-                . Only accounts with verified <strong>ADMIN</strong> privileges can access the
-                admin portal.
+                . Only accounts with verified <strong>ADMIN</strong> privileges can access the admin
+                portal.
               </>
             ) : (
               errorMessage ||

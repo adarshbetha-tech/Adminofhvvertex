@@ -9,10 +9,7 @@ import type { IncomingMessage } from "node:http";
  * HTTPS HSTS alongside non-breaking security headers.
  */
 
-export const PRODUCTION_ALLOWED_ORIGINS = [
-  "https://hvvertex.in",
-  "https://admin.hvvertex.in",
-] as const;
+export const PRODUCTION_ALLOWED_ORIGINS = ["https://admin.hvvertex.in"] as const;
 
 export const DEV_LOCAL_ORIGINS = [
   "http://localhost:3000",
@@ -21,10 +18,7 @@ export const DEV_LOCAL_ORIGINS = [
   "http://127.0.0.1:3001",
 ] as const;
 
-export const DEFAULT_ALLOWED_ORIGINS = [
-  ...DEV_LOCAL_ORIGINS,
-  ...PRODUCTION_ALLOWED_ORIGINS,
-];
+export const DEFAULT_ALLOWED_ORIGINS = [...DEV_LOCAL_ORIGINS, ...PRODUCTION_ALLOWED_ORIGINS];
 
 const ALLOWED_CORS_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 const ALLOWED_CORS_HEADERS = "Content-Type, Authorization, X-Requested-With, X-Session-Token";
@@ -124,12 +118,23 @@ function extractOriginHeader(
     if (typeof hdrs?.get === "function") {
       return hdrs.get("Origin") || hdrs.get("origin") || null;
     }
-    const raw = hdrs?.["origin"] ?? hdrs?.["Origin"];
-    if (Array.isArray(raw)) return raw[0] ?? null;
-    return typeof raw === "string" ? raw : null;
+    if (hdrs && typeof hdrs === "object") {
+      for (const k of Object.keys(hdrs)) {
+        if (k.toLowerCase() === "origin") {
+          const raw = hdrs[k];
+          if (Array.isArray(raw)) return raw[0] ?? null;
+          return typeof raw === "string" ? raw : null;
+        }
+      }
+    }
+    return null;
   }
 
   return null;
+}
+
+function isTrustProxyEnabled(): boolean {
+  return (process.env["TRUST_PROXY"] || "").toLowerCase().trim() === "true";
 }
 
 function isHttpsRequest(requestOrOrigin?: Request | IncomingMessage | string | null): boolean {
@@ -138,21 +143,31 @@ function isHttpsRequest(requestOrOrigin?: Request | IncomingMessage | string | n
     return requestOrOrigin.trim().toLowerCase().startsWith("https://");
   }
 
+  const trustProxy = isTrustProxyEnabled();
   if ("headers" in requestOrOrigin) {
     const hdrs = requestOrOrigin.headers as any;
     if (typeof hdrs?.get === "function") {
-      const proto = (hdrs.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
-      if (proto === "https") return true;
-      const url = typeof (requestOrOrigin as Request).url === "string"
-        ? (requestOrOrigin as Request).url.trim().toLowerCase()
-        : "";
+      if (trustProxy) {
+        const proto = (hdrs.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
+        if (proto === "https") return true;
+      }
+      const url =
+        typeof (requestOrOrigin as Request).url === "string"
+          ? (requestOrOrigin as Request).url.trim().toLowerCase()
+          : "";
       return url.startsWith("https://");
     }
-    const rawProto = hdrs?.["x-forwarded-proto"];
-    const protoStr = Array.isArray(rawProto) ? rawProto[0] : rawProto;
-    const proto = typeof protoStr === "string" ? protoStr.split(",")[0]?.trim().toLowerCase() : "";
-    if (proto === "https") return true;
-    return Boolean((requestOrOrigin as IncomingMessage).socket && ((requestOrOrigin as IncomingMessage).socket as any).encrypted);
+    if (trustProxy) {
+      const rawProto = hdrs?.["x-forwarded-proto"];
+      const protoStr = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+      const proto =
+        typeof protoStr === "string" ? protoStr.split(",")[0]?.trim().toLowerCase() : "";
+      if (proto === "https") return true;
+    }
+    return Boolean(
+      (requestOrOrigin as IncomingMessage).socket &&
+      ((requestOrOrigin as IncomingMessage).socket as any).encrypted,
+    );
   }
 
   return false;
@@ -179,7 +194,10 @@ export function isAllowedOrigin(origin: string, _requestHost?: string | null): b
  * Resolves the exact allowed origin for an incoming request, or "" when disallowed/absent.
  * Never returns '*' or reflects an untrusted origin.
  */
-export function getAllowedOrigin(requestOrigin?: string | null, _requestHost?: string | null): string {
+export function getAllowedOrigin(
+  requestOrigin?: string | null,
+  _requestHost?: string | null,
+): string {
   if (!requestOrigin) return "";
   const isProd = isProductionEnv();
   const parsedOrigin = parseStrictOrigin(requestOrigin, {
@@ -193,16 +211,40 @@ export function getAllowedOrigin(requestOrigin?: string | null, _requestHost?: s
   return allowedOrigins.has(parsedOrigin) ? parsedOrigin : "";
 }
 
+export function buildContentSecurityPolicy(options?: {
+  isProduction?: boolean;
+  cspNonce?: string | undefined;
+}): string {
+  const isProd = options?.isProduction ?? isProductionEnv();
+  const cleanNonce =
+    options?.cspNonce && /^[A-Za-z0-9+/=_-]+$/.test(options.cspNonce) ? options.cspNonce : "";
+  const scriptSrcParts = ["'self'", ...(cleanNonce ? [`'nonce-${cleanNonce}'`] : [])];
+  const connectSrc = isProd ? "'self' https:" : "'self' https: http://localhost:* ws://localhost:*";
+
+  return (
+    [
+      "default-src 'self'",
+      `script-src ${scriptSrcParts.join(" ")}`,
+      "style-src 'self' 'unsafe-inline' https:",
+      "img-src 'self' data: https: blob:",
+      "font-src 'self' data: https:",
+      `connect-src ${connectSrc}`,
+      "frame-src 'self'",
+      "frame-ancestors 'self'",
+    ].join("; ") + ";"
+  );
+}
+
 /**
  * Standard HTTP security headers applied to Admin API and SSR responses.
+ * Excludes unsafe-inline and wildcard HTTPS from script-src.
  */
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
-  "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' data: https:; connect-src 'self' https: http://localhost:* ws://localhost:*; frame-src 'self'; frame-ancestors 'self';",
+  "Content-Security-Policy": buildContentSecurityPolicy({ isProduction: false }),
 };
 
 /**
@@ -210,14 +252,17 @@ export const SECURITY_HEADERS: Record<string, string> = {
  */
 export function getSecurityHeaders(
   requestOrOrigin?: Request | IncomingMessage | string | null,
+  options?: { cspNonce?: string | undefined },
 ): Record<string, string> {
-  const headers: Record<string, string> = { ...SECURITY_HEADERS };
-  if (isProductionEnv()) {
-    headers["Content-Security-Policy"] =
-      "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' data: https:; connect-src 'self' https:; frame-src 'self'; frame-ancestors 'self';";
-    if (isHttpsRequest(requestOrOrigin)) {
-      headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
-    }
+  const headers: Record<string, string> = {
+    ...SECURITY_HEADERS,
+    "Content-Security-Policy": buildContentSecurityPolicy({
+      isProduction: isProductionEnv(),
+      cspNonce: options?.cspNonce,
+    }),
+  };
+  if (isProductionEnv() && isHttpsRequest(requestOrOrigin)) {
+    headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
   }
   return headers;
 }
@@ -228,11 +273,14 @@ export function getSecurityHeaders(
 export function applySecurityHeaders(
   response: Response,
   request?: Request | null,
+  options?: { cspNonce?: string | undefined },
 ): Response {
   const headers = new Headers(response.headers);
-  const sec = getSecurityHeaders(request);
+  const sec = getSecurityHeaders(request, options);
   for (const [k, v] of Object.entries(sec)) {
-    if (!headers.has(k)) {
+    if (k === "Content-Security-Policy" && options?.cspNonce) {
+      headers.set(k, v);
+    } else if (!headers.has(k)) {
       headers.set(k, v);
     }
   }
@@ -282,18 +330,127 @@ export function createOptionsPreflightResponse(request: Request): Response {
   const origin = extractOriginHeader(request);
   const corsHeaders = getCorsHeaders(request);
   if (origin && !isAllowedOrigin(origin)) {
-    return new Response(
-      JSON.stringify({ success: false, error: "Origin not allowed." }),
-      {
-        status: 403,
-        headers: {
-          ...corsHeaders,
-          "Content-Type": "application/json; charset=utf-8",
-        },
+    return new Response(JSON.stringify({ success: false, error: "Origin not allowed." }), {
+      status: 403,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json; charset=utf-8",
       },
-    );
+    });
   }
   return new Response(null, { status: 204, headers: corsHeaders });
+}
+
+/**
+ * Validates Origin or Referer for browser-based / cookie-authenticated mutating API requests.
+ * Rejects any explicit untrusted Origin/Referer on mutating /api/* calls, requires trusted
+ * Origin or Referer when vertex_admin_session_token cookie is present, and preserves
+ * legitimate Bearer/X-Session-Token non-browser requests as well as GET/HEAD/OPTIONS.
+ */
+export function validateCookieCsrfRequest(
+  requestOrNodeReq: Request | IncomingMessage,
+): { allowed: true } | { allowed: false; status: 403; error: string } {
+  const isFetchReq = requestOrNodeReq instanceof Request;
+  const method = String(
+    isFetchReq ? requestOrNodeReq.method : requestOrNodeReq.method || "GET",
+  ).toUpperCase();
+
+  if (method !== "POST" && method !== "PUT" && method !== "PATCH" && method !== "DELETE") {
+    return { allowed: true };
+  }
+
+  let pathname = "";
+  if (isFetchReq) {
+    try {
+      pathname = new URL(requestOrNodeReq.url).pathname;
+    } catch {
+      return { allowed: false, status: 403, error: "CSRF protection: invalid request URL." };
+    }
+  } else {
+    pathname = (requestOrNodeReq.url || "").split("?")[0] || "";
+  }
+
+  if (!pathname.startsWith("/api/")) {
+    return { allowed: true };
+  }
+
+  const findNodeHeader = (targetLower: string): { present: boolean; value: string } => {
+    const hdrs = (requestOrNodeReq as IncomingMessage).headers || {};
+    for (const key of Object.keys(hdrs)) {
+      if (key.toLowerCase() === targetLower) {
+        const raw = hdrs[key];
+        const value = Array.isArray(raw)
+          ? raw.join(targetLower === "cookie" ? "; " : ", ")
+          : typeof raw === "string"
+            ? raw
+            : "";
+        return { present: true, value };
+      }
+    }
+    return { present: false, value: "" };
+  };
+
+  const readHeaderInfo = (name: string): { present: boolean; value: string } => {
+    const lower = name.toLowerCase();
+    if (isFetchReq) {
+      return {
+        present: requestOrNodeReq.headers.has(lower),
+        value: requestOrNodeReq.headers.get(lower) || "",
+      };
+    }
+    return findNodeHeader(lower);
+  };
+
+  const originInfo = readHeaderInfo("origin");
+  const rawOrigin = originInfo.value.trim();
+
+  if (originInfo.present) {
+    if (!rawOrigin || !isAllowedOrigin(rawOrigin)) {
+      return {
+        allowed: false,
+        status: 403,
+        error: "CSRF protection: untrusted request Origin.",
+      };
+    }
+    return { allowed: true };
+  }
+
+  const refererInfo = readHeaderInfo("referer");
+  const rawReferer = refererInfo.value.trim();
+
+  if (refererInfo.present) {
+    let refererOrigin = "";
+    if (rawReferer) {
+      try {
+        const parsedRef = new URL(rawReferer);
+        if (parsedRef.protocol === "http:" || parsedRef.protocol === "https:") {
+          refererOrigin = parsedRef.origin;
+        }
+      } catch {
+        refererOrigin = "";
+      }
+    }
+    if (!refererOrigin || !isAllowedOrigin(refererOrigin)) {
+      return {
+        allowed: false,
+        status: 403,
+        error: "CSRF protection: untrusted request Referer.",
+      };
+    }
+    return { allowed: true };
+  }
+
+  const cookieHeader = readHeaderInfo("cookie").value;
+  const hasAdminSessionCookie = /(?:^|;\s*)vertex_admin_session_token=([^;\s]+)/.test(cookieHeader);
+  if (hasAdminSessionCookie) {
+    return {
+      allowed: false,
+      status: 403,
+      error: "CSRF protection: missing Origin or Referer header.",
+    };
+  }
+
+  return { allowed: true };
 }
 
 /**

@@ -56,7 +56,8 @@ export function StatCard({
         ? "text-destructive"
         : "text-muted-foreground";
 
-  const sparklinePoints = sparkline && sparkline.length >= 2 ? buildSparklinePoints(sparkline) : null;
+  const sparklinePoints =
+    sparkline && sparkline.length >= 2 ? buildSparklinePoints(sparkline) : null;
 
   const content = (
     <CardContent className="p-4 sm:p-5">
@@ -137,10 +138,7 @@ export function StatCard({
   }
 
   return (
-    <Card
-      data-testid={testId}
-      className={cn("border-border bg-card shadow-none", className)}
-    >
+    <Card data-testid={testId} className={cn("border-border bg-card shadow-none", className)}>
       {content}
     </Card>
   );

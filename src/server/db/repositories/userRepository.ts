@@ -50,7 +50,7 @@ export async function findUserByEmail(email: string): Promise<StoredUser | null>
      LEFT JOIN addresses a ON a.user_id = u.id AND a.is_default = TRUE
      WHERE LOWER(u.email) = $1
      LIMIT 1;`,
-    [cleanEmail]
+    [cleanEmail],
   );
 
   if (res.rowCount === 0 || !res.rows[0]) {
@@ -69,7 +69,7 @@ export async function findUserByPhone(phone: string): Promise<StoredUser | null>
      LEFT JOIN addresses a ON a.user_id = u.id AND a.is_default = TRUE
      WHERE REPLACE(REPLACE(REPLACE(u.phone, ' ', ''), '-', ''), '+', '') LIKE $1
      LIMIT 1;`,
-    [`%${last10}`]
+    [`%${last10}`],
   );
 
   if (res.rowCount === 0 || !res.rows[0]) {
@@ -85,7 +85,7 @@ export async function findUserById(id: string): Promise<StoredUser | null> {
      LEFT JOIN addresses a ON a.user_id = u.id AND a.is_default = TRUE
      WHERE u.id = $1
      LIMIT 1;`,
-    [id]
+    [id],
   );
 
   if (res.rowCount === 0 || !res.rows[0]) {
@@ -121,7 +121,7 @@ export async function createUser(input: CreateUserInput): Promise<StoredUser> {
         input.emailVerified ?? true,
         now,
         now,
-      ]
+      ],
     );
 
     const createdRow = userRes.rows[0];
@@ -147,7 +147,7 @@ export async function createUser(input: CreateUserInput): Promise<StoredUser> {
           true,
           now,
           now,
-        ]
+        ],
       );
     }
 
@@ -160,7 +160,7 @@ export async function getAllUsers(): Promise<StoredUser[]> {
     `SELECT u.*, a.line1 AS address
      FROM users u
      LEFT JOIN addresses a ON a.user_id = u.id AND a.is_default = TRUE
-     ORDER BY u.created_at DESC;`
+     ORDER BY u.created_at DESC;`,
   );
 
   return res.rows.map((r) => mapUserRow(r, r.address));
@@ -194,7 +194,7 @@ export interface UpdateUserProfileInput {
 export async function updateUserProfile(
   idOrEmail: string,
   patch: UpdateUserProfileInput,
-  isAdmin: boolean = false
+  isAdmin: boolean = false,
 ): Promise<StoredUser | null> {
   if (!idOrEmail || !idOrEmail.trim()) return null;
   const cleanId = idOrEmail.trim();
@@ -202,7 +202,7 @@ export async function updateUserProfile(
   // Find user by id or email
   const existing = await query<any>(
     `SELECT * FROM users WHERE id = $1 OR LOWER(email) = LOWER($1) LIMIT 1;`,
-    [cleanId]
+    [cleanId],
   );
 
   if (existing.rowCount === 0 || !existing.rows[0]) {
@@ -212,8 +212,13 @@ export async function updateUserProfile(
   const user = existing.rows[0];
   const nextName = patch.name?.trim() || patch.fullName?.trim() || user.full_name;
   const nextPhone = patch.phone !== undefined ? patch.phone.trim() : user.phone;
-  const nextCompany = patch.company !== undefined ? (patch.company?.trim() || null) : (patch.companyName !== undefined ? (patch.companyName?.trim() || null) : user.company_name);
-  const nextGstin = patch.gstin !== undefined ? (patch.gstin?.trim() || null) : user.gstin;
+  const nextCompany =
+    patch.company !== undefined
+      ? patch.company?.trim() || null
+      : patch.companyName !== undefined
+        ? patch.companyName?.trim() || null
+        : user.company_name;
+  const nextGstin = patch.gstin !== undefined ? patch.gstin?.trim() || null : user.gstin;
 
   // Role and status changes are restricted to administrators
   let nextRole = user.role;
@@ -238,16 +243,7 @@ export async function updateUserProfile(
       updated_at = NOW()
     WHERE id = $8
     RETURNING *;`,
-    [
-      nextName,
-      nextPhone,
-      nextCompany,
-      nextGstin,
-      nextRole,
-      nextStatus,
-      nextIsActive,
-      user.id,
-    ]
+    [nextName, nextPhone, nextCompany, nextGstin, nextRole, nextStatus, nextIsActive, user.id],
   );
 
   if (updatedRes.rowCount === 0 || !updatedRes.rows[0]) {
@@ -302,4 +298,3 @@ export async function seedUsersIfEmpty(fallbackUsers: StoredUser[]): Promise<num
 
   return seeded;
 }
-

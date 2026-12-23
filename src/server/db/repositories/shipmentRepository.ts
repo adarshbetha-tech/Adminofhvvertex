@@ -11,7 +11,14 @@ export interface StoredShipment {
   courierProvider: string;
   trackingNumber?: string | undefined;
   awbCode?: string | undefined;
-  status: "MANIFESTED" | "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "RTO" | "CANCELLED";
+  status:
+    | "MANIFESTED"
+    | "PICKED_UP"
+    | "IN_TRANSIT"
+    | "OUT_FOR_DELIVERY"
+    | "DELIVERED"
+    | "RTO"
+    | "CANCELLED";
   shippingLabelUrl?: string | undefined;
   manifestId?: string | undefined;
   dispatchedAt?: string | undefined;
@@ -48,7 +55,9 @@ function mapShipmentRow(r: any): StoredShipment {
     shippingLabelUrl: r.shipping_label_url || undefined,
     manifestId: r.manifest_id || undefined,
     dispatchedAt: r.dispatched_at ? new Date(r.dispatched_at).toISOString() : undefined,
-    estimatedDelivery: r.estimated_delivery ? new Date(r.estimated_delivery).toISOString() : undefined,
+    estimatedDelivery: r.estimated_delivery
+      ? new Date(r.estimated_delivery).toISOString()
+      : undefined,
     deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : undefined,
     notes: r.notes || undefined,
     isLiveCarrier: Boolean(r.is_live_carrier),
@@ -57,13 +66,15 @@ function mapShipmentRow(r: any): StoredShipment {
   };
 }
 
-export async function listShipments(params: {
-  search?: string | undefined;
-  status?: string | undefined;
-  courier?: string | undefined;
-  page?: number | undefined;
-  limit?: number | undefined;
-} = {}): Promise<{ shipments: StoredShipment[]; total: number }> {
+export async function listShipments(
+  params: {
+    search?: string | undefined;
+    status?: string | undefined;
+    courier?: string | undefined;
+    page?: number | undefined;
+    limit?: number | undefined;
+  } = {},
+): Promise<{ shipments: StoredShipment[]; total: number }> {
   let where = "WHERE 1=1";
   const values: any[] = [];
 
@@ -89,7 +100,8 @@ export async function listShipments(params: {
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
   const rawLimit = Number(params.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
   const rawPage = Number(params.page);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;
@@ -175,7 +187,14 @@ export async function createShipment(input: CreateShipmentInput): Promise<Stored
 
 export async function updateShipmentStatus(
   id: string,
-  status: "MANIFESTED" | "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "RTO" | "CANCELLED",
+  status:
+    | "MANIFESTED"
+    | "PICKED_UP"
+    | "IN_TRANSIT"
+    | "OUT_FOR_DELIVERY"
+    | "DELIVERED"
+    | "RTO"
+    | "CANCELLED",
   notes?: string,
 ): Promise<StoredShipment | null> {
   const now = new Date();

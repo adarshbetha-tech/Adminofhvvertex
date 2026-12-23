@@ -39,7 +39,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { id: "dashboard", label: "Dashboard", pageTitle: "Dashboard", icon: LayoutDashboard },
       { id: "orders", label: "Orders", pageTitle: "Orders", icon: ShoppingBag },
-      { id: "sales-analytics", label: "Sales Analytics", pageTitle: "Sales Analytics", icon: TrendingUp },
+      {
+        id: "sales-analytics",
+        label: "Sales Analytics",
+        pageTitle: "Sales Analytics",
+        icon: TrendingUp,
+      },
       { id: "payments", label: "Payments", pageTitle: "Payments", icon: CreditCard },
       { id: "quotes", label: "Commercial RFQs", pageTitle: "Commercial RFQs", icon: FileText },
       { id: "replacements", label: "Replacements", pageTitle: "Replacements", icon: RotateCcw },
@@ -59,7 +64,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     groupTitle: "Management",
     items: [
       { id: "customers", label: "Customers", pageTitle: "Customers", icon: Users },
-      { id: "messages", label: "Contact Inquiries", pageTitle: "Contact Inquiries", icon: MessageSquare },
+      {
+        id: "messages",
+        label: "Contact Inquiries",
+        pageTitle: "Contact Inquiries",
+        icon: MessageSquare,
+      },
       { id: "newsletter", label: "Newsletter", pageTitle: "Newsletter", icon: Mail },
       { id: "reports", label: "Reports", pageTitle: "Reports", icon: BarChart3 },
       { id: "users", label: "Staff & Roles", pageTitle: "Staff & Roles", icon: Shield },

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomBytes } from "node:crypto";
 import "./lib/error-capture";
 
 import { consumeLastCapturedError, isAbortError } from "./lib/error-capture";
@@ -6,6 +8,9 @@ import { handleFetchApi } from "./server/ordersApi";
 import { applySecurityHeaders } from "./server/middleware/securityHeaders";
 import { setRuntimeEnv } from "./server/db/config";
 import { verifyAdminDatabaseStartup } from "./server/db/startupCheck";
+
+const cspNonceStorage = new AsyncLocalStorage<string>();
+(globalThis as any).__hvGetCspNonce = () => cspNonceStorage.getStore();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -75,10 +80,13 @@ export default {
       if (apiResponse) {
         return apiResponse;
       }
+      const cspNonce = randomBytes(16).toString("base64");
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, activeEnv || env, ctx);
+      const response = await cspNonceStorage.run(cspNonce, () =>
+        handler.fetch(request, activeEnv || env, ctx),
+      );
       const normalized = await normalizeCatastrophicSsrResponse(response, request);
-      return applySecurityHeaders(normalized, request);
+      return applySecurityHeaders(normalized, request, { cspNonce });
     } catch (error) {
       if (isAbortError(error) || request.signal.aborted) {
         return new Response(null, {

@@ -1,4 +1,5 @@
 import * as inventoryRepo from "./db/repositories/inventoryRepository";
+import { safeDecodeURIComponent } from "../lib/urlSafety";
 import { verifyAdminRequest } from "./catalogApi";
 import {
   requireAdmin,
@@ -37,8 +38,14 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
     return null;
   }
 
-  const parts = pathname.replace(/^\/api\/inventory\/?/, "").split("/").filter(Boolean);
-  const resourceOrId = parts[0] ? decodeURIComponent(parts[0]) : null;
+  const parts = pathname
+    .replace(/^\/api\/inventory\/?/, "")
+    .split("/")
+    .filter(Boolean);
+  const resourceOrId = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+  if (parts[0] && resourceOrId === null) {
+    return jsonResponse(400, { success: false, error: "Invalid inventory parameter encoding." });
+  }
 
   // ----------------------------------------------------
   // 1. /api/inventory/movements (Stock Movement Audit Ledger)
@@ -104,7 +111,8 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
       return jsonResponse(403, { success: false, error: auth.error });
     }
 
-    const thresholdParam = url.searchParams.get("threshold") || url.searchParams.get("lowStockThreshold");
+    const thresholdParam =
+      url.searchParams.get("threshold") || url.searchParams.get("lowStockThreshold");
     const customThreshold = thresholdParam ? parseInt(thresholdParam, 10) : undefined;
 
     try {
@@ -139,16 +147,20 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
       const body = await request.json();
       const variantId = body.variantId || body.id;
       const sku = body.sku;
-      const newQuantity = body.newQuantity !== undefined ? Number(body.newQuantity) : Number(body.stockQuantity);
+      const newQuantity =
+        body.newQuantity !== undefined ? Number(body.newQuantity) : Number(body.stockQuantity);
       const reason = body.reason || "Manual administrative adjustment";
-      const actorId = body.operator || body.actorId || "ADMIN";
+      const actorId = auth.userId || auth.email || "ADMIN";
 
       if (!variantId && !sku) {
         return jsonResponse(400, { success: false, error: "variantId or sku is required." });
       }
 
       if (isNaN(newQuantity) || newQuantity < 0) {
-        return jsonResponse(400, { success: false, error: "newQuantity must be a non-negative number." });
+        return jsonResponse(400, {
+          success: false,
+          error: "newQuantity must be a non-negative number.",
+        });
       }
 
       const res = await inventoryRepo.adjustStock({
@@ -191,7 +203,7 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
       const sku = body.sku;
       const quantity = Number(body.quantity || body.quantityToAdd);
       const reason = body.reason || "Administrative stock replenishment";
-      const actorId = body.operator || body.actorId || "ADMIN";
+      const actorId = auth.userId || auth.email || "ADMIN";
 
       if (!variantId && !sku) {
         return jsonResponse(400, { success: false, error: "variantId or sku is required." });
@@ -241,7 +253,7 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
       const sku = body.sku;
       const quantity = Number(body.quantity || body.quantityToRemove);
       const reason = body.reason || "Administrative stock reduction";
-      const actorId = body.operator || body.actorId || "ADMIN";
+      const actorId = auth.userId || auth.email || "ADMIN";
 
       if (!variantId && !sku) {
         return jsonResponse(400, { success: false, error: "variantId or sku is required." });
@@ -288,7 +300,10 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
           record = await inventoryRepo.getStockByVariantId(resourceOrId);
         }
         if (!record) {
-          return jsonResponse(404, { success: false, error: `Inventory for '${resourceOrId}' not found.` });
+          return jsonResponse(404, {
+            success: false,
+            error: `Inventory for '${resourceOrId}' not found.`,
+          });
         }
         return jsonResponse(200, { success: true, item: record });
       }
@@ -296,10 +311,13 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
       const search = url.searchParams.get("search") || url.searchParams.get("q") || undefined;
       const status = url.searchParams.get("status") || undefined;
       const category = url.searchParams.get("category") || undefined;
-      const thresholdParam = url.searchParams.get("lowStockThreshold") || url.searchParams.get("threshold");
+      const thresholdParam =
+        url.searchParams.get("lowStockThreshold") || url.searchParams.get("threshold");
       const lowStockThreshold = thresholdParam ? parseInt(thresholdParam, 10) : undefined;
       const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
-      const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
+      const limit = url.searchParams.get("limit")
+        ? parseInt(url.searchParams.get("limit")!, 10)
+        : 50;
 
       const result = await inventoryRepo.getAllInventory({
         search,
@@ -329,4 +347,3 @@ export async function handleInventoryFetchApi(request: Request): Promise<Respons
 
   return jsonResponse(405, { success: false, error: "Method not allowed on /api/inventory" });
 }
-

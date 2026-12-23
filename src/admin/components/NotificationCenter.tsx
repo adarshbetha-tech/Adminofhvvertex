@@ -67,7 +67,9 @@ export default function NotificationCenter({ onSelectSection }: NotificationCent
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [activeTab, setActiveTab] = useState<"all" | "unread">("all");
   const [readIds, setReadIds] = useState<Set<string>>(() => getStoredIds(STORAGE_READ_KEY));
-  const [clearedIds, setClearedIds] = useState<Set<string>>(() => getStoredIds(STORAGE_CLEARED_KEY));
+  const [clearedIds, setClearedIds] = useState<Set<string>>(() =>
+    getStoredIds(STORAGE_CLEARED_KEY),
+  );
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -77,7 +79,9 @@ export default function NotificationCenter({ onSelectSection }: NotificationCent
       const items: AppNotification[] = [];
       const threshold = getLowStockThreshold();
 
-      const productsRes = await getAdminProducts({ limit: 50, scope: "official" }).catch(() => null);
+      const productsRes = await getAdminProducts({ limit: 50, scope: "official" }).catch(
+        () => null,
+      );
       if (productsRes?.products) {
         productsRes.products.forEach((p: any) => {
           const totalStock =
@@ -205,9 +209,7 @@ export default function NotificationCenter({ onSelectSection }: NotificationCent
 
   const unreadCount = visibleNotifications.filter((n) => !n.isRead).length;
   const filteredNotifications =
-    activeTab === "unread"
-      ? visibleNotifications.filter((n) => !n.isRead)
-      : visibleNotifications;
+    activeTab === "unread" ? visibleNotifications.filter((n) => !n.isRead) : visibleNotifications;
 
   const handleMarkAsRead = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -321,9 +323,7 @@ export default function NotificationCenter({ onSelectSection }: NotificationCent
         >
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="font-display text-sm font-bold text-foreground">
-                Notifications
-              </span>
+              <span className="font-display text-sm font-bold text-foreground">Notifications</span>
               {unreadCount > 0 && (
                 <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">
                   {unreadCount} unread
@@ -402,7 +402,11 @@ export default function NotificationCenter({ onSelectSection }: NotificationCent
             </button>
           </div>
 
-          <div className="max-h-80 divide-y divide-border overflow-y-auto" role="region" aria-label="Notification list">
+          <div
+            className="max-h-80 divide-y divide-border overflow-y-auto"
+            role="region"
+            aria-label="Notification list"
+          >
             {filteredNotifications.length === 0 ? (
               <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
                 <div
@@ -448,7 +452,9 @@ export default function NotificationCenter({ onSelectSection }: NotificationCent
                       <span className="text-[11px] text-muted-foreground">{noti.timeAgo}</span>
                     </div>
                     <div className="mt-1 text-xs font-semibold text-foreground">{noti.title}</div>
-                    <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{noti.message}</div>
+                    <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {noti.message}
+                    </div>
                   </div>
                   {!noti.isRead && (
                     <button

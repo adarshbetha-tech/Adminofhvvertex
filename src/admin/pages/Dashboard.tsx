@@ -14,11 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import {
-  PageHeader,
-  StatusBadge,
-  type AdminColumnDef,
-} from "../components/ui";
+import { PageHeader, StatusBadge, type AdminColumnDef } from "../components/ui";
 import {
   DashboardActivitySection,
   DashboardCatalogSection,
@@ -44,12 +40,7 @@ import {
   getLowStockThreshold,
   getAdminDashboardStats,
 } from "../services/adminApi";
-import {
-  formatINR,
-  formatDate,
-  isOutOfStock,
-  isLowStock,
-} from "../utils/formatters";
+import { formatINR, formatDate, isOutOfStock, isLowStock } from "../utils/formatters";
 import type { Product, Order, ProductCategory, QuoteRequest } from "../types";
 
 export interface AdminDashboardProps {
@@ -65,13 +56,7 @@ function createInitialWidgetState<T>(initialData: T): WidgetState<T> {
 }
 
 export type DateFilterType =
-  | "today"
-  | "7days"
-  | "30days"
-  | "this_month"
-  | "this_year"
-  | "all_time"
-  | "custom";
+  "today" | "7days" | "30days" | "this_month" | "this_year" | "all_time" | "custom";
 
 export type ChartGranularity = "daily" | "weekly" | "monthly";
 
@@ -126,9 +111,7 @@ export default function AdminDashboard({
   const [healthFeed, setHealthFeed] = useState<WidgetState<any>>(() =>
     createInitialWidgetState(null),
   );
-  const [lowStockThreshold, setLowStockThreshold] = useState<number>(() =>
-    getLowStockThreshold(),
-  );
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => getLowStockThreshold());
 
   const productsData = catalogFeed.data.productsData;
   const ordersData = ordersFeed.data;
@@ -153,15 +136,12 @@ export default function AdminDashboard({
   } | null>(null);
 
   // Chart Controls State
-  const [chartGranularity, setChartGranularity] =
-    useState<ChartGranularity>("daily");
+  const [chartGranularity, setChartGranularity] = useState<ChartGranularity>("daily");
 
   // Tab State for Product Performance
   const [productTab, setProductTab] = useState<"best" | "least">("best");
   // Dismissed Alert IDs to avoid duplicate or unwanted interruptions
-  const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(
-    new Set(),
-  );
+  const [dismissedAlerts, setDismissedAlerts] = useState<Set<string>>(new Set());
 
   const runIndependentFeed = useCallback(
     async <T,>(
@@ -337,8 +317,7 @@ export default function AdminDashboard({
   // Catalog official products and variant flattening
   const rawProducts: Product[] = productsData.products || [];
   const officialProducts = useMemo(
-    () =>
-      rawProducts.filter((p: any) => !p.isFixture),
+    () => rawProducts.filter((p: any) => !p.isFixture),
     [rawProducts],
   );
   const totalProductsCount = officialProducts.length;
@@ -369,42 +348,10 @@ export default function AdminDashboard({
     let priorEnd: Date;
 
     if (dateFilter === "today") {
-      currentStart = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        0,
-        0,
-        0,
-        0,
-      );
-      currentEnd = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        23,
-        59,
-        59,
-        999,
-      );
-      priorStart = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - 1,
-        0,
-        0,
-        0,
-        0,
-      );
-      priorEnd = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - 1,
-        23,
-        59,
-        59,
-        999,
-      );
+      currentStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      currentEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      priorStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
+      priorEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
     } else if (dateFilter === "7days") {
       currentStart = new Date(now.getTime() - 7 * 86400000);
       currentEnd = new Date(now.getTime());
@@ -417,33 +364,9 @@ export default function AdminDashboard({
       priorEnd = new Date(now.getTime() - 30 * 86400000);
     } else if (dateFilter === "this_month") {
       currentStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      currentEnd = new Date(
-        now.getFullYear(),
-        now.getMonth() + 1,
-        0,
-        23,
-        59,
-        59,
-        999,
-      );
-      priorStart = new Date(
-        now.getFullYear(),
-        now.getMonth() - 1,
-        1,
-        0,
-        0,
-        0,
-        0,
-      );
-      priorEnd = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        0,
-        23,
-        59,
-        59,
-        999,
-      );
+      currentEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+      priorStart = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+      priorEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
     } else if (dateFilter === "this_year") {
       currentStart = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
       currentEnd = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
@@ -456,10 +379,7 @@ export default function AdminDashboard({
       };
       currentStart = new Date(range.start + "T00:00:00");
       currentEnd = new Date(range.end + "T23:59:59.999");
-      const durationMs = Math.max(
-        86400000,
-        currentEnd.getTime() - currentStart.getTime(),
-      );
+      const durationMs = Math.max(86400000, currentEnd.getTime() - currentStart.getTime());
       priorStart = new Date(currentStart.getTime() - durationMs);
       priorEnd = new Date(currentStart.getTime() - 1);
     } else {
@@ -482,9 +402,7 @@ export default function AdminDashboard({
   const currentPeriodOrders = useMemo(() => {
     return rawOrders.filter((o: any) => {
       const d = o.createdAt ? new Date(o.createdAt).getTime() : 0;
-      return (
-        d >= currentRange.start.getTime() && d <= currentRange.end.getTime()
-      );
+      return d >= currentRange.start.getTime() && d <= currentRange.end.getTime();
     });
   }, [rawOrders, currentRange]);
 
@@ -499,19 +417,13 @@ export default function AdminDashboard({
   const currentRevenue = useMemo(() => {
     return currentPeriodOrders
       .filter((o) => o.orderStatus !== "CANCELLED")
-      .reduce(
-        (sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0),
-        0,
-      );
+      .reduce((sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0), 0);
   }, [currentPeriodOrders]);
 
   const priorRevenue = useMemo(() => {
     return priorPeriodOrders
       .filter((o) => o.orderStatus !== "CANCELLED")
-      .reduce(
-        (sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0),
-        0,
-      );
+      .reduce((sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0), 0);
   }, [priorPeriodOrders]);
 
   const currentOrdersCount = currentPeriodOrders.length;
@@ -519,8 +431,7 @@ export default function AdminDashboard({
 
   const validRevenueOrdersCount = currentPeriodOrders.filter(
     (o) =>
-      o.orderStatus !== "CANCELLED" &&
-      Number((o as any).totalAmount ?? (o as any).total ?? 0) > 0,
+      o.orderStatus !== "CANCELLED" && Number((o as any).totalAmount ?? (o as any).total ?? 0) > 0,
   ).length;
 
   const averageOrderValue =
@@ -548,8 +459,7 @@ export default function AdminDashboard({
   );
 
   const lowStockVariants = useMemo(
-    () =>
-      allVariants.filter((v) => isLowStock(v.stockQuantity, lowStockThreshold)),
+    () => allVariants.filter((v) => isLowStock(v.stockQuantity, lowStockThreshold)),
     [allVariants, lowStockThreshold],
   );
 
@@ -571,9 +481,7 @@ export default function AdminDashboard({
   const outOfStockProductsCount = useMemo(
     () =>
       officialProducts.filter((p: any) =>
-        (p.variants || []).some((v: any) =>
-          isOutOfStock(Number(v.stockQuantity ?? 0)),
-        ),
+        (p.variants || []).some((v: any) => isOutOfStock(Number(v.stockQuantity ?? 0))),
       ).length,
     [officialProducts],
   );
@@ -618,8 +526,7 @@ export default function AdminDashboard({
   ).length;
   const processingOrders = currentPeriodOrders.filter(
     (o: any) =>
-      (o.orderStatus || o.status) === "PROCESSING" ||
-      (o.orderStatus || o.status) === "CONFIRMED",
+      (o.orderStatus || o.status) === "PROCESSING" || (o.orderStatus || o.status) === "CONFIRMED",
   ).length;
   const pendingOrders = currentPeriodOrders.filter(
     (o: any) => (o.orderStatus || o.status) === "PENDING",
@@ -630,10 +537,7 @@ export default function AdminDashboard({
 
   // Product Performance Calculations
   const { productSalesList, categoryStats } = useMemo(() => {
-    const salesMap = new Map<
-      string,
-      { unitsSold: number; grossRevenue: number }
-    >();
+    const salesMap = new Map<string, { unitsSold: number; grossRevenue: number }>();
 
     currentPeriodOrders
       .filter((o) => o.orderStatus !== "CANCELLED")
@@ -645,9 +549,7 @@ export default function AdminDashboard({
           const prodId = String(it.productId || it.product?.id || "").trim();
           const qty = Number(it.quantity) || 1;
           const rev = Number(
-            it.lineTotal ??
-              it.total ??
-              Number(it.unitPrice ?? it.price ?? 0) * qty,
+            it.lineTotal ?? it.total ?? Number(it.unitPrice ?? it.price ?? 0) * qty,
           );
 
           const key = sku || prodId || "generic-item";
@@ -725,19 +627,13 @@ export default function AdminDashboard({
 
   const bestSellingProducts = useMemo(() => {
     return [...productSalesList]
-      .sort(
-        (a, b) =>
-          b.unitsSold - a.unitsSold || b.grossRevenue - a.grossRevenue,
-      )
+      .sort((a, b) => b.unitsSold - a.unitsSold || b.grossRevenue - a.grossRevenue)
       .slice(0, 5);
   }, [productSalesList]);
 
   const leastSellingProducts = useMemo(() => {
     return [...productSalesList]
-      .sort(
-        (a, b) =>
-          a.unitsSold - b.unitsSold || a.grossRevenue - b.grossRevenue,
-      )
+      .sort((a, b) => a.unitsSold - b.unitsSold || a.grossRevenue - b.grossRevenue)
       .slice(0, 5);
   }, [productSalesList]);
 
@@ -758,10 +654,7 @@ export default function AdminDashboard({
       onAction: () => void;
     }> = [];
 
-    if (
-      outOfStockVariants.length > 0 &&
-      !dismissedAlerts.has(outOfStockSignature)
-    ) {
+    if (outOfStockVariants.length > 0 && !dismissedAlerts.has(outOfStockSignature)) {
       alerts.push({
         id: "out-of-stock",
         dismissKey: outOfStockSignature,
@@ -769,15 +662,11 @@ export default function AdminDashboard({
         title: "Out-of-Stock Variants",
         message: `${outOfStockVariants.length} product variants across ${outOfStockProductsCount} products have 0 units in stock.`,
         actionText: "Restock Now",
-        onAction: () =>
-          onNavigateSection("inventory", { statusFilter: "out_of_stock" }),
+        onAction: () => onNavigateSection("inventory", { statusFilter: "out_of_stock" }),
       });
     }
 
-    if (
-      lowStockVariants.length > 0 &&
-      !dismissedAlerts.has(lowStockSignature)
-    ) {
+    if (lowStockVariants.length > 0 && !dismissedAlerts.has(lowStockSignature)) {
       alerts.push({
         id: "low-stock",
         dismissKey: lowStockSignature,
@@ -785,8 +674,7 @@ export default function AdminDashboard({
         title: "Low Stock Alert",
         message: `${lowStockVariants.length} variants are at or below the threshold (≤ ${lowStockThreshold} units).`,
         actionText: "Review Low Stock",
-        onAction: () =>
-          onNavigateSection("inventory", { statusFilter: "low_stock" }),
+        onAction: () => onNavigateSection("inventory", { statusFilter: "low_stock" }),
       });
     }
 
@@ -802,10 +690,7 @@ export default function AdminDashboard({
       });
     }
 
-    if (
-      pendingQuotesCount > 0 &&
-      !dismissedAlerts.has(pendingQuotesSignature)
-    ) {
+    if (pendingQuotesCount > 0 && !dismissedAlerts.has(pendingQuotesSignature)) {
       alerts.push({
         id: "pending-quotes",
         dismissKey: pendingQuotesSignature,
@@ -853,11 +738,7 @@ export default function AdminDashboard({
 
         const rev = bucketOrders
           .filter((o) => o.orderStatus !== "CANCELLED")
-          .reduce(
-            (sum, o) =>
-              sum + Number((o as any).totalAmount ?? (o as any).total ?? 0),
-            0,
-          );
+          .reduce((sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0), 0);
 
         buckets.push({
           key: cur.toISOString().slice(0, 10),
@@ -888,11 +769,7 @@ export default function AdminDashboard({
 
         const rev = bucketOrders
           .filter((o) => o.orderStatus !== "CANCELLED")
-          .reduce(
-            (sum, o) =>
-              sum + Number((o as any).totalAmount ?? (o as any).total ?? 0),
-            0,
-          );
+          .reduce((sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0), 0);
 
         buckets.push({
           key: `week-${weekIdx}`,
@@ -907,11 +784,7 @@ export default function AdminDashboard({
         if (buckets.length > 52) break;
       }
     } else {
-      const cur = new Date(
-        currentRange.start.getFullYear(),
-        currentRange.start.getMonth(),
-        1,
-      );
+      const cur = new Date(currentRange.start.getFullYear(), currentRange.start.getMonth(), 1);
 
       while (cur.getTime() <= endMs) {
         const next = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
@@ -923,11 +796,7 @@ export default function AdminDashboard({
 
         const rev = bucketOrders
           .filter((o) => o.orderStatus !== "CANCELLED")
-          .reduce(
-            (sum, o) =>
-              sum + Number((o as any).totalAmount ?? (o as any).total ?? 0),
-            0,
-          );
+          .reduce((sum, o) => sum + Number((o as any).totalAmount ?? (o as any).total ?? 0), 0);
 
         buckets.push({
           key: `${cur.getFullYear()}-${cur.getMonth() + 1}`,
@@ -978,22 +847,15 @@ export default function AdminDashboard({
       {
         id: "customer",
         header: "Customer",
-        accessorFn: (row) =>
-          row.customerName ||
-          row.shippingAddress?.recipientName ||
-          "Customer",
+        accessorFn: (row) => row.customerName || row.shippingAddress?.recipientName || "Customer",
         cell: (ctx) => {
           const o = ctx.row.original;
           return (
             <div>
               <div className="font-medium text-foreground">
-                {o.customerName ||
-                  o.shippingAddress?.recipientName ||
-                  "Enterprise Buyer"}
+                {o.customerName || o.shippingAddress?.recipientName || "Enterprise Buyer"}
               </div>
-              <div className="text-xs text-muted-foreground">
-                {o.customerEmail || "—"}
-              </div>
+              <div className="text-xs text-muted-foreground">{o.customerEmail || "—"}</div>
             </div>
           );
         },
@@ -1016,10 +878,7 @@ export default function AdminDashboard({
         cell: (ctx) => (
           <span className="line-clamp-2 max-w-[220px] text-xs text-muted-foreground">
             {(ctx.row.original.items || [])
-              .map(
-                (it: any) =>
-                  `${it.productName || "Item"} (x${it.quantity || 1})`,
-              )
+              .map((it: any) => `${it.productName || "Item"} (x${it.quantity || 1})`)
               .join(", ")}
           </span>
         ),
@@ -1031,11 +890,7 @@ export default function AdminDashboard({
         cell: (ctx) => (
           <span className="font-semibold tabular-nums text-foreground">
             {formatINR(
-              Number(
-                (ctx.row.original as any).totalAmount ??
-                  (ctx.row.original as any).total ??
-                  0,
-              ),
+              Number((ctx.row.original as any).totalAmount ?? (ctx.row.original as any).total ?? 0),
             )}
           </span>
         ),
@@ -1058,9 +913,7 @@ export default function AdminDashboard({
         id: "orderStatus",
         header: "Fulfillment",
         accessorFn: (row) => row.orderStatus,
-        cell: (ctx) => (
-          <StatusBadge status={String(ctx.row.original.orderStatus || "PENDING")} />
-        ),
+        cell: (ctx) => <StatusBadge status={String(ctx.row.original.orderStatus || "PENDING")} />,
       },
       {
         id: "actions",
@@ -1081,9 +934,7 @@ export default function AdminDashboard({
     [onNavigateSection],
   );
 
-  const productPerformanceColumns = useMemo<
-    AdminColumnDef<ProductSalesRow>[]
-  >(
+  const productPerformanceColumns = useMemo<AdminColumnDef<ProductSalesRow>[]>(
     () => [
       {
         id: "product",
@@ -1120,9 +971,7 @@ export default function AdminDashboard({
         accessorFn: (row) => row.unitsSold,
         cell: (ctx) => (
           <span className="tabular-nums">
-            <strong className="font-semibold text-foreground">
-              {ctx.row.original.unitsSold}
-            </strong>{" "}
+            <strong className="font-semibold text-foreground">{ctx.row.original.unitsSold}</strong>{" "}
             units
           </span>
         ),
@@ -1144,14 +993,8 @@ export default function AdminDashboard({
         cell: (ctx) => {
           const totalStock = ctx.row.original.totalStock;
           const tone =
-            totalStock <= 0
-              ? "danger"
-              : totalStock <= lowStockThreshold
-                ? "warning"
-                : "success";
-          return (
-            <StatusBadge tone={tone} label={`${totalStock} in stock`} />
-          );
+            totalStock <= 0 ? "danger" : totalStock <= lowStockThreshold ? "warning" : "success";
+          return <StatusBadge tone={tone} label={`${totalStock} in stock`} />;
         },
       },
     ],
@@ -1168,9 +1011,7 @@ export default function AdminDashboard({
           const item = ctx.row.original;
           return (
             <div>
-              <div className="font-medium text-foreground">
-                {item.productName}
-              </div>
+              <div className="font-medium text-foreground">{item.productName}</div>
               <div className="text-xs text-muted-foreground">
                 {item.name || item.dimensions || item.packSize || "Standard"}
               </div>
@@ -1209,9 +1050,7 @@ export default function AdminDashboard({
               <strong
                 className={cn(
                   "font-semibold",
-                  qty <= 0
-                    ? "text-destructive"
-                    : "text-amber-600 dark:text-amber-400",
+                  qty <= 0 ? "text-destructive" : "text-amber-600 dark:text-amber-400",
                 )}
               >
                 {qty}
@@ -1229,10 +1068,7 @@ export default function AdminDashboard({
           ctx.row.original.stockQuantity <= 0 ? (
             <StatusBadge status="OUT_OF_STOCK" label="Out of Stock (0)" />
           ) : (
-            <StatusBadge
-              status="LOW_STOCK"
-              label={`Low Stock (<= ${lowStockThreshold})`}
-            />
+            <StatusBadge status="LOW_STOCK" label={`Low Stock (<= ${lowStockThreshold})`} />
           ),
       },
       {
@@ -1240,11 +1076,7 @@ export default function AdminDashboard({
         header: "Action",
         enableSorting: false,
         cell: () => (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => onNavigateSection("inventory")}
-          >
+          <Button type="button" size="sm" onClick={() => onNavigateSection("inventory")}>
             Restock
           </Button>
         ),
@@ -1253,9 +1085,7 @@ export default function AdminDashboard({
     [lowStockThreshold, onNavigateSection],
   );
 
-  const recentTransactionColumns = useMemo<
-    AdminColumnDef<RecentTransactionRow>[]
-  >(
+  const recentTransactionColumns = useMemo<AdminColumnDef<RecentTransactionRow>[]>(
     () => [
       {
         id: "paymentId",
@@ -1269,9 +1099,7 @@ export default function AdminDashboard({
                 {tx.paymentId || tx.id}
               </code>
               {tx.bankReference && (
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  UTR: {tx.bankReference}
-                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">UTR: {tx.bankReference}</div>
               )}
             </div>
           );
@@ -1296,9 +1124,7 @@ export default function AdminDashboard({
           return (
             <div>
               <div className="text-foreground">{tx.customerName}</div>
-              <div className="text-xs text-muted-foreground">
-                {tx.customerEmail}
-              </div>
+              <div className="text-xs text-muted-foreground">{tx.customerEmail}</div>
             </div>
           );
         },
@@ -1327,9 +1153,7 @@ export default function AdminDashboard({
         id: "status",
         header: "Status",
         accessorFn: (row) => row.status,
-        cell: (ctx) => (
-          <StatusBadge status={String(ctx.row.original.status || "PENDING")} />
-        ),
+        cell: (ctx) => <StatusBadge status={String(ctx.row.original.status || "PENDING")} />,
       },
       {
         id: "createdAt",
@@ -1351,21 +1175,13 @@ export default function AdminDashboard({
         id: "name",
         header: "Customer Name",
         accessorFn: (row) => row.name,
-        cell: (ctx) => (
-          <span className="font-medium text-foreground">
-            {ctx.row.original.name}
-          </span>
-        ),
+        cell: (ctx) => <span className="font-medium text-foreground">{ctx.row.original.name}</span>,
       },
       {
         id: "email",
         header: "Email Address",
         accessorFn: (row) => row.email,
-        cell: (ctx) => (
-          <span className="text-muted-foreground">
-            {ctx.row.original.email}
-          </span>
-        ),
+        cell: (ctx) => <span className="text-muted-foreground">{ctx.row.original.email}</span>,
       },
       {
         id: "phone",
@@ -1391,9 +1207,7 @@ export default function AdminDashboard({
         id: "status",
         header: "Status",
         accessorFn: (row) => row.status,
-        cell: (ctx) => (
-          <StatusBadge status={String(ctx.row.original.status || "ACTIVE")} />
-        ),
+        cell: (ctx) => <StatusBadge status={String(ctx.row.original.status || "ACTIVE")} />,
       },
       {
         id: "createdAt",
@@ -1409,10 +1223,7 @@ export default function AdminDashboard({
     [],
   );
 
-  const recentOrdersSlice = useMemo(
-    () => currentPeriodOrders.slice(0, 5),
-    [currentPeriodOrders],
-  );
+  const recentOrdersSlice = useMemo(() => currentPeriodOrders.slice(0, 5), [currentPeriodOrders]);
 
   const recentTransactionsSlice: RecentTransactionRow[] = useMemo(
     () => (dashboardStats?.recentTransactions || []).slice(0, 6),
@@ -1424,19 +1235,12 @@ export default function AdminDashboard({
     [dashboardStats],
   );
 
-  const revenueSparkline = useMemo(
-    () => chartBuckets.map((b) => b.revenue),
-    [chartBuckets],
-  );
+  const revenueSparkline = useMemo(() => chartBuckets.map((b) => b.revenue), [chartBuckets]);
 
-  const ordersSparkline = useMemo(
-    () => chartBuckets.map((b) => b.orderCount),
-    [chartBuckets],
-  );
+  const ordersSparkline = useMemo(() => chartBuckets.map((b) => b.orderCount), [chartBuckets]);
 
   const isChartEmpty =
-    chartBuckets.length === 0 ||
-    chartBuckets.every((b) => b.revenue === 0 && b.orderCount === 0);
+    chartBuckets.length === 0 || chartBuckets.every((b) => b.revenue === 0 && b.orderCount === 0);
 
   return (
     <div className="space-y-6">
@@ -1536,10 +1340,7 @@ export default function AdminDashboard({
             </Button>
           </div>
 
-          <div
-            className="flex flex-wrap items-center gap-2"
-            aria-label="Quick Actions"
-          >
+          <div className="flex flex-wrap items-center gap-2" aria-label="Quick Actions">
             <Button
               type="button"
               variant="ghost"
@@ -1599,10 +1400,7 @@ export default function AdminDashboard({
               data-testid="custom-start-date-input"
               className="h-8 w-auto bg-background text-sm"
             />
-            <label
-              htmlFor="custom-end-date"
-              className="text-xs font-medium text-muted-foreground"
-            >
+            <label htmlFor="custom-end-date" className="text-xs font-medium text-muted-foreground">
               To
             </label>
             <Input
@@ -1614,11 +1412,7 @@ export default function AdminDashboard({
               data-testid="custom-end-date-input"
               className="h-8 w-auto bg-background text-sm"
             />
-            <Button
-              type="submit"
-              size="sm"
-              data-testid="apply-custom-date-btn"
-            >
+            <Button type="submit" size="sm" data-testid="apply-custom-date-btn">
               Apply
             </Button>
           </form>
@@ -1657,12 +1451,8 @@ export default function AdminDashboard({
                     aria-hidden="true"
                   />
                   <div className="min-w-0 text-sm">
-                    <strong className="font-semibold text-foreground">
-                      {alert.title}:
-                    </strong>{" "}
-                    <span className="text-muted-foreground">
-                      {alert.message}
-                    </span>
+                    <strong className="font-semibold text-foreground">{alert.title}:</strong>{" "}
+                    <span className="text-muted-foreground">{alert.message}</span>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -1682,9 +1472,7 @@ export default function AdminDashboard({
                     variant="ghost"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
                     onClick={() =>
-                      setDismissedAlerts(
-                        (prev) => new Set([...prev, alert.dismissKey]),
-                      )
+                      setDismissedAlerts((prev) => new Set([...prev, alert.dismissKey]))
                     }
                     title="Dismiss alert"
                     aria-label="Dismiss alert"

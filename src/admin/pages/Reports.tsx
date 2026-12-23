@@ -198,9 +198,7 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
         accessorKey: "valuation",
         header: "Stock Valuation",
         cell: (ctx) => (
-          <span className="font-medium tabular-nums">
-            {formatINR(ctx.row.original.valuation)}
-          </span>
+          <span className="font-medium tabular-nums">{formatINR(ctx.row.original.valuation)}</span>
         ),
       },
       {
@@ -476,11 +474,19 @@ export default function AdminReports({ onNavigateSection }: AdminReportsProps = 
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>
-            All revenue, order, refund, customer, and inventory figures above are aggregated directly by PostgreSQL across the full database (Currency: {overview?.currency || "INR"}).
+            All revenue, order, refund, customer, and inventory figures above are aggregated
+            directly by PostgreSQL across the full database (Currency: {overview?.currency || "INR"}
+            ).
           </p>
           <ul className="list-disc space-y-1 pl-5 text-xs">
-            <li>Gross Revenue includes all non-cancelled orders; Net Revenue deducts completed refunds ({formatINR(refunds.totalRefundedAmount)}).</li>
-            <li>Catalog valuation reflects live variant unit prices multiplied by available stock across all non-archived SKUs.</li>
+            <li>
+              Gross Revenue includes all non-cancelled orders; Net Revenue deducts completed refunds
+              ({formatINR(refunds.totalRefundedAmount)}).
+            </li>
+            <li>
+              Catalog valuation reflects live variant unit prices multiplied by available stock
+              across all non-archived SKUs.
+            </li>
           </ul>
         </CardContent>
       </Card>

@@ -61,10 +61,9 @@ export function isAbortError(error: unknown): boolean {
       err.code === "EPIPE" ||
       err.message === "aborted" ||
       err.message === "The user aborted a request." ||
-      (typeof err.message === "string" && (
-        err.message.toLowerCase() === "aborted" ||
-        err.message.toLowerCase().includes("user aborted")
-      ))
+      (typeof err.message === "string" &&
+        (err.message.toLowerCase() === "aborted" ||
+          err.message.toLowerCase().includes("user aborted")))
     ) {
       return true;
     }
@@ -82,12 +81,16 @@ const originalConsoleError = console.error.bind(console);
 console.error = (...args: unknown[]) => {
   // Check if this error is an expected client abort or socket disconnect
   const isClientAbort = args.some(
-    (arg) => isAbortError(arg) || (typeof arg === "object" && arg !== null && isAbortError((arg as any).cause)),
+    (arg) =>
+      isAbortError(arg) ||
+      (typeof arg === "object" && arg !== null && isAbortError((arg as any).cause)),
   );
   if (isClientAbort) {
     // Record for consumeLastCapturedError so SSR can recognize the client cancellation without 500
     const abortArg = args.find(
-      (arg) => isAbortError(arg) || (typeof arg === "object" && arg !== null && isAbortError((arg as any).cause)),
+      (arg) =>
+        isAbortError(arg) ||
+        (typeof arg === "object" && arg !== null && isAbortError((arg as any).cause)),
     );
     if (abortArg) record(abortArg);
     return;

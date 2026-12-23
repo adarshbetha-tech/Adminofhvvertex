@@ -76,8 +76,7 @@ export function getStoredSession(): AdminUser | null {
     }
 
     const raw =
-      window.localStorage.getItem(STORAGE_KEY) ||
-      window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      window.localStorage.getItem(STORAGE_KEY) || window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return null;
     const user = JSON.parse(raw) as AdminUser;
     const role = String(user?.role || "").toUpperCase();
@@ -128,9 +127,7 @@ export async function fetchWithOtpTimeout(
   timeoutMs: number = OTP_REQUEST_TIMEOUT_MS,
 ): Promise<Response> {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeoutTimer = controller
-    ? setTimeout(() => controller.abort(), timeoutMs)
-    : null;
+  const timeoutTimer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     return await fetch(url, {
       ...init,
@@ -144,7 +141,9 @@ export async function fetchWithOtpTimeout(
 /**
  * Authenticates user against backend API and propagates email delivery / credential failures.
  */
-export async function loginUser(params: LoginParams): Promise<LoginResult & { challengeId?: string }> {
+export async function loginUser(
+  params: LoginParams,
+): Promise<LoginResult & { challengeId?: string }> {
   const rawId = params.email || params.username || params.identifier || "";
   const cleanIdentifier = String(rawId).trim().toLowerCase();
   const rawPw = params.password || "";
@@ -181,9 +180,9 @@ export async function loginUser(params: LoginParams): Promise<LoginResult & { ch
 
     const err = new Error(
       data?.error ||
-      (res.ok
-        ? "Verification challenge could not be created. Please try again."
-        : "Incorrect email or password"),
+        (res.ok
+          ? "Verification challenge could not be created. Please try again."
+          : "Incorrect email or password"),
     ) as Error & { status?: number; code?: string };
     err.status = res.status || 401;
     err.code = res.ok ? "AUTH_CHALLENGE_FAILED" : "INVALID_CREDENTIALS";
@@ -195,7 +194,8 @@ export async function loginUser(params: LoginParams): Promise<LoginResult & { ch
     const err = new Error(
       backendErr?.name === "AbortError"
         ? "Sending the verification code timed out. Please try again in a moment."
-        : backendErr?.message || "Unable to reach the authentication service. Please check your connection.",
+        : backendErr?.message ||
+            "Unable to reach the authentication service. Please check your connection.",
     ) as Error & { status?: number; code?: string };
     err.status = 503;
     err.code = backendErr?.name === "AbortError" ? "OTP_TIMEOUT" : "NETWORK_ERROR";
@@ -304,9 +304,9 @@ export async function getCurrentUser(): Promise<SessionVerificationResult> {
     const status = res.status === 403 ? 403 : 401;
     const err = new Error(
       data?.error ||
-      (status === 403
-        ? "Forbidden: Administrator access required."
-        : "Unauthenticated. Please sign in."),
+        (status === 403
+          ? "Forbidden: Administrator access required."
+          : "Unauthenticated. Please sign in."),
     ) as Error & { status?: number; code?: string };
     err.status = status;
     err.code = status === 403 ? "FORBIDDEN" : "UNAUTHORIZED";
@@ -383,7 +383,9 @@ export async function requestPasswordReset({ email }: { email: string }): Promis
   challengeId?: string | undefined;
   emailMasked?: string | undefined;
 }> {
-  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanEmail = String(email || "")
+    .trim()
+    .toLowerCase();
   try {
     const res = await fetchWithOtpTimeout("/api/auth/forgot-password", {
       method: "POST",
@@ -398,8 +400,7 @@ export async function requestPasswordReset({ email }: { email: string }): Promis
         challengeId: data.challengeId,
         emailMasked: data.emailMasked,
         message:
-          data.message ||
-          "If an account matches this email, a password reset code has been sent.",
+          data.message || "If an account matches this email, a password reset code has been sent.",
       };
     }
     const err = new Error(data?.error || "Password reset request failed.") as Error & {

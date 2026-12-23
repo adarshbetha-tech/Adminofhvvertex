@@ -56,12 +56,18 @@ export interface ResendConfig {
 }
 
 export function extractEmailDomain(rawFrom: string): string {
-  const trimmed = (rawFrom || "").trim().replace(/^["']|["']$/g, "").trim();
+  const trimmed = (rawFrom || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
   const bracketMatch = trimmed.match(/<([^>]+)>/);
   const emailPart = (bracketMatch?.[1] || trimmed).trim();
   const atIdx = emailPart.lastIndexOf("@");
   if (atIdx === -1) return "";
-  return emailPart.slice(atIdx + 1).trim().toLowerCase();
+  return emailPart
+    .slice(atIdx + 1)
+    .trim()
+    .toLowerCase();
 }
 
 export function resolveConfiguredEmailProviderMode(): "resend" | "smtp" | "auto" {
@@ -110,15 +116,18 @@ function validateResendProviderConfig(providerMode: "resend" | "smtp" | "auto"):
 export function getResendConfig(): ResendConfig | null {
   loadLocalEnv();
   let apiKey = (getEnvVar("RESEND_API_KEY") || "").trim();
-  if ((apiKey.startsWith('"') && apiKey.endsWith('"')) || (apiKey.startsWith("'") && apiKey.endsWith("'"))) {
+  if (
+    (apiKey.startsWith('"') && apiKey.endsWith('"')) ||
+    (apiKey.startsWith("'") && apiKey.endsWith("'"))
+  ) {
     apiKey = apiKey.slice(1, -1).trim();
   }
   if (!apiKey) return null;
-  let from = (
-    getEnvVar("RESEND_FROM") ||
-    "HV VERTEX <hr@hvvertex.in>"
-  ).trim();
-  if ((from.startsWith('"') && from.endsWith('"')) || (from.startsWith("'") && from.endsWith("'"))) {
+  let from = (getEnvVar("RESEND_FROM") || "HV VERTEX <hr@hvvertex.in>").trim();
+  if (
+    (from.startsWith('"') && from.endsWith('"')) ||
+    (from.startsWith("'") && from.endsWith("'"))
+  ) {
     from = from.slice(1, -1).trim();
   }
   return { apiKey, from };
@@ -299,9 +308,7 @@ export function getEmailProviderStatus(): {
     providerMode,
     activeProvider,
     resendConfigured: Boolean(resend),
-    resendFrom: resend
-      ? resend.from
-      : (getEnvVar("RESEND_FROM") || "HV VERTEX <hr@hvvertex.in>"),
+    resendFrom: resend ? resend.from : getEnvVar("RESEND_FROM") || "HV VERTEX <hr@hvvertex.in>",
     smtpConfigured: Boolean(smtp.host),
     smtpHost: smtp.host || "none",
     smtpQuotaCircuitBreakerActive: isCb,
@@ -377,14 +384,8 @@ export function getSmtpTimeouts(): {
       "SMTP_CONNECTION_TIMEOUT_MS",
       SMTP_CONNECTION_TIMEOUT_MS,
     ),
-    greetingTimeoutMs: parsePositiveTimeoutMs(
-      "SMTP_GREETING_TIMEOUT_MS",
-      SMTP_GREETING_TIMEOUT_MS,
-    ),
-    socketTimeoutMs: parsePositiveTimeoutMs(
-      "SMTP_SOCKET_TIMEOUT_MS",
-      SMTP_SOCKET_TIMEOUT_MS,
-    ),
+    greetingTimeoutMs: parsePositiveTimeoutMs("SMTP_GREETING_TIMEOUT_MS", SMTP_GREETING_TIMEOUT_MS),
+    socketTimeoutMs: parsePositiveTimeoutMs("SMTP_SOCKET_TIMEOUT_MS", SMTP_SOCKET_TIMEOUT_MS),
   };
 }
 
@@ -678,10 +679,7 @@ export function orderSmtpAddresses(
   const ipv6 = unique.filter((entry) => entry.family === 6);
   const ipv4 = unique.filter((entry) => entry.family === 4);
 
-  const startWithIpv6 =
-    preferIpv6 && ipv6.length > 0
-      ? true
-      : unique[0]?.family === 6;
+  const startWithIpv6 = preferIpv6 && ipv6.length > 0 ? true : unique[0]?.family === 6;
 
   const primary = startWithIpv6 ? ipv6 : ipv4;
   const secondary = startWithIpv6 ? ipv4 : ipv6;
@@ -807,8 +805,7 @@ export function connectSmtpSocketWithOsLookup(
 
         if (index >= ordered.length) {
           const allFast =
-            failures.length > 0 &&
-            failures.every((f) => FAST_CONNECTION_FAILURE_CODES.has(f.code));
+            failures.length > 0 && failures.every((f) => FAST_CONNECTION_FAILURE_CODES.has(f.code));
           const finalCode = allFast
             ? failures[0]!.code
             : failures.some((f) => f.code === "ETIMEDOUT")
@@ -948,9 +945,7 @@ export function getTransporterCacheKey(opts: {
 /**
  * Returns the alternate SMTP port/TLS pair for pre-auth connection recovery (587 <-> 465).
  */
-export function getAlternateSmtpTarget(
-  port: number,
-): { port: number; secure: boolean } | null {
+export function getAlternateSmtpTarget(port: number): { port: number; secure: boolean } | null {
   if (port === 587) {
     return { port: 465, secure: true };
   }
@@ -984,13 +979,21 @@ export function isPreAuthConnectionFailure(err: unknown): boolean {
     stage?: unknown;
   };
 
-  const code = String(errObj.code ?? "").toUpperCase().trim();
-  const errno = String(errObj.errno ?? "").toUpperCase().trim();
-  const command = String(errObj.command ?? "").toUpperCase().trim();
+  const code = String(errObj.code ?? "")
+    .toUpperCase()
+    .trim();
+  const errno = String(errObj.errno ?? "")
+    .toUpperCase()
+    .trim();
+  const command = String(errObj.command ?? "")
+    .toUpperCase()
+    .trim();
   const rawMessage = String(errObj.message ?? "");
   const message = rawMessage.toLowerCase();
   const response = String(errObj.response ?? "").toLowerCase();
-  const stage = String(errObj.stage ?? "").toLowerCase().trim();
+  const stage = String(errObj.stage ?? "")
+    .toLowerCase()
+    .trim();
   const responseCode =
     typeof errObj.responseCode === "number"
       ? errObj.responseCode
@@ -1062,9 +1065,7 @@ export function buildSmtpTransportOptions(
 ) {
   const effectiveConnectHost = connectHost || config.host;
   const isHostname = Boolean(config.host && net.isIP(config.host) === 0);
-  const usesHostnameConnect = Boolean(
-    effectiveConnectHost && net.isIP(effectiveConnectHost) === 0,
-  );
+  const usesHostnameConnect = Boolean(effectiveConnectHost && net.isIP(effectiveConnectHost) === 0);
   const tlsOptions: { servername?: string; minVersion?: "TLSv1.2" } = {};
   if (isHostname) {
     tlsOptions.servername = config.host;
@@ -1219,7 +1220,8 @@ export async function sendViaResend(options: TransactionalEmailInput): Promise<E
     if (!response.ok) {
       const isQuota = response.status === 429 || isQuotaExceededError(data?.message);
       const senderDomain = extractEmailDomain(from) || "hvvertex.in";
-      let detailedError = data?.message || data?.name || response.statusText || `HTTP ${response.status} error`;
+      let detailedError =
+        data?.message || data?.name || response.statusText || `HTTP ${response.status} error`;
       if (response.status === 403 && detailedError.toLowerCase().includes("domain")) {
         detailedError += ` (Ensure domain ${senderDomain} is verified at https://resend.com/domains, or use RESEND_FROM="HV VERTEX <onboarding@resend.dev>" to send test emails to your Resend account email)`;
       }
@@ -1285,9 +1287,7 @@ export async function sendViaSmtp(options: TransactionalEmailInput): Promise<Ema
 
   const config = getSmtpConfig();
   const resolvedHost =
-    !customTransporter && config.forceIpv4
-      ? await resolveSmtpHostIpv4(config.host)
-      : config.host;
+    !customTransporter && config.forceIpv4 ? await resolveSmtpHostIpv4(config.host) : config.host;
   let activePort = config.port;
   let activeSecure = config.secure;
   const transporter = getTransporter(resolvedHost, {
@@ -1600,9 +1600,7 @@ export async function verifySmtpConnection(): Promise<{
   }
 
   const resolvedHost =
-    !customTransporter && config.forceIpv4
-      ? await resolveSmtpHostIpv4(config.host)
-      : config.host;
+    !customTransporter && config.forceIpv4 ? await resolveSmtpHostIpv4(config.host) : config.host;
   const transporter = getTransporter(resolvedHost);
   if (!transporter) {
     return { configured: true, connected: false, error: "Could not create SMTP transporter." };
@@ -2115,4 +2113,3 @@ export async function sendQuotationNotificationEmail(options: {
 
 // Log active email provider mode and validate Resend config at server startup
 getEmailProviderStatus();
-

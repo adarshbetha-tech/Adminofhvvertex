@@ -33,6 +33,9 @@ import {
   SECURITY_HEADERS,
   isAllowedOrigin,
   createOptionsPreflightResponse,
+  validateCookieCsrfRequest,
+  buildStandardRequestFromNode as buildSharedStandardRequestFromNode,
+  resolveNodeRequestProtocol,
   getClientIp,
   logAndSanitizeError,
 } from "./middleware/authMiddleware";
@@ -42,6 +45,7 @@ import * as orderRepo from "./db/repositories/orderRepository";
 import * as paymentRepo from "./db/repositories/paymentRepository";
 import { handleCatalogFetchApi } from "./catalogApi";
 import { handleInventoryFetchApi } from "./inventoryApi";
+import { safeDecodeURIComponent } from "../lib/urlSafety";
 import { handleAddressAuditFetchApi } from "./addressAuditApi";
 import { handlePaymentsFetchApi } from "./paymentsApi";
 
@@ -717,9 +721,7 @@ export function buildSessionCookieHeader(
   return `vertex_admin_session_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}${isHttps ? "; Secure" : ""}`;
 }
 
-export function buildClearSessionCookieHeader(
-  reqOrRequest?: Request | IncomingMessage,
-): string {
+export function buildClearSessionCookieHeader(reqOrRequest?: Request | IncomingMessage): string {
   const isProd = (process.env["NODE_ENV"] || "").toLowerCase().trim() === "production";
   let isHttps = isProd;
   if (!isHttps && reqOrRequest) {
@@ -753,18 +755,25 @@ function sanitizeCustomerPatchPayload(rawBody: any): {
   if (typeof rawBody.name === "string") patch.name = rawBody.name;
   if (typeof rawBody.fullName === "string") patch.fullName = rawBody.fullName;
   if (typeof rawBody.phone === "string") patch.phone = rawBody.phone;
-  if (typeof rawBody.company === "string" || rawBody.company === null) patch.company = rawBody.company ?? "";
-  if (typeof rawBody.companyName === "string" || rawBody.companyName === null) patch.companyName = rawBody.companyName ?? "";
-  if (typeof rawBody.gstin === "string" || rawBody.gstin === null) patch.gstin = rawBody.gstin ?? "";
+  if (typeof rawBody.company === "string" || rawBody.company === null)
+    patch.company = rawBody.company ?? "";
+  if (typeof rawBody.companyName === "string" || rawBody.companyName === null)
+    patch.companyName = rawBody.companyName ?? "";
+  if (typeof rawBody.gstin === "string" || rawBody.gstin === null)
+    patch.gstin = rawBody.gstin ?? "";
   if (rawBody.role !== undefined) {
-    const normalizedRole = String(rawBody.role || "").trim().toUpperCase();
+    const normalizedRole = String(rawBody.role || "")
+      .trim()
+      .toUpperCase();
     if (!["CUSTOMER", "ADMIN", "SUPER_ADMIN"].includes(normalizedRole)) {
       return { patch: {}, error: "Invalid role value." };
     }
     patch.role = normalizedRole as NonNullable<userRepo.UpdateUserProfileInput["role"]>;
   }
   if (rawBody.status !== undefined) {
-    const normalizedStatus = String(rawBody.status || "").trim().toUpperCase();
+    const normalizedStatus = String(rawBody.status || "")
+      .trim()
+      .toUpperCase();
     if (!["ACTIVE", "INACTIVE", "SUSPENDED"].includes(normalizedStatus)) {
       return { patch: {}, error: "Invalid status value." };
     }
@@ -824,8 +833,7 @@ async function applyCustomerPatchWithRbac(
     patch.isActive === false ||
     updated.status === "SUSPENDED" ||
     updated.isActive === false;
-  const isRoleDowngrade =
-    (CUSTOMER_ROLE_RANK[nextRole] ?? 0) < (CUSTOMER_ROLE_RANK[prevRole] ?? 0);
+  const isRoleDowngrade = (CUSTOMER_ROLE_RANK[nextRole] ?? 0) < (CUSTOMER_ROLE_RANK[prevRole] ?? 0);
 
   if (isSuspended || isRoleDowngrade) {
     await sessionRepo.deleteUserSessions(target.id).catch(() => {});
@@ -885,6 +893,16 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
     return true;
   }
 
+  const csrfCheck = validateCookieCsrfRequest(req);
+  if (!csrfCheck.allowed) {
+    res.writeHead(csrfCheck.status, {
+      ...corsHeaders,
+      "Content-Type": "application/json; charset=utf-8",
+    });
+    res.end(JSON.stringify({ success: false, error: csrfCheck.error }));
+    return true;
+  }
+
   const isClientDisconnected = () => {
     return Boolean(
       res.writableEnded ||
@@ -893,7 +911,7 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
       res.socket?.destroyed ||
       req.socket?.destroyed ||
       (res.socket && !res.socket.writable) ||
-      (!req.readableEnded && (req.destroyed || Boolean((req as any).aborted)))
+      (!req.readableEnded && (req.destroyed || Boolean((req as any).aborted))),
     );
   };
 
@@ -966,9 +984,7 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
     });
   };
 
-  const forwardToWebHandler = (
-    handler: (req: Request) => Promise<Response | null>,
-  ) => {
+  const forwardToWebHandler = (handler: (req: Request) => Promise<Response | null>) => {
     readRawBody(async (err, bodyStr) => {
       if (err) {
         if (!isAbortError(err) && !isClientDisconnected()) {
@@ -977,19 +993,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
         return;
       }
       try {
-        const fullUrl = `http://${req.headers.host || "localhost"}${rawUrl}`;
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(req.headers)) {
-          if (v) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
-        }
-        const reqInit: RequestInit = {
-          method: req.method || "GET",
-          headers,
-        };
-        if (req.method !== "GET" && req.method !== "HEAD" && bodyStr) {
-          reqInit.body = bodyStr;
-        }
-        const webReq = new Request(fullUrl, reqInit);
+        const webReq = buildSharedStandardRequestFromNode(req, {
+          urlPath: rawUrl || "/",
+          defaultHost: "localhost:3001",
+          body: req.method !== "GET" && req.method !== "HEAD" && bodyStr ? bodyStr : undefined,
+        });
         const resp = await handler(webReq);
         if (isClientDisconnected()) {
           return;
@@ -1057,12 +1065,9 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
   // 0a. Email Service Health & Status Check
   if (pathname === "/api/health/email" && req.method === "GET") {
     (async () => {
-      const headers = new Headers();
-      for (const [k, v] of Object.entries(req.headers)) {
-        if (Array.isArray(v)) v.forEach((val) => headers.append(k, val));
-        else if (v !== undefined) headers.set(k, v);
-      }
-      const standardReq = new Request(`http://${req.headers.host || "localhost:3000"}${req.url}`, { method: "GET", headers });
+      const standardReq = buildSharedStandardRequestFromNode(req, {
+        defaultHost: "localhost:3001",
+      });
       const auth = await requireAdmin(standardReq);
       if (!auth.authenticated) {
         sendJson(200, { status: "ok" });
@@ -1078,16 +1083,9 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
   if (pathname === "/api/admin/dashboard-stats" && req.method === "GET") {
     (async () => {
       try {
-        const fullUrl = `http://${req.headers.host || "localhost:3000"}${req.url}`;
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(req.headers)) {
-          if (Array.isArray(v)) {
-            v.forEach((val) => headers.append(k, val));
-          } else if (v !== undefined) {
-            headers.set(k, v);
-          }
-        }
-        const standardReq = new Request(fullUrl, { method: "GET", headers });
+        const standardReq = buildSharedStandardRequestFromNode(req, {
+          defaultHost: "localhost:3001",
+        });
         const auth = await requireAdmin(standardReq);
         if (!auth.authenticated) {
           sendJson(auth.status, { success: false, error: auth.error });
@@ -1096,7 +1094,10 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
         const stats = await orderRepo.getDashboardStatsAdmin();
         sendJson(200, { success: true, ...stats });
       } catch (err: any) {
-        sendJson(500, { success: false, error: logAndSanitizeError("OrdersApi", err, "Failed to load dashboard statistics.") });
+        sendJson(500, {
+          success: false,
+          error: logAndSanitizeError("OrdersApi", err, "Failed to load dashboard statistics."),
+        });
       }
     })();
     return true;
@@ -1184,18 +1185,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
       return true;
     }
 
-    const buildStandardRequestFromNode = (nodeReq: IncomingMessage, urlPath: string): Request => {
-      const headers = new Headers();
-      for (const [k, v] of Object.entries(nodeReq.headers)) {
-        if (Array.isArray(v)) {
-          v.forEach((val) => headers.append(k, val));
-        } else if (v !== undefined) {
-          headers.set(k, v);
-        }
-      }
-      const fullUrl = `http://${nodeReq.headers.host || "localhost:3001"}${nodeReq.url || urlPath}`;
-      return new Request(fullUrl, { method: nodeReq.method || "GET", headers });
-    };
+    const buildStandardRequestFromNode = (nodeReq: IncomingMessage, urlPath: string): Request =>
+      buildSharedStandardRequestFromNode(nodeReq, {
+        urlPath: nodeReq.url || urlPath,
+        defaultHost: "localhost:3001",
+      });
 
     if (pathname === "/api/auth/me" && req.method === "GET") {
       (async () => {
@@ -1206,9 +1200,16 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
             sendJson(auth.status, { success: false, error: auth.error });
             return;
           }
-          sendJson(200, { success: true, user: sanitizeUser(auth.user), session: sanitizeSessionInfo(auth.session) });
+          sendJson(200, {
+            success: true,
+            user: sanitizeUser(auth.user),
+            session: sanitizeSessionInfo(auth.session),
+          });
         } catch (err: unknown) {
-          sendJson(500, { success: false, error: logAndSanitizeError("OrdersApi", err, "Internal server error.") });
+          sendJson(500, {
+            success: false,
+            error: logAndSanitizeError("OrdersApi", err, "Internal server error."),
+          });
         }
       })();
       return true;
@@ -1348,7 +1349,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
             } catch (handlerErr: unknown) {
               sendJson(500, {
                 success: false,
-                error: logAndSanitizeError("AuthChangePassword", handlerErr, "Failed to update password."),
+                error: logAndSanitizeError(
+                  "AuthChangePassword",
+                  handlerErr,
+                  "Failed to update password.",
+                ),
               });
             }
           });
@@ -1370,16 +1375,9 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
   if (pathname.startsWith("/api/customers")) {
     (async () => {
       try {
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(req.headers)) {
-          if (Array.isArray(v)) {
-            v.forEach((val) => headers.append(k, val));
-          } else if (v !== undefined) {
-            headers.set(k, v);
-          }
-        }
-        const fullUrl = `http://${req.headers.host || "localhost:3000"}${req.url}`;
-        const standardReq = new Request(fullUrl, { method: req.method || "GET", headers });
+        const standardReq = buildSharedStandardRequestFromNode(req, {
+          defaultHost: "localhost:3001",
+        });
         const auth = await requireAdmin(standardReq);
         if (!auth.authenticated) {
           sendJson(auth.status, { success: false, error: auth.error });
@@ -1390,7 +1388,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
           .replace(/^\/api\/customers\/?/, "")
           .split("/")
           .filter(Boolean);
-        const customerId = custParts[0] ? decodeURIComponent(custParts[0]) : null;
+        const customerId = custParts[0] ? safeDecodeURIComponent(custParts[0]) : null;
+        if (custParts[0] && customerId === null) {
+          sendJson(400, { success: false, error: "Invalid customer ID encoding." });
+          return;
+        }
 
         if (req.method === "GET") {
           if (customerId) {
@@ -1412,8 +1414,7 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
 
         if (req.method === "PATCH" && customerId) {
           readBodyJson(async (err, body) => {
-            if (err)
-              return sendJson(400, { success: false, error: "Invalid JSON payload." });
+            if (err) return sendJson(400, { success: false, error: "Invalid JSON payload." });
             try {
               const result = await applyCustomerPatchWithRbac(customerId, body, auth);
               sendJson(result.status, result.payload);
@@ -1429,7 +1430,10 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
 
         sendJson(405, { success: false, error: "Method not allowed on /api/customers" });
       } catch (err: unknown) {
-        sendJson(500, { success: false, error: logAndSanitizeError("OrdersApi", err, "Internal server error.") });
+        sendJson(500, {
+          success: false,
+          error: logAndSanitizeError("OrdersApi", err, "Internal server error."),
+        });
       }
     })();
     return true;
@@ -1441,18 +1445,18 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
       .replace(/^\/api\/orders\/?/, "")
       .split("/")
       .filter(Boolean);
-    const orderId = parts[0] ? decodeURIComponent(parts[0]) : null;
+    const orderId = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    if (parts[0] && orderId === null) {
+      sendJson(400, { success: false, error: "Invalid order ID encoding." });
+      return true;
+    }
 
     if (req.method === "GET") {
       (async () => {
         try {
-          const headers = new Headers();
-          for (const [k, v] of Object.entries(req.headers)) {
-            if (Array.isArray(v)) v.forEach((val) => headers.append(k, val));
-            else if (v !== undefined) headers.set(k, v);
-          }
-          const fullUrl = `http://${req.headers.host || "localhost:3001"}${req.url}`;
-          const standardReq = new Request(fullUrl, { method: "GET", headers });
+          const standardReq = buildSharedStandardRequestFromNode(req, {
+            defaultHost: "localhost:3001",
+          });
 
           const auth = await requireAdmin(standardReq);
           if (!auth.authenticated) {
@@ -1504,7 +1508,10 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
             },
           });
         } catch (err: unknown) {
-          sendJson(500, { success: false, error: logAndSanitizeError("OrdersApi", err, "Failed to retrieve orders.") });
+          sendJson(500, {
+            success: false,
+            error: logAndSanitizeError("OrdersApi", err, "Failed to retrieve orders."),
+          });
         }
       })();
       return true;
@@ -1512,21 +1519,16 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
 
     if (req.method === "POST") {
       (async () => {
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(req.headers)) {
-          if (Array.isArray(v)) v.forEach((val) => headers.append(k, val));
-          else if (v !== undefined) headers.set(k, v);
-        }
-        const fullUrl = `http://${req.headers.host || "localhost:3001"}${req.url}`;
-        const standardReq = new Request(fullUrl, { method: "POST", headers });
+        const standardReq = buildSharedStandardRequestFromNode(req, {
+          defaultHost: "localhost:3001",
+        });
         const auth = await requireAdmin(standardReq);
         if (!auth.authenticated) {
           sendJson(auth.status, { success: false, error: auth.error });
           return;
         }
         readBodyJson(async (err, body) => {
-          if (err)
-            return sendJson(400, { success: false, error: "Invalid JSON payload." });
+          if (err) return sendJson(400, { success: false, error: "Invalid JSON payload." });
           const result = await handleCreateOrderAsync(body);
           if (!result.success) {
             sendJson(result.error?.includes("Duplicate") ? 409 : 400, result);
@@ -1541,16 +1543,9 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
     if (req.method === "PATCH" && orderId) {
       (async () => {
         try {
-          const headers = new Headers();
-          for (const [k, v] of Object.entries(req.headers)) {
-            if (Array.isArray(v)) {
-              v.forEach((val) => headers.append(k, val));
-            } else if (v !== undefined) {
-              headers.set(k, v);
-            }
-          }
-          const fullUrl = `http://${req.headers.host || "localhost:3000"}${req.url}`;
-          const standardReq = new Request(fullUrl, { method: req.method || "GET", headers });
+          const standardReq = buildSharedStandardRequestFromNode(req, {
+            defaultHost: "localhost:3001",
+          });
           const auth = await requireAdmin(standardReq);
           if (!auth.authenticated) {
             sendJson(auth.status, { success: false, error: auth.error });
@@ -1576,7 +1571,7 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
                     actorRole: auth.user.role,
                     details: body,
                   })
-                  .catch(() => { });
+                  .catch(() => {});
                 sendJson(200, dbPatch);
                 return;
               }
@@ -1596,7 +1591,10 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
             }
           });
         } catch (err: unknown) {
-          sendJson(500, { success: false, error: logAndSanitizeError("OrdersApi", err, "Internal server error.") });
+          sendJson(500, {
+            success: false,
+            error: logAndSanitizeError("OrdersApi", err, "Internal server error."),
+          });
         }
       })();
       return true;
@@ -1629,6 +1627,17 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
 
   if (request.method === "OPTIONS") {
     return createOptionsPreflightResponse(request);
+  }
+
+  const csrfCheck = validateCookieCsrfRequest(request);
+  if (!csrfCheck.allowed) {
+    return new Response(JSON.stringify({ success: false, error: csrfCheck.error }), {
+      status: csrfCheck.status,
+      headers: {
+        ...getCorsHeaders(request),
+        "Content-Type": "application/json; charset=utf-8",
+      },
+    });
   }
 
   void verifyAdminDatabaseStartup({ logOnly: true });
@@ -1680,7 +1689,10 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       const stats = await orderRepo.getDashboardStatsAdmin();
       return jsonResponse(200, { success: true, ...stats });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("OrdersApi", err, "Failed to load dashboard statistics.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("OrdersApi", err, "Failed to load dashboard statistics."),
+      });
     }
   }
 
@@ -1758,11 +1770,7 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       try {
         const body = await request.json();
         const res = await handleLoginStep1(body, clientIp);
-        const statusCode = res.success
-          ? 200
-          : res.error?.includes("Administrator")
-            ? 403
-            : 401;
+        const statusCode = res.success ? 200 : res.error?.includes("Administrator") ? 403 : 401;
         return jsonResponse(statusCode, res);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
@@ -1779,14 +1787,10 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
         const res = await handleVerify2Fa(body);
         const headers = res.token
           ? {
-            "Set-Cookie": buildSessionCookieHeader(res.token, request),
-          }
+              "Set-Cookie": buildSessionCookieHeader(res.token, request),
+            }
           : undefined;
-        const statusCode = res.success
-          ? 200
-          : res.error?.includes("Administrator")
-            ? 403
-            : 401;
+        const statusCode = res.success ? 200 : res.error?.includes("Administrator") ? 403 : 401;
         return jsonResponse(statusCode, res, headers);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
@@ -1807,10 +1811,7 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       }
     }
 
-    if (
-      url.pathname === "/api/auth/logout" &&
-      request.method === "POST"
-    ) {
+    if (url.pathname === "/api/auth/logout" && request.method === "POST") {
       const headerOrCookieToken = extractToken(request) || "";
       let bodyToken = "";
       try {
@@ -1899,7 +1900,10 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       .replace(/^\/api\/customers\/?/, "")
       .split("/")
       .filter(Boolean);
-    const customerId = custParts[0] ? decodeURIComponent(custParts[0]) : null;
+    const customerId = custParts[0] ? safeDecodeURIComponent(custParts[0]) : null;
+    if (custParts[0] && customerId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid customer ID encoding." });
+    }
 
     if (request.method === "GET") {
       try {
@@ -1948,7 +1952,10 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       .replace(/^\/api\/orders\/?/, "")
       .split("/")
       .filter(Boolean);
-    const orderId = parts[0] ? decodeURIComponent(parts[0]) : null;
+    const orderId = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    if (parts[0] && orderId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid order ID encoding." });
+    }
 
     if (request.method === "GET") {
       const auth = await requireAdmin(request);
@@ -2045,7 +2052,7 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
               actorRole: auth.user.role,
               details: body,
             })
-            .catch(() => { });
+            .catch(() => {});
           return jsonResponse(200, dbPatch);
         }
         if (dbPatch.error && dbPatch.error.includes("Cannot cancel")) {

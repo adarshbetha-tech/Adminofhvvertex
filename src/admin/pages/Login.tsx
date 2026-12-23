@@ -76,7 +76,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
     // Enforce mandatory Two-Step Verification
     if (!twoFactorEnabled) {
       setTwoFactorError(
-        "Two-step verification is required for Admin Portal access. Please enable it to continue."
+        "Two-step verification is required for Admin Portal access. Please enable it to continue.",
       );
       return;
     }
@@ -355,7 +355,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                           setTwoFactorEnabled(val);
                           if (!val) {
                             setTwoFactorError(
-                              "Two-step verification is required for Admin Portal access. Please enable it to continue."
+                              "Two-step verification is required for Admin Portal access. Please enable it to continue.",
                             );
                           } else {
                             setTwoFactorError(null);
@@ -427,8 +427,8 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                   {useRecoveryCode
                     ? "Enter your recovery key."
                     : emailMasked
-                    ? `Enter the 6-digit verification code sent to ${emailMasked}.`
-                    : "Enter the 6-digit verification code sent to your administrator email."}
+                      ? `Enter the 6-digit verification code sent to ${emailMasked}.`
+                      : "Enter the 6-digit verification code sent to your administrator email."}
                 </div>
 
                 {resendNotice && (
@@ -531,8 +531,8 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                       {resendCooldown > 0
                         ? `Resend code in ${resendCooldown}s`
                         : resending
-                        ? "Sending new code..."
-                        : "Didn't receive code? Resend OTP"}
+                          ? "Sending new code..."
+                          : "Didn't receive code? Resend OTP"}
                     </button>
                   )}
 
@@ -603,7 +603,9 @@ export default function Login({ onLoginSuccess }: LoginProps) {
                         maxLength={6}
                         placeholder="000000"
                         value={resetCode}
-                        onChange={(e) => setResetCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        onChange={(e) =>
+                          setResetCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
                         required
                       />
                     </div>

@@ -5,6 +5,7 @@ import * as userRepo from "./db/repositories/userRepository";
 import { findSessionByTokenHash, touchSession } from "./db/repositories/sessionRepository";
 import { sha256 } from "./crypto";
 import { sanitizeUser } from "./authServerApi";
+import { safeDecodeURIComponent } from "../lib/urlSafety";
 import {
   requireAdmin,
   createAuthErrorResponse,
@@ -12,6 +13,7 @@ import {
   CORS_HEADERS,
   isAllowedOrigin,
   createOptionsPreflightResponse,
+  validateCookieCsrfRequest,
   logAndSanitizeError,
 } from "./middleware/authMiddleware";
 
@@ -55,13 +57,19 @@ export async function verifyAdminRequest(request: Request): Promise<{
 /**
  * Resolves customer identity from Bearer token, custom headers, or query parameters.
  */
-export async function getCustomerIdentity(request: Request, fallbackId?: string, fallbackEmail?: string): Promise<{
+export async function getCustomerIdentity(
+  request: Request,
+  fallbackId?: string,
+  fallbackEmail?: string,
+): Promise<{
   userId?: string | undefined;
   email?: string | undefined;
   role?: string | undefined;
 }> {
-  const authHeader = request.headers.get("Authorization") || request.headers.get("authorization") || "";
-  const headerUserId = request.headers.get("X-User-Id") || request.headers.get("X-Customer-Id") || "";
+  const authHeader =
+    request.headers.get("Authorization") || request.headers.get("authorization") || "";
+  const headerUserId =
+    request.headers.get("X-User-Id") || request.headers.get("X-Customer-Id") || "";
   const headerEmail = request.headers.get("X-Customer-Email") || "";
 
   if (authHeader.startsWith("Bearer ") || authHeader.startsWith("bearer ")) {
@@ -107,9 +115,15 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       return createAuthErrorResponse(auth, request);
     }
 
-    const parts = pathname.replace(/^\/api\/addresses\/?/, "").split("/").filter(Boolean);
-    const addressId = parts[0] ? decodeURIComponent(parts[0]) : null;
-    const subAction = parts[1] ? decodeURIComponent(parts[1]) : null;
+    const parts = pathname
+      .replace(/^\/api\/addresses\/?/, "")
+      .split("/")
+      .filter(Boolean);
+    const addressId = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    const subAction = parts[1] ? safeDecodeURIComponent(parts[1]) : null;
+    if ((parts[0] && addressId === null) || (parts[1] && subAction === null)) {
+      return jsonResponse(400, { success: false, error: "Invalid URL parameter." }, request);
+    }
 
     // GET /api/addresses or GET /api/addresses/:id
     if (request.method === "GET") {
@@ -121,10 +135,26 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       if (auth.user.role !== "ADMIN" && auth.user.role !== "SUPER_ADMIN") {
         // IDOR Protection: Customers may retrieve ONLY their own addresses
         if (qUserId && qUserId !== auth.user.id) {
-          return jsonResponse(403, { success: false, error: "Access denied. You do not have permission to view another customer's addresses." }, request);
+          return jsonResponse(
+            403,
+            {
+              success: false,
+              error:
+                "Access denied. You do not have permission to view another customer's addresses.",
+            },
+            request,
+          );
         }
         if (qEmail && qEmail.trim().toLowerCase() !== auth.user.email.toLowerCase()) {
-          return jsonResponse(403, { success: false, error: "Access denied. You do not have permission to view another customer's addresses." }, request);
+          return jsonResponse(
+            403,
+            {
+              success: false,
+              error:
+                "Access denied. You do not have permission to view another customer's addresses.",
+            },
+            request,
+          );
         }
         resolvedUserId = auth.user.id;
       } else {
@@ -140,20 +170,28 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       if (addressId) {
         const addr = await addressRepo.getAddressById(
           addressId,
-          auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN" ? undefined : auth.user.id
+          auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN" ? undefined : auth.user.id,
         );
         if (!addr) {
-          return jsonResponse(404, { success: false, error: `Address not found: ${addressId}` }, request);
+          return jsonResponse(
+            404,
+            { success: false, error: `Address not found: ${addressId}` },
+            request,
+          );
         }
         return jsonResponse(200, { success: true, address: addr }, request);
       }
 
       const addresses = await addressRepo.getAddressesByUserId(resolvedUserId);
-      return jsonResponse(200, {
-        success: true,
-        count: addresses.length,
-        addresses,
-      }, request);
+      return jsonResponse(
+        200,
+        {
+          success: true,
+          count: addresses.length,
+          addresses,
+        },
+        request,
+      );
     }
 
     // POST /api/addresses or POST /api/addresses/:id/default-shipping or default-billing
@@ -162,41 +200,51 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
         const body = await request.json().catch(() => ({}));
 
         if (addressId && subAction === "default-shipping") {
-          const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
-            ? (body.userId || url.searchParams.get("userId") || auth.user.id)
-            : auth.user.id;
+          const targetUserId =
+            auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
+              ? body.userId || url.searchParams.get("userId") || auth.user.id
+              : auth.user.id;
           const updated = await addressRepo.setDefaultShippingAddress(addressId, targetUserId);
-          await auditLogRepo.recordAuditLog({
-            action: "ADDRESS_SET_DEFAULT_SHIPPING",
-            entityType: "ADDRESS",
-            entityId: addressId,
-            actorId: auth.user.id,
-            actorEmail: auth.user.email,
-            actorRole: auth.user.role,
-            details: { isDefaultShipping: true },
-          }).catch(() => {});
+          await auditLogRepo
+            .recordAuditLog({
+              action: "ADDRESS_SET_DEFAULT_SHIPPING",
+              entityType: "ADDRESS",
+              entityId: addressId,
+              actorId: auth.user.id,
+              actorEmail: auth.user.email,
+              actorRole: auth.user.role,
+              details: { isDefaultShipping: true },
+            })
+            .catch(() => {});
           return jsonResponse(200, { success: true, address: updated }, request);
         }
 
         if (addressId && subAction === "default-billing") {
-          const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
-            ? (body.userId || url.searchParams.get("userId") || auth.user.id)
-            : auth.user.id;
+          const targetUserId =
+            auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
+              ? body.userId || url.searchParams.get("userId") || auth.user.id
+              : auth.user.id;
           const updated = await addressRepo.setDefaultBillingAddress(addressId, targetUserId);
-          await auditLogRepo.recordAuditLog({
-            action: "ADDRESS_SET_DEFAULT_BILLING",
-            entityType: "ADDRESS",
-            entityId: addressId,
-            actorId: auth.user.id,
-            actorEmail: auth.user.email,
-            actorRole: auth.user.role,
-            details: { isDefaultBilling: true },
-          }).catch(() => {});
+          await auditLogRepo
+            .recordAuditLog({
+              action: "ADDRESS_SET_DEFAULT_BILLING",
+              entityType: "ADDRESS",
+              entityId: addressId,
+              actorId: auth.user.id,
+              actorEmail: auth.user.email,
+              actorRole: auth.user.role,
+              details: { isDefaultBilling: true },
+            })
+            .catch(() => {});
           return jsonResponse(200, { success: true, address: updated }, request);
         }
 
         if (addressId) {
-          return jsonResponse(400, { success: false, error: "Unknown subaction on address." }, request);
+          return jsonResponse(
+            400,
+            { success: false, error: "Unknown subaction on address." },
+            request,
+          );
         }
 
         // Add new address - customer cannot specify another user's ID
@@ -230,19 +278,32 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
           isDefaultBilling: body.isDefaultBilling,
         });
 
-        await auditLogRepo.recordAuditLog({
-          action: "ADDRESS_CREATED",
-          entityType: "ADDRESS",
-          entityId: created.id,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          actorRole: auth.user.role,
-          details: { recipientName: created.recipientName, city: created.city, postalCode: created.postalCode },
-        }).catch(() => {});
+        await auditLogRepo
+          .recordAuditLog({
+            action: "ADDRESS_CREATED",
+            entityType: "ADDRESS",
+            entityId: created.id,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: {
+              recipientName: created.recipientName,
+              city: created.city,
+              postalCode: created.postalCode,
+            },
+          })
+          .catch(() => {});
 
         return jsonResponse(201, { success: true, address: created }, request);
       } catch (err: any) {
-        return jsonResponse(400, { success: false, error: logAndSanitizeError("AddressAuditApi", err, "Failed to create address.") }, request);
+        return jsonResponse(
+          400,
+          {
+            success: false,
+            error: logAndSanitizeError("AddressAuditApi", err, "Failed to create address."),
+          },
+          request,
+        );
       }
     }
 
@@ -250,9 +311,10 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
     if ((request.method === "PUT" || request.method === "PATCH") && addressId) {
       try {
         const body = await request.json().catch(() => ({}));
-        const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
-          ? (body.userId || body.customerId || url.searchParams.get("userId") || auth.user.id)
-          : auth.user.id;
+        const targetUserId =
+          auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
+            ? body.userId || body.customerId || url.searchParams.get("userId") || auth.user.id
+            : auth.user.id;
 
         const updated = await addressRepo.updateAddress(addressId, targetUserId, {
           recipientName: body.recipientName || body.name,
@@ -271,15 +333,17 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
           isDefaultBilling: body.isDefaultBilling,
         });
 
-        await auditLogRepo.recordAuditLog({
-          action: "ADDRESS_UPDATED",
-          entityType: "ADDRESS",
-          entityId: addressId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          actorRole: auth.user.role,
-          details: { recipientName: updated.recipientName, city: updated.city },
-        }).catch(() => {});
+        await auditLogRepo
+          .recordAuditLog({
+            action: "ADDRESS_UPDATED",
+            entityType: "ADDRESS",
+            entityId: addressId,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: { recipientName: updated.recipientName, city: updated.city },
+          })
+          .catch(() => {});
 
         return jsonResponse(200, { success: true, address: updated }, request);
       } catch (err: any) {
@@ -301,26 +365,37 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
     if (request.method === "DELETE" && addressId) {
       try {
         const body: any = await request.json().catch(() => ({}));
-        const targetUserId = auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
-          ? (body.userId || body.customerId || url.searchParams.get("userId") || auth.user.id)
-          : auth.user.id;
+        const targetUserId =
+          auth.user.role === "ADMIN" || auth.user.role === "SUPER_ADMIN"
+            ? body.userId || body.customerId || url.searchParams.get("userId") || auth.user.id
+            : auth.user.id;
 
         const deleted = await addressRepo.deleteAddress(addressId, targetUserId);
         if (!deleted) {
-          return jsonResponse(404, { success: false, error: `Address not found: ${addressId}` }, request);
+          return jsonResponse(
+            404,
+            { success: false, error: `Address not found: ${addressId}` },
+            request,
+          );
         }
 
-        await auditLogRepo.recordAuditLog({
-          action: "ADDRESS_DELETED",
-          entityType: "ADDRESS",
-          entityId: addressId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          actorRole: auth.user.role,
-          details: { addressId },
-        }).catch(() => {});
+        await auditLogRepo
+          .recordAuditLog({
+            action: "ADDRESS_DELETED",
+            entityType: "ADDRESS",
+            entityId: addressId,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: { addressId },
+          })
+          .catch(() => {});
 
-        return jsonResponse(200, { success: true, message: "Address deleted successfully." }, request);
+        return jsonResponse(
+          200,
+          { success: true, message: "Address deleted successfully." },
+          request,
+        );
       } catch (err: any) {
         const isUnauth = err?.message?.includes("Unauthorized");
         return jsonResponse(
@@ -336,7 +411,11 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       }
     }
 
-    return jsonResponse(405, { success: false, error: "Method not allowed on /api/addresses" }, request);
+    return jsonResponse(
+      405,
+      { success: false, error: "Method not allowed on /api/addresses" },
+      request,
+    );
   }
 
   // =========================================================================
@@ -363,11 +442,15 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       }
 
       const addresses = await addressRepo.getAddressesByUserId(dbUser.id);
-      return jsonResponse(200, {
-        success: true,
-        user: sanitizeUser(dbUser),
-        addresses,
-      }, request);
+      return jsonResponse(
+        200,
+        {
+          success: true,
+          user: sanitizeUser(dbUser),
+          addresses,
+        },
+        request,
+      );
     }
 
     // PUT or PATCH: Securely update profile details
@@ -386,52 +469,84 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
           target = body.userId || body.id || body.email || auth.user.id;
         }
 
-        const updated = await userRepo.updateUserProfile(target, {
-          name: body.name || body.fullName,
-          phone: body.phone,
-          company: body.company || body.companyName,
-          gstin: body.gstin,
-        }, false);
+        const updated = await userRepo.updateUserProfile(
+          target,
+          {
+            name: body.name || body.fullName,
+            phone: body.phone,
+            company: body.company || body.companyName,
+            gstin: body.gstin,
+          },
+          false,
+        );
 
         if (!updated) {
           return jsonResponse(404, { success: false, error: "User not found to update." }, request);
         }
 
-        await auditLogRepo.recordAuditLog({
-          action: "CUSTOMER_PROFILE_UPDATED",
-          entityType: "USER",
-          entityId: updated.id,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          actorRole: auth.user.role,
-          details: { name: updated.name, phone: updated.phone, company: updated.company },
-        }).catch(() => {});
+        await auditLogRepo
+          .recordAuditLog({
+            action: "CUSTOMER_PROFILE_UPDATED",
+            entityType: "USER",
+            entityId: updated.id,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: { name: updated.name, phone: updated.phone, company: updated.company },
+          })
+          .catch(() => {});
 
-        return jsonResponse(200, {
-          success: true,
-          user: sanitizeUser(updated),
-          message: "Profile updated successfully.",
-        }, request);
+        return jsonResponse(
+          200,
+          {
+            success: true,
+            user: sanitizeUser(updated),
+            message: "Profile updated successfully.",
+          },
+          request,
+        );
       } catch (err: any) {
-        return jsonResponse(400, { success: false, error: logAndSanitizeError("AddressAuditApi", err, "Failed to update profile.") }, request);
+        return jsonResponse(
+          400,
+          {
+            success: false,
+            error: logAndSanitizeError("AddressAuditApi", err, "Failed to update profile."),
+          },
+          request,
+        );
       }
     }
 
-    return jsonResponse(405, { success: false, error: "Method not allowed on profile endpoint" }, request);
+    return jsonResponse(
+      405,
+      { success: false, error: "Method not allowed on profile endpoint" },
+      request,
+    );
   }
 
   // =========================================================================
   // 3. /api/audit-logs (Append-Only Administrative & Security Audit Trail)
   // =========================================================================
   if (pathname.startsWith("/api/audit-logs")) {
-    const parts = pathname.replace(/^\/api\/audit-logs\/?/, "").split("/").filter(Boolean);
-    const logId = parts[0] ? decodeURIComponent(parts[0]) : null;
+    const parts = pathname
+      .replace(/^\/api\/audit-logs\/?/, "")
+      .split("/")
+      .filter(Boolean);
+    const logId = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    if (parts[0] && logId === null) {
+      return jsonResponse(
+        400,
+        { success: false, error: "Invalid audit log ID encoding." },
+        request,
+      );
+    }
 
     // Strict immutability: UPDATE and DELETE are fundamentally prohibited
     if (request.method === "PUT" || request.method === "PATCH" || request.method === "DELETE") {
       return jsonResponse(405, {
         success: false,
-        error: "Audit records are immutable and append-only. UPDATE and DELETE operations are prohibited.",
+        error:
+          "Audit records are immutable and append-only. UPDATE and DELETE operations are prohibited.",
       });
     }
 
@@ -439,13 +554,24 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
     if (request.method === "GET") {
       const auth = await verifyAdminRequest(request);
       if (!auth.authorized) {
-        return jsonResponse(403, { success: false, error: auth.error || "Access denied. Administrator privileges required." }, request);
+        return jsonResponse(
+          403,
+          {
+            success: false,
+            error: auth.error || "Access denied. Administrator privileges required.",
+          },
+          request,
+        );
       }
 
       if (logId) {
         const singleLog = await auditLogRepo.getAuditLogById(logId);
         if (!singleLog) {
-          return jsonResponse(404, { success: false, error: `Audit log record not found: ${logId}` }, request);
+          return jsonResponse(
+            404,
+            { success: false, error: `Audit log record not found: ${logId}` },
+            request,
+          );
         }
         return jsonResponse(200, { success: true, log: singleLog }, request);
       }
@@ -459,7 +585,9 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
       const startDate = url.searchParams.get("startDate") || undefined;
       const endDate = url.searchParams.get("endDate") || undefined;
       const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
-      const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
+      const limit = url.searchParams.get("limit")
+        ? parseInt(url.searchParams.get("limit")!, 10)
+        : 50;
 
       const res = await auditLogRepo.getAuditLogs({
         action,
@@ -474,26 +602,42 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
         limit,
       });
 
-      return jsonResponse(200, {
-        success: true,
-        count: res.logs.length,
-        total: res.total,
-        page: res.page,
-        limit: res.limit,
-        totalPages: res.totalPages,
-        logs: res.logs,
-        auditLogs: res.logs,
-        pagination: { page: res.page, limit: res.limit, totalItems: res.total, totalPages: res.totalPages },
-        isImplemented: true,
-        isLive: true,
-      }, request);
+      return jsonResponse(
+        200,
+        {
+          success: true,
+          count: res.logs.length,
+          total: res.total,
+          page: res.page,
+          limit: res.limit,
+          totalPages: res.totalPages,
+          logs: res.logs,
+          auditLogs: res.logs,
+          pagination: {
+            page: res.page,
+            limit: res.limit,
+            totalItems: res.total,
+            totalPages: res.totalPages,
+          },
+          isImplemented: true,
+          isLive: true,
+        },
+        request,
+      );
     }
 
     // POST /api/audit-logs (Append new administrative audit entry)
     if (request.method === "POST") {
       const auth = await verifyAdminRequest(request);
       if (!auth.authorized) {
-        return jsonResponse(403, { success: false, error: auth.error || "Access denied. Administrator privileges required." }, request);
+        return jsonResponse(
+          403,
+          {
+            success: false,
+            error: auth.error || "Access denied. Administrator privileges required.",
+          },
+          request,
+        );
       }
 
       try {
@@ -510,11 +654,22 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
 
         return jsonResponse(201, { success: true, log: recorded }, request);
       } catch (err: any) {
-        return jsonResponse(400, { success: false, error: logAndSanitizeError("AddressAuditApi", err, "Failed to record audit log.") }, request);
+        return jsonResponse(
+          400,
+          {
+            success: false,
+            error: logAndSanitizeError("AddressAuditApi", err, "Failed to record audit log."),
+          },
+          request,
+        );
       }
     }
 
-    return jsonResponse(405, { success: false, error: "Method not allowed on /api/audit-logs" }, request);
+    return jsonResponse(
+      405,
+      { success: false, error: "Method not allowed on /api/audit-logs" },
+      request,
+    );
   }
 
   return null;
@@ -527,7 +682,7 @@ export async function handleAddressAuditMiddleware(
   req: IncomingMessage,
   res: ServerResponse,
   pathname: string,
-  searchStr: string
+  searchStr: string,
 ): Promise<boolean> {
   if (
     !pathname.startsWith("/api/addresses") &&
@@ -562,6 +717,12 @@ export async function handleAddressAuditMiddleware(
     }
     res.writeHead(204, { ...corsHeaders, "Content-Length": "0" });
     res.end();
+    return true;
+  }
+
+  const csrfCheck = validateCookieCsrfRequest(req);
+  if (!csrfCheck.allowed) {
+    sendJson(csrfCheck.status, { success: false, error: csrfCheck.error });
     return true;
   }
 

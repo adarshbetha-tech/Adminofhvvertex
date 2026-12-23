@@ -25,7 +25,9 @@ export interface StoredRfqAttachment {
   fileName: string;
   fileType: string;
   fileSize: number;
-  dataUrl: string;
+  storagePath?: string | undefined;
+  storageBackend?: "r2" | "database" | "local" | undefined;
+  dataUrl?: string | undefined;
   createdAt: string;
 }
 
@@ -111,10 +113,14 @@ export interface RfqDashboardMetrics {
 }
 
 function normalizeStatus(s?: string): RfqStatus {
-  const upper = (s || "NEW").toUpperCase().replace(/[\s-]+/g, "_").trim();
+  const upper = (s || "NEW")
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_")
+    .trim();
   if (upper === "SUBMITTED" || upper === "PENDING" || upper === "NEW") return "NEW";
   if (upper === "UNDER_REVIEW") return "UNDER_REVIEW";
-  if (upper === "QUOTED" || upper === "QUOTATION_SENT" || upper === "PROPOSAL_SENT") return "QUOTATION_SENT";
+  if (upper === "QUOTED" || upper === "QUOTATION_SENT" || upper === "PROPOSAL_SENT")
+    return "QUOTATION_SENT";
   if (upper === "ACCEPTED") return "ACCEPTED";
   if (upper === "REJECTED") return "REJECTED";
   if (upper === "CLOSED" || upper === "EXPIRED") return "CLOSED";
@@ -163,7 +169,16 @@ function mapQuoteRow(r: any): StoredQuoteRequest {
     quotedQuantity: r.quoted_quantity != null ? Number(r.quoted_quantity) : Number(r.quantity || 1),
     shippingFee: Number(r.shipping_fee || 0),
     taxAmount: Number(r.tax_amount || 0),
-    quotedAmount: quotedAmount ?? (quotedPrice ? Math.round((quotedPrice * Number(r.quantity || 1) + Number(r.shipping_fee || 0) + Number(r.tax_amount || 0)) * 100) / 100 : undefined),
+    quotedAmount:
+      quotedAmount ??
+      (quotedPrice
+        ? Math.round(
+            (quotedPrice * Number(r.quantity || 1) +
+              Number(r.shipping_fee || 0) +
+              Number(r.tax_amount || 0)) *
+              100,
+          ) / 100
+        : undefined),
     validityDate: r.validity_date ? new Date(r.validity_date).toISOString() : undefined,
     currency: r.currency || "INR",
     status,
@@ -207,7 +222,9 @@ export async function createQuoteRequest(input: CreateQuoteInput): Promise<Store
   const contactPerson = (input.contactPerson || input.customerName || "Customer").trim();
 
   if (!email || !phone || !productName) {
-    throw new Error("Customer email, mobile phone number, and product name are required for RFQ submission.");
+    throw new Error(
+      "Customer email, mobile phone number, and product name are required for RFQ submission.",
+    );
   }
 
   const id = `rfq_${Date.now()}_${randomUUID().slice(0, 8)}`;
@@ -220,7 +237,10 @@ export async function createQuoteRequest(input: CreateQuoteInput): Promise<Store
   // Link customer ID if user registered with this email
   let customerId: string | null = input.customerId || null;
   if (!customerId) {
-    const userRes = await query<{ id: string }>("SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1;", [email]);
+    const userRes = await query<{ id: string }>(
+      "SELECT id FROM users WHERE LOWER(email) = $1 LIMIT 1;",
+      [email],
+    );
     if (userRes.rowCount && userRes.rowCount > 0 && userRes.rows[0]) {
       customerId = userRes.rows[0].id;
     }
@@ -278,14 +298,16 @@ export async function createQuoteRequest(input: CreateQuoteInput): Promise<Store
 /**
  * Lists RFQs with optional customer isolation or admin search and filtering.
  */
-export async function listQuotes(params: {
-  search?: string | undefined;
-  status?: string | undefined;
-  customerId?: string | undefined;
-  customerEmail?: string | undefined;
-  page?: number | undefined;
-  limit?: number | undefined;
-} = {}): Promise<{ quotes: StoredQuoteRequest[]; total: number }> {
+export async function listQuotes(
+  params: {
+    search?: string | undefined;
+    status?: string | undefined;
+    customerId?: string | undefined;
+    customerEmail?: string | undefined;
+    page?: number | undefined;
+    limit?: number | undefined;
+  } = {},
+): Promise<{ quotes: StoredQuoteRequest[]; total: number }> {
   let where = "WHERE 1=1";
   const values: any[] = [];
 
@@ -316,11 +338,15 @@ export async function listQuotes(params: {
     where += ` AND status = $${values.length}`;
   }
 
-  const countRes = await query<{ count: string }>(`SELECT COUNT(*) AS count FROM quote_requests ${where};`, values);
+  const countRes = await query<{ count: string }>(
+    `SELECT COUNT(*) AS count FROM quote_requests ${where};`,
+    values,
+  );
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
   const rawLimit = Number(params.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
   const rawPage = Number(params.page);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;
@@ -381,11 +407,23 @@ export async function updateQuote(
   const existing = await findQuoteById(id);
   if (!existing) return null;
 
-  const quotedPrice = updates.quotedPrice !== undefined ? updates.quotedPrice : existing.quotedPrice;
-  const quotedQuantity = updates.quotedQuantity !== undefined ? updates.quotedQuantity : (existing.quotedQuantity || existing.quantity);
-  const shippingFee = updates.shippingFee !== undefined ? updates.shippingFee : existing.shippingFee;
+  const quotedPrice =
+    updates.quotedPrice !== undefined ? updates.quotedPrice : existing.quotedPrice;
+  const quotedQuantity =
+    updates.quotedQuantity !== undefined
+      ? updates.quotedQuantity
+      : existing.quotedQuantity || existing.quantity;
+  const shippingFee =
+    updates.shippingFee !== undefined ? updates.shippingFee : existing.shippingFee;
   const taxAmount = updates.taxAmount !== undefined ? updates.taxAmount : existing.taxAmount;
-  const validityDate = updates.validityDate !== undefined ? (updates.validityDate ? new Date(updates.validityDate) : null) : (existing.validityDate ? new Date(existing.validityDate) : null);
+  const validityDate =
+    updates.validityDate !== undefined
+      ? updates.validityDate
+        ? new Date(updates.validityDate)
+        : null
+      : existing.validityDate
+        ? new Date(existing.validityDate)
+        : null;
 
   let quotedAmount: number | undefined = undefined;
   if (quotedPrice && quotedPrice > 0) {
@@ -393,7 +431,8 @@ export async function updateQuote(
   }
 
   const rawStatus = updates.status ? normalizeStatus(updates.status) : existing.status;
-  const status = quotedPrice && quotedPrice > 0 && rawStatus === "NEW" ? "QUOTATION_SENT" : rawStatus;
+  const status =
+    quotedPrice && quotedPrice > 0 && rawStatus === "NEW" ? "QUOTATION_SENT" : rawStatus;
   const adminNotes = updates.adminNotes !== undefined ? updates.adminNotes : existing.adminNotes;
   const notes = updates.notes !== undefined ? updates.notes : existing.notes;
   const now = new Date();
@@ -503,7 +542,9 @@ export async function respondToQuote(
       "UPDATE quote_requests SET status = $1, notes = COALESCE(notes, '') || $2, updated_at = NOW() WHERE id = $3;",
       [
         nextStatus,
-        responseNotes ? `\n[Customer ${response}]: ${responseNotes}` : `\n[Customer ${response}] on ${now.toLocaleString("en-IN")}`,
+        responseNotes
+          ? `\n[Customer ${response}]: ${responseNotes}`
+          : `\n[Customer ${response}] on ${now.toLocaleString("en-IN")}`,
         quote.id,
       ],
     );
@@ -531,7 +572,9 @@ export async function respondToQuote(
 /**
  * Lists history of quotations issued for an RFQ.
  */
-export async function listQuotationHistory(quoteRequestId: string): Promise<QuotationHistoryItem[]> {
+export async function listQuotationHistory(
+  quoteRequestId: string,
+): Promise<QuotationHistoryItem[]> {
   const res = await query<any>(
     "SELECT * FROM quotation_history WHERE quote_request_id = $1 OR rfq_number = $1 ORDER BY created_at DESC;",
     [quoteRequestId],
@@ -585,7 +628,10 @@ export async function convertQuoteToOrder(
     };
   }
   if (!quote.quotedPrice || quote.quotedPrice <= 0) {
-    return { success: false, error: "Cannot convert quote: No quoted unit price has been configured." };
+    return {
+      success: false,
+      error: "Cannot convert quote: No quoted unit price has been configured.",
+    };
   }
 
   const orderResult = await createOrderInDb({

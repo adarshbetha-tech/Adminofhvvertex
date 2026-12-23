@@ -41,7 +41,7 @@ export async function createSession(data: {
       data.expiresAt,
       now,
       now,
-    ]
+    ],
   );
 }
 
@@ -50,7 +50,7 @@ export async function findSessionByTokenHash(tokenHash: string): Promise<StoredS
     `SELECT * FROM sessions
      WHERE token_hash = $1
      LIMIT 1;`,
-    [tokenHash]
+    [tokenHash],
   );
 
   if (res.rowCount === 0 || !res.rows[0]) {
@@ -92,14 +92,10 @@ export async function deleteOtherUserSessions(
   userId: string,
   keepSessionId: string,
 ): Promise<void> {
-  await query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2;", [
-    userId,
-    keepSessionId,
-  ]);
+  await query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2;", [userId, keepSessionId]);
 }
 
 export async function cleanupExpiredSessions(): Promise<number> {
   const res = await query("DELETE FROM sessions WHERE expires_at < NOW();");
   return res.rowCount || 0;
 }
-

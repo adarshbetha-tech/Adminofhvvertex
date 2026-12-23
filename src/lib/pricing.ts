@@ -1,18 +1,28 @@
 /**
  * Authoritative pricing resolution logic for HV VERTEX eCommerce.
- * 
+ *
  * Category-specific ₹1 pricing:
  * Strictly applies to three categories only:
  * 1. Nuts
  * 2. Washers
  * 3. Brass Inserts
- * 
+ *
  * All products, variants, listings, details, cart, and checkout in these 3 categories cost ₹1 per piece (1 PCS).
  * All screws and other product categories strictly retain their original catalog prices and enquiry behaviors.
  */
 
 export function isOneRupeeCategory(
-  _item?: string | { category?: string; slug?: string; name?: string; subcategory?: { slug?: string; name?: string; id?: string }; id?: string; categorySlug?: string } | null
+  _item?:
+    | string
+    | {
+        category?: string;
+        slug?: string;
+        name?: string;
+        subcategory?: { slug?: string; name?: string; id?: string };
+        id?: string;
+        categorySlug?: string;
+      }
+    | null,
 ): boolean {
   return false;
 }
@@ -23,14 +33,34 @@ export function isSandboxPricingActive(): boolean {
 
 export function resolveEffectivePrice(
   originalPrice: number | null | undefined,
-  _categoryOrProduct?: string | { category?: string; slug?: string; name?: string; subcategory?: { slug?: string; name?: string; id?: string }; id?: string; categorySlug?: string } | null
+  _categoryOrProduct?:
+    | string
+    | {
+        category?: string;
+        slug?: string;
+        name?: string;
+        subcategory?: { slug?: string; name?: string; id?: string };
+        id?: string;
+        categorySlug?: string;
+      }
+    | null,
 ): number | null {
   return originalPrice !== undefined && originalPrice !== null ? originalPrice : null;
 }
 
 export function resolveEffectiveMrp(
   originalMrp: number | null | undefined,
-  _categoryOrProduct?: string | { category?: string; slug?: string; name?: string; subcategory?: { slug?: string; name?: string; id?: string }; id?: string; categorySlug?: string } | null
+  _categoryOrProduct?:
+    | string
+    | {
+        category?: string;
+        slug?: string;
+        name?: string;
+        subcategory?: { slug?: string; name?: string; id?: string };
+        id?: string;
+        categorySlug?: string;
+      }
+    | null,
 ): number | null {
   return originalMrp !== undefined && originalMrp !== null ? originalMrp : null;
 }
@@ -44,7 +74,17 @@ export function isPriceOnEnquiry(
   price?: number | null,
   quoteOnly?: boolean,
   isAuthoritativePrice?: boolean,
-  _categoryOrProduct?: string | { category?: string; slug?: string; name?: string; subcategory?: { slug?: string; name?: string; id?: string }; id?: string; categorySlug?: string } | null
+  _categoryOrProduct?:
+    | string
+    | {
+        category?: string;
+        slug?: string;
+        name?: string;
+        subcategory?: { slug?: string; name?: string; id?: string };
+        id?: string;
+        categorySlug?: string;
+      }
+    | null,
 ): boolean {
   if (isSandboxPricingActive()) {
     return false;

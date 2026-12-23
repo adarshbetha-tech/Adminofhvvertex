@@ -288,8 +288,11 @@ export async function handleRegister(
   if (!phone || !/^\+?[0-9]{10,14}$/.test(phone.replace(/[\s-]/g, ""))) {
     return { success: false, error: "Please enter a valid mobile number (minimum 10 digits)." };
   }
-  if (!password || password.length < 6) {
-    return { success: false, error: "Password must be at least 6 characters." };
+  if (!password || password.length < MIN_PASSWORD_LENGTH) {
+    return {
+      success: false,
+      error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+    };
   }
 
   // 1. Check for duplicate account in PostgreSQL users table
@@ -702,7 +705,14 @@ export async function handleVerify2Fa(body: any): Promise<{
       expiresAt,
     });
   } catch (err: any) {
-    console.warn("[AuthServerApi] Failed to create PostgreSQL session:", err.message);
+    console.error(
+      "[AuthServerApi] Failed to persist PostgreSQL session:",
+      err?.message || "DB error",
+    );
+    return {
+      success: false,
+      error: "Unable to create authenticated session. Please try again.",
+    };
   }
 
   return { success: true, user: sanitized, token: rawSessionToken };
@@ -920,7 +930,8 @@ export async function handleRequestRegistrationOtp(
   // Duplicate challenge suppression & 60s cooldown check
   const priorChallengeId = emailPendingChallenge.get(email);
   if (priorChallengeId) {
-    let priorChallenge: TwoFactorChallenge | null | undefined = activeChallenges.get(priorChallengeId);
+    let priorChallenge: TwoFactorChallenge | null | undefined =
+      activeChallenges.get(priorChallengeId);
     if (!priorChallenge) {
       try {
         priorChallenge = await otpRepo.findOtpChallenge(priorChallengeId);
@@ -1146,7 +1157,12 @@ export async function handleForgotPassword(
   }
 
   const upperResetRole = (user?.role || "").toUpperCase();
-  if (!user || !user.isActive || user.status === "SUSPENDED" || (upperResetRole !== "ADMIN" && upperResetRole !== "SUPER_ADMIN")) {
+  if (
+    !user ||
+    !user.isActive ||
+    user.status === "SUSPENDED" ||
+    (upperResetRole !== "ADMIN" && upperResetRole !== "SUPER_ADMIN")
+  ) {
     // Non-leaking generic response to prevent account or role enumeration
     return {
       success: true,
@@ -1239,8 +1255,11 @@ export async function handleResetPassword(body: any): Promise<{
   if (!code || code.length !== 6) {
     return { success: false, error: "Please enter the complete 6-digit verification code." };
   }
-  if (!newPassword || newPassword.length < 6) {
-    return { success: false, error: "New password must be at least 6 characters long." };
+  if (!newPassword || newPassword.length < MIN_PASSWORD_LENGTH) {
+    return {
+      success: false,
+      error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+    };
   }
 
   const challenge = await otpRepo.findOtpChallenge(challengeId);
@@ -1324,7 +1343,10 @@ export async function handleResetPassword(body: any): Promise<{
       }
     }
   } catch (sessErr: any) {
-    console.warn("[AuthServerApi] Failed to revoke sessions after password reset:", sessErr?.message);
+    console.warn(
+      "[AuthServerApi] Failed to revoke sessions after password reset:",
+      sessErr?.message,
+    );
   }
 
   auditLogRepo
@@ -1344,7 +1366,7 @@ export async function handleResetPassword(body: any): Promise<{
   };
 }
 
-export const MIN_PASSWORD_LENGTH = 6;
+export const MIN_PASSWORD_LENGTH = 8;
 
 /**
  * Changes the password for an already-authenticated Administrator session.
@@ -1453,7 +1475,10 @@ export async function handleChangePassword(params: {
       await sessionRepo.deleteUserSessions(user.id);
     }
   } catch (sessErr: any) {
-    console.warn("[AuthServerApi] Failed to revoke other sessions after password change:", sessErr?.message);
+    console.warn(
+      "[AuthServerApi] Failed to revoke other sessions after password change:",
+      sessErr?.message,
+    );
   }
 
   auditLogRepo

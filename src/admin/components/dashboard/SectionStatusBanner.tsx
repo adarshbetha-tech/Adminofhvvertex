@@ -30,7 +30,8 @@ export function SectionStatusBanner({
       >
         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
         <span>
-          Loading {label}... (timeout: {Math.min(elapsedSeconds, timeoutSeconds)}s / {timeoutSeconds}s)
+          Loading {label}... (timeout: {Math.min(elapsedSeconds, timeoutSeconds)}s /{" "}
+          {timeoutSeconds}s)
         </span>
       </div>
     );

@@ -2,10 +2,7 @@ import React, { useState, useEffect, useCallback, Suspense, lazy } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import AdminSidebar from "../components/AdminSidebar";
 import AdminHeader from "../components/AdminHeader";
-import {
-  verifyAdminAuthorization,
-  getSystemHealth,
-} from "../services/adminApi";
+import { verifyAdminAuthorization, getSystemHealth } from "../services/adminApi";
 import { logoutUser, getCurrentUser } from "../services/authApi";
 import AdminUnauthorized from "../components/AdminUnauthorized";
 import type { AdminUser } from "../types";
@@ -44,12 +41,8 @@ function AdminPageLoader() {
         className="mb-4 h-9 w-9 animate-spin rounded-full border-2 border-border border-t-primary"
         aria-hidden="true"
       />
-      <h2 className="font-display text-base font-bold text-foreground">
-        Loading section...
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Preparing workspace view
-      </p>
+      <h2 className="font-display text-base font-bold text-foreground">Loading section...</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Preparing workspace view</p>
     </div>
   );
 }
@@ -111,9 +104,11 @@ export default function AdminLayout({
         try {
           const res = getCurrentUser?.();
           if (res && typeof res.then === "function") {
-            res.then((data: any) => {
-              if (data?.user) setAdminUser(data.user);
-            }).catch(() => {});
+            res
+              .then((data: any) => {
+                if (data?.user) setAdminUser(data.user);
+              })
+              .catch(() => {});
           }
         } catch {
           // ignore
@@ -172,7 +167,8 @@ export default function AdminLayout({
     }
     if (typeof document !== "undefined") {
       const label = sectionId.replace(/-/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
-      document.title = sectionId === "dashboard" ? "HV Vertex Admin Portal" : `${label} — HV Vertex Admin`;
+      document.title =
+        sectionId === "dashboard" ? "HV Vertex Admin Portal" : `${label} — HV Vertex Admin`;
     }
     const prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -221,7 +217,9 @@ export default function AdminLayout({
         errorStatus={authError.status}
         errorMessage={authError.message}
         currentUser={currentUser || adminUser}
-        onNavigateLogin={() => (typeof onNavigateLogin === "function" ? onNavigateLogin("/") : undefined)}
+        onNavigateLogin={() =>
+          typeof onNavigateLogin === "function" ? onNavigateLogin("/") : undefined
+        }
         onNavigateHome={onNavigateHome}
       />
     );
@@ -267,13 +265,24 @@ export default function AdminLayout({
             {activeSection === "categories" && <AdminCategories />}
             {activeSection === "inventory" && (
               <AdminInventory
-                initialStatusFilter={sectionParams?.statusFilter || (typeof sectionParams === "string" ? sectionParams : "all")}
+                initialStatusFilter={
+                  sectionParams?.statusFilter ||
+                  (typeof sectionParams === "string" ? sectionParams : "all")
+                }
               />
             )}
             {activeSection === "orders" && (
               <AdminOrders
-                initialFilter={sectionParams?.filter || (typeof sectionParams === "string" ? sectionParams : "all")}
-                initialDateFilter={sectionParams?.dateFilter || (typeof sectionParams === "string" && sectionParams.toLowerCase() === "today" ? "today" : "all")}
+                initialFilter={
+                  sectionParams?.filter ||
+                  (typeof sectionParams === "string" ? sectionParams : "all")
+                }
+                initialDateFilter={
+                  sectionParams?.dateFilter ||
+                  (typeof sectionParams === "string" && sectionParams.toLowerCase() === "today"
+                    ? "today"
+                    : "all")
+                }
               />
             )}
             {activeSection === "sales-analytics" && (
@@ -282,34 +291,35 @@ export default function AdminLayout({
               />
             )}
             {activeSection === "payments" && (
-              <AdminPayments onNavigateOrders={(filter: any) => handleSelectSection("orders", filter)} />
+              <AdminPayments
+                onNavigateOrders={(filter: any) => handleSelectSection("orders", filter)}
+              />
             )}
             {activeSection === "quotes" && (
               <AdminQuotes
-                initialStatusFilter={sectionParams?.statusFilter || sectionParams?.filter || (typeof sectionParams === "string" ? sectionParams : "all")}
+                initialStatusFilter={
+                  sectionParams?.statusFilter ||
+                  sectionParams?.filter ||
+                  (typeof sectionParams === "string" ? sectionParams : "all")
+                }
               />
             )}
             {activeSection === "discounts" && <AdminDiscounts />}
             {activeSection === "replacements" && (
-              <AdminReplacements onNavigateOrders={(filter?: string) => handleSelectSection("orders", filter)} />
+              <AdminReplacements
+                onNavigateOrders={(filter?: string) => handleSelectSection("orders", filter)}
+              />
             )}
             {activeSection === "reviews" && <AdminReviews />}
-            {activeSection === "customers" && (
-              <AdminCustomers currentAdminUser={adminUser} />
-            )}
+            {activeSection === "customers" && <AdminCustomers currentAdminUser={adminUser} />}
             {activeSection === "messages" && <AdminMessages />}
             {activeSection === "newsletter" && <AdminNewsletter />}
             {activeSection === "reports" && (
               <AdminReports onNavigateSection={handleSelectSection} />
             )}
-            {activeSection === "users" && (
-              <AdminUsers currentAdminUser={adminUser} />
-            )}
+            {activeSection === "users" && <AdminUsers currentAdminUser={adminUser} />}
             {activeSection === "settings" && (
-              <AdminSettings
-                healthStatus={healthStatus}
-                currentAdminUser={adminUser}
-              />
+              <AdminSettings healthStatus={healthStatus} currentAdminUser={adminUser} />
             )}
             {(activeSection === "audit-logs" || activeSection === "audit") && <AdminAuditLogs />}
             {![

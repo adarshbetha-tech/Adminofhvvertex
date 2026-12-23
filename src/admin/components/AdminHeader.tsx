@@ -81,11 +81,7 @@ export default function AdminHeader({
 
   const isHealthy = healthStatus?.status === "UP";
   const isPg = isHealthy && healthStatus?.database?.type === "PostgreSQL";
-  const healthLabel = isPg
-    ? "Live DB"
-    : isHealthy
-      ? "Local Mode"
-      : "DB Offline";
+  const healthLabel = isPg ? "Live DB" : isHealthy ? "Local Mode" : "DB Offline";
 
   const displayName = currentUser?.fullName?.split(" ")[0] || "Administrator";
   const fullDisplayName = currentUser?.fullName || "Administrator";

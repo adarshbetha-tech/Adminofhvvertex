@@ -51,14 +51,16 @@ function mapReviewRow(r: any): StoredReview {
   };
 }
 
-export async function listReviews(params: {
-  search?: string | undefined;
-  status?: string | undefined;
-  rating?: number | undefined;
-  productId?: string | undefined;
-  page?: number | undefined;
-  limit?: number | undefined;
-} = {}): Promise<{ reviews: StoredReview[]; total: number }> {
+export async function listReviews(
+  params: {
+    search?: string | undefined;
+    status?: string | undefined;
+    rating?: number | undefined;
+    productId?: string | undefined;
+    page?: number | undefined;
+    limit?: number | undefined;
+  } = {},
+): Promise<{ reviews: StoredReview[]; total: number }> {
   let where = "WHERE 1=1";
   const values: any[] = [];
 
@@ -89,7 +91,8 @@ export async function listReviews(params: {
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
   const rawLimit = Number(params.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.trunc(rawLimit)) : 50;
   const rawPage = Number(params.page);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;

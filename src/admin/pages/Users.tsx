@@ -66,9 +66,7 @@ const isRecentlyRegistered = (dateStr: any) => {
 };
 
 // Helper for role badge styling
-const getRoleBadge = (
-  role: string
-): { label: string; tone: "success" | "info" | "neutral" } => {
+const getRoleBadge = (role: string): { label: string; tone: "success" | "info" | "neutral" } => {
   switch (role) {
     case "ADMIN":
       return { label: "ADMIN", tone: "success" };
@@ -176,7 +174,7 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
         setRefreshing(false);
       }
     },
-    [currentAdminUser, toast]
+    [currentAdminUser, toast],
   );
 
   useEffect(() => {
@@ -205,12 +203,12 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
       toast.success(successText);
 
       setInspectingUser((prev: any) =>
-        prev ? { ...prev, role: selectedRole, status: selectedStatus } : null
+        prev ? { ...prev, role: selectedRole, status: selectedStatus } : null,
       );
       setUsers((prev) =>
         prev.map((u) =>
-          u.id === inspectingUser.id ? { ...u, role: selectedRole, status: selectedStatus } : u
-        )
+          u.id === inspectingUser.id ? { ...u, role: selectedRole, status: selectedStatus } : u,
+        ),
       );
 
       loadUsers(true);
@@ -239,7 +237,8 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
         (u.companyName && u.companyName.toLowerCase().includes(term));
 
       const matchesRole = roleFilter === "all" || u.role === roleFilter;
-      const isInactiveUser = u.status === "INACTIVE" || u.status === "SUSPENDED" || u.isActive === false;
+      const isInactiveUser =
+        u.status === "INACTIVE" || u.status === "SUSPENDED" || u.isActive === false;
       const matchesStatus =
         statusFilter === "all" ||
         (statusFilter === "ACTIVE" && !isInactiveUser) ||
@@ -252,11 +251,11 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
   const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
   const paginatedUsers = useMemo(
     () => filteredUsers.slice((page - 1) * pageSize, page * pageSize),
-    [filteredUsers, page]
+    [filteredUsers, page],
   );
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() || roleFilter !== "all" || statusFilter !== "all"
+    searchQuery.trim() || roleFilter !== "all" || statusFilter !== "all",
   );
 
   const handleClearFilters = () => {
@@ -372,7 +371,7 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
         },
       },
     ],
-    []
+    [],
   );
 
   return (
@@ -420,11 +419,7 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
       </div>
 
       {error && (
-        <ErrorState
-          title="User Directory Notice"
-          message={error}
-          onRetry={() => loadUsers(true)}
-        />
+        <ErrorState title="User Directory Notice" message={error} onRetry={() => loadUsers(true)} />
       )}
 
       {/* Summary KPI Grid */}
@@ -705,8 +700,8 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
                       {inspectingUser.role === "ADMIN"
                         ? "Full Access: Read/Write catalog, inventory counts, order dispatch, and user oversight."
                         : inspectingUser.role === "B2B"
-                        ? "Industrial Partner: Access to wholesale tiered price schedules and bulk quote generation."
-                        : "Retail Customer: Standard consumer catalog checkout, order history, and self-service address management."}
+                          ? "Industrial Partner: Access to wholesale tiered price schedules and bulk quote generation."
+                          : "Retail Customer: Standard consumer catalog checkout, order history, and self-service address management."}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Authorization is validated on every request by server-side middleware (
@@ -808,11 +803,7 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
               </div>
 
               <DialogFooter className="border-t border-border pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setInspectingUser(null)}
-                >
+                <Button type="button" variant="outline" onClick={() => setInspectingUser(null)}>
                   Close Profile
                 </Button>
               </DialogFooter>
@@ -834,15 +825,24 @@ export default function AdminUsers({ currentAdminUser }: AdminUsersProps) {
             <table className="w-full min-w-[640px] text-sm" aria-label="RBAC Permissions matrix">
               <thead className="border-b border-border bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th scope="col" className="sticky left-0 z-10 bg-muted/95 px-4 py-3 text-left font-semibold backdrop-blur">
+                  <th
+                    scope="col"
+                    className="sticky left-0 z-10 bg-muted/95 px-4 py-3 text-left font-semibold backdrop-blur"
+                  >
                     Role
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left font-semibold">Storefront Access</th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold">
+                    Storefront Access
+                  </th>
                   <th scope="col" className="px-4 py-3 text-left font-semibold">
                     Catalog &amp; Inventory Management
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left font-semibold">Order Fulfillment</th>
-                  <th scope="col" className="px-4 py-3 text-left font-semibold">MFA Requirement</th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold">
+                    Order Fulfillment
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-left font-semibold">
+                    MFA Requirement
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

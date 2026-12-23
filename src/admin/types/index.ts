@@ -183,10 +183,7 @@ export interface InventorySettings {
 }
 
 export type StockMovementType =
-  | "Stock Added"
-  | "Stock Reduced"
-  | "Stock Adjustment"
-  | "Stock Correction";
+  "Stock Added" | "Stock Reduced" | "Stock Adjustment" | "Stock Correction";
 
 export interface StockMovement {
   id: string;
@@ -203,18 +200,12 @@ export interface StockMovement {
   timestamp: string;
 }
 
-
 // ============================================================================
 // 4. Order & Fulfillment Types
 // ============================================================================
 
 export type OrderStatus =
-  | "PENDING"
-  | "CONFIRMED"
-  | "PROCESSING"
-  | "SHIPPED"
-  | "DELIVERED"
-  | "CANCELLED";
+  "PENDING" | "CONFIRMED" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED";
 
 export type PaymentStatus =
   | "PENDING"
@@ -329,7 +320,6 @@ export interface CourierManifest {
   consignor?: ConsignorSettings;
 }
 
-
 // ============================================================================
 // 5. Payment & Reconciliations
 // ============================================================================
@@ -404,10 +394,12 @@ export interface QuoteRequest {
 // 7. Discount & Coupon Types
 // ============================================================================
 
-export type CouponCategory = "regular" | "college" | "college_promotion" | "general_promotion" | "seasonal_sale" | string;
+export type CouponCategory =
+  "regular" | "college" | "college_promotion" | "general_promotion" | "seasonal_sale" | string;
 export type DiscountType = "percentage" | "fixed" | "free_shipping" | "free_gift" | string;
 export type PromotionType = "limited_time_unlimited" | "one_time_per_customer" | "standard";
-export type DurationPreset = "1_day" | "7_days" | "15_days" | "30_days" | "3_months" | "6_months" | "custom";
+export type DurationPreset =
+  "1_day" | "7_days" | "15_days" | "30_days" | "3_months" | "6_months" | "custom";
 
 export interface Coupon {
   id: string;
@@ -610,7 +602,6 @@ export interface SystemHealth {
 // 12. Pagination & Store Persistence
 // ============================================================================
 
-
 export interface ProductCsvRow {
   name: string;
   sku: string;
@@ -683,4 +674,3 @@ export interface AdminStoreState {
   stockMovements?: StockMovement[];
   consignorSettings?: ConsignorSettings;
 }
-

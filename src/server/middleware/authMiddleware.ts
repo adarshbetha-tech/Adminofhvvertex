@@ -1,4 +1,6 @@
+import type { IncomingMessage } from "node:http";
 import { sha256 } from "../crypto";
+import { safeDecodeURIComponent } from "../../lib/urlSafety";
 import * as sessionRepo from "../db/repositories/sessionRepository";
 import * as userRepo from "../db/repositories/userRepository";
 import type { StoredUser } from "../types";
@@ -11,6 +13,7 @@ import {
   getAllowedOrigin,
   isAllowedOrigin,
   createOptionsPreflightResponse,
+  validateCookieCsrfRequest,
 } from "./securityHeaders";
 
 export {
@@ -21,13 +24,76 @@ export {
   getAllowedOrigin,
   isAllowedOrigin,
   createOptionsPreflightResponse,
+  validateCookieCsrfRequest,
 };
+
+export function isTrustProxyEnabled(): boolean {
+  return (process.env["TRUST_PROXY"] || "").toLowerCase().trim() === "true";
+}
+
+/**
+ * Resolves the effective protocol ("https" | "http") of an IncomingMessage.
+ * Honors X-Forwarded-Proto ONLY when TRUST_PROXY=true or when TLS socket is active.
+ */
+export function resolveNodeRequestProtocol(req: IncomingMessage): "https" | "http" {
+  if ((req.socket as any)?.encrypted) {
+    return "https";
+  }
+  if (isTrustProxyEnabled()) {
+    const rawProto = req.headers?.["x-forwarded-proto"];
+    const protoStr = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+    const firstProto =
+      typeof protoStr === "string" ? protoStr.split(",")[0]?.trim().toLowerCase() : "";
+    if (firstProto === "https") return "https";
+  }
+  return "http";
+}
+
+/**
+ * Builds a Web Standard Request from a Node IncomingMessage with proxy-aware protocol detection.
+ */
+export function buildStandardRequestFromNode(
+  req: IncomingMessage,
+  options?: {
+    urlPath?: string;
+    defaultHost?: string;
+    body?: BodyInit | undefined;
+    includeDuplex?: boolean;
+  },
+): Request {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (Array.isArray(v)) {
+      v.forEach((val) => headers.append(k, val));
+    } else if (v !== undefined) {
+      headers.set(k, v);
+    }
+  }
+  const protocol = resolveNodeRequestProtocol(req);
+  const host = req.headers.host || options?.defaultHost || "localhost:3001";
+  const pathWithQuery = options?.urlPath ?? req.url ?? "/";
+  const fullUrl = `${protocol}://${host}${pathWithQuery}`;
+  const init: RequestInit & { duplex?: string } = {
+    method: req.method || "GET",
+    headers,
+  };
+  if (options?.body !== undefined && init.method !== "GET" && init.method !== "HEAD") {
+    init.body = options.body;
+    if (options.includeDuplex) {
+      init.duplex = "half";
+    }
+  }
+  return new Request(fullUrl, init as RequestInit);
+}
 
 /**
  * Resolves the client IP address safely.
  * Trusts X-Forwarded-For only when TRUST_PROXY=true.
  */
-export function getClientIp(requestOrHeaders: Request | { headers: Record<string, any>; socket?: { remoteAddress?: string | undefined } }): string {
+export function getClientIp(
+  requestOrHeaders:
+    Request | { headers: Record<string, any>; socket?: { remoteAddress?: string | undefined } },
+): string {
   const trustProxy = (process.env["TRUST_PROXY"] || "").toLowerCase().trim() === "true";
 
   if (requestOrHeaders instanceof Request) {
@@ -111,7 +177,7 @@ export function createAuthErrorResponse(authResult: AuthFailure, request?: Reque
         ...(request ? getCorsHeaders(request) : CORS_HEADERS),
         "Content-Type": "application/json; charset=utf-8",
       },
-    }
+    },
   );
 }
 
@@ -121,14 +187,16 @@ export function createAuthErrorResponse(authResult: AuthFailure, request?: Reque
  */
 export function extractToken(request: Request): string | null {
   // 1. Authorization: Bearer <token>
-  const authHeader = request.headers.get("Authorization") || request.headers.get("authorization") || "";
+  const authHeader =
+    request.headers.get("Authorization") || request.headers.get("authorization") || "";
   if (authHeader.toLowerCase().startsWith("bearer ")) {
     const token = authHeader.slice(7).trim();
     if (token && token !== "__cookie_session__") return token;
   }
 
   // 2. X-Session-Token: <token>
-  const sessionHeader = request.headers.get("X-Session-Token") || request.headers.get("x-session-token");
+  const sessionHeader =
+    request.headers.get("X-Session-Token") || request.headers.get("x-session-token");
   if (sessionHeader && sessionHeader.trim() && sessionHeader.trim() !== "__cookie_session__") {
     return sessionHeader.trim();
   }
@@ -136,9 +204,9 @@ export function extractToken(request: Request): string | null {
   // 3. Cookie: vertex_admin_session_token=<token> (isolated from Store cookie)
   const cookieHeader = request.headers.get("Cookie") || request.headers.get("cookie") || "";
   if (cookieHeader) {
-    const match = cookieHeader.match(/vertex_admin_session_token=([^;]+)/);
+    const match = cookieHeader.match(/(?:^|;\s*)vertex_admin_session_token=([^;\s]+)/);
     if (match && match[1]) {
-      return decodeURIComponent(match[1].trim());
+      return safeDecodeURIComponent(match[1].trim());
     }
   }
 
@@ -287,7 +355,7 @@ export async function requireAdmin(request: Request): Promise<AuthResult> {
  */
 export async function requireCustomerOrAdmin(
   request: Request,
-  resourceOwnerEmailOrId?: string
+  resourceOwnerEmailOrId?: string,
 ): Promise<AuthResult> {
   const auth = await requireAuth(request);
   if (!auth.authenticated) {
@@ -304,8 +372,7 @@ export async function requireCustomerOrAdmin(
   if (resourceOwnerEmailOrId) {
     const target = resourceOwnerEmailOrId.trim().toLowerCase();
     const isOwner =
-      auth.user.id.toLowerCase() === target ||
-      auth.user.email.toLowerCase() === target;
+      auth.user.id.toLowerCase() === target || auth.user.email.toLowerCase() === target;
 
     if (!isOwner) {
       return {

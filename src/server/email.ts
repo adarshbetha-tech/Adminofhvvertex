@@ -80,5 +80,3 @@ export async function sendEmail(options: OutboundEmailOptions): Promise<EmailDis
     error: result.error,
   };
 }
-
-

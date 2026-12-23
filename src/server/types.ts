@@ -59,17 +59,19 @@ export interface CustomerDirectoryEntry extends SanitizedUser {
   totalSpent: number;
   lastOrderNumber?: string | undefined;
   lastOrderDate?: string | undefined;
-  addresses?: Array<{
-    id: string;
-    recipientName: string;
-    line1: string;
-    line2?: string | undefined;
-    city: string;
-    state: string;
-    postalCode: string;
-    phone?: string | undefined;
-    country: string;
-    isDefault?: boolean | undefined;
-  }> | undefined;
+  addresses?:
+    | Array<{
+        id: string;
+        recipientName: string;
+        line1: string;
+        line2?: string | undefined;
+        city: string;
+        state: string;
+        postalCode: string;
+        phone?: string | undefined;
+        country: string;
+        isDefault?: boolean | undefined;
+      }>
+    | undefined;
   orders?: any[] | undefined;
 }

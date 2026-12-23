@@ -1,5 +1,6 @@
 import * as net from "node:net";
 import * as dns from "node:dns";
+import { safeDecodeURIComponent } from "../../lib/urlSafety";
 import { getEnvVar, getDbConfig, resolveDatabaseUrl, type DatabaseProvider } from "./config";
 import { testConnection } from "./index";
 import {
@@ -47,8 +48,18 @@ export interface ProductionDiagnosticsReport {
   };
   dnsResolution: {
     targetHost: string;
-    cloudflareDoH: { status: "SUCCESS" | "FAILED"; addresses: string[]; latencyMs: number; error?: string };
-    googleDoH: { status: "SUCCESS" | "FAILED"; addresses: string[]; latencyMs: number; error?: string };
+    cloudflareDoH: {
+      status: "SUCCESS" | "FAILED";
+      addresses: string[];
+      latencyMs: number;
+      error?: string;
+    };
+    googleDoH: {
+      status: "SUCCESS" | "FAILED";
+      addresses: string[];
+      latencyMs: number;
+      error?: string;
+    };
     systemDns: { status: "SUCCESS" | "FAILED" | "UNSUPPORTED"; address?: string; error?: string };
     effectiveResolvedIp: string | null;
     resolutionMethod: string;
@@ -56,7 +67,11 @@ export interface ProductionDiagnosticsReport {
   tcpConnectivity: {
     targetHost: string;
     targetPort: number;
-    hostnameTcp: { status: "SUCCESS" | "FAILED" | "TIMEOUT"; latencyMs?: number | undefined; error?: string | undefined };
+    hostnameTcp: {
+      status: "SUCCESS" | "FAILED" | "TIMEOUT";
+      latencyMs?: number | undefined;
+      error?: string | undefined;
+    };
     directIpTcp: {
       targetIp: string;
       status: "SUCCESS" | "FAILED" | "TIMEOUT";
@@ -77,7 +92,11 @@ export interface ProductionDiagnosticsReport {
 /**
  * Tests raw TCP connectivity to a host and port with timeout.
  */
-function testTcpSocket(host: string, port: number, timeoutMs = 3000): Promise<{
+function testTcpSocket(
+  host: string,
+  port: number,
+  timeoutMs = 3000,
+): Promise<{
   status: "SUCCESS" | "FAILED" | "TIMEOUT";
   latencyMs?: number;
   error?: string;
@@ -130,7 +149,11 @@ export async function runProductionDiagnostics(): Promise<ProductionDiagnosticsR
     typeof (globalThis as any).__env__ !== "undefined";
   const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
   const runtimeInfo = {
-    environment: isCloudflare ? "Cloudflare Workers / Workerd Edge" : isNode ? "Node.js Server" : "Unknown Edge Runtime",
+    environment: isCloudflare
+      ? "Cloudflare Workers / Workerd Edge"
+      : isNode
+        ? "Node.js Server"
+        : "Unknown Edge Runtime",
     isCloudflareWorker: isCloudflare,
     isNode,
     nodeVersion: typeof process !== "undefined" && process.version ? process.version : "N/A",
@@ -162,17 +185,21 @@ export async function runProductionDiagnostics(): Promise<ProductionDiagnosticsR
 
   if (isConfigured) {
     try {
-      const cleanUrl = dbUrl.trim().replace(/^["']|["']$/g, "").trim();
+      const cleanUrl = dbUrl
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .trim();
       const u = new URL(cleanUrl);
       parsedHost = u.hostname || parsedHost;
       parsedPort = u.port ? parseInt(u.port, 10) : parsedPort;
       parsedDb = u.pathname ? u.pathname.replace(/^\//, "") : parsedDb;
-      parsedUser = u.username ? decodeURIComponent(u.username) : parsedUser;
+      parsedUser = u.username ? (safeDecodeURIComponent(u.username) ?? u.username) : parsedUser;
       if (u.password) {
         hasPassword = true;
-        passwordLength = decodeURIComponent(u.password).length;
+        passwordLength = (safeDecodeURIComponent(u.password) ?? u.password).length;
       }
-      isPooler = parsedPort === 6543 || u.searchParams.has("pgbouncer") || parsedHost.includes("pooler");
+      isPooler =
+        parsedPort === 6543 || u.searchParams.has("pgbouncer") || parsedHost.includes("pooler");
     } catch {
       // Keep defaults if parsing raw URL fails
     }
@@ -189,42 +216,79 @@ export async function runProductionDiagnostics(): Promise<ProductionDiagnosticsR
 
   // 3a. Cloudflare DoH (1.1.1.1)
   const cfStart = Date.now();
-  let cfDohResult: { status: "SUCCESS" | "FAILED"; addresses: string[]; latencyMs: number; error?: string };
+  let cfDohResult: {
+    status: "SUCCESS" | "FAILED";
+    addresses: string[];
+    latencyMs: number;
+    error?: string;
+  };
   try {
     const cfIp = await resolveViaCloudflareDoH(targetHost, 3000);
     const latency = Date.now() - cfStart;
     if (cfIp) {
       cfDohResult = { status: "SUCCESS", addresses: [cfIp], latencyMs: latency };
     } else {
-      cfDohResult = { status: "FAILED", addresses: [], latencyMs: latency, error: "No IPv4 records returned" };
+      cfDohResult = {
+        status: "FAILED",
+        addresses: [],
+        latencyMs: latency,
+        error: "No IPv4 records returned",
+      };
     }
   } catch (err: any) {
-    cfDohResult = { status: "FAILED", addresses: [], latencyMs: Date.now() - cfStart, error: err.message };
+    cfDohResult = {
+      status: "FAILED",
+      addresses: [],
+      latencyMs: Date.now() - cfStart,
+      error: err.message,
+    };
   }
 
   // 3b. Google DoH (8.8.8.8)
   const googleStart = Date.now();
-  let googleDohResult: { status: "SUCCESS" | "FAILED"; addresses: string[]; latencyMs: number; error?: string };
+  let googleDohResult: {
+    status: "SUCCESS" | "FAILED";
+    addresses: string[];
+    latencyMs: number;
+    error?: string;
+  };
   try {
     const gIp = await resolveViaGoogleDoH(targetHost, 3000);
     const latency = Date.now() - googleStart;
     if (gIp) {
       googleDohResult = { status: "SUCCESS", addresses: [gIp], latencyMs: latency };
     } else {
-      googleDohResult = { status: "FAILED", addresses: [], latencyMs: latency, error: "No IPv4 records returned" };
+      googleDohResult = {
+        status: "FAILED",
+        addresses: [],
+        latencyMs: latency,
+        error: "No IPv4 records returned",
+      };
     }
   } catch (err: any) {
-    googleDohResult = { status: "FAILED", addresses: [], latencyMs: Date.now() - googleStart, error: err.message };
+    googleDohResult = {
+      status: "FAILED",
+      addresses: [],
+      latencyMs: Date.now() - googleStart,
+      error: err.message,
+    };
   }
 
   // 3c. System DNS (libc)
-  let sysDnsResult: { status: "SUCCESS" | "FAILED" | "UNSUPPORTED"; address?: string; error?: string };
+  let sysDnsResult: {
+    status: "SUCCESS" | "FAILED" | "UNSUPPORTED";
+    address?: string;
+    error?: string;
+  };
   try {
     const sysIp = await resolveViaSystemDns(targetHost, 2000);
     if (sysIp) {
       sysDnsResult = { status: "SUCCESS", address: sysIp };
     } else {
-      sysDnsResult = { status: "FAILED", error: "getaddrinfo returned no IPv4 address or timed out" };
+      sysDnsResult = {
+        status: "FAILED",
+        error: "getaddrinfo returned no IPv4 address or timed out",
+      };
     }
   } catch (err: any) {
     sysDnsResult = { status: "FAILED", error: err.message };
@@ -270,7 +334,8 @@ export async function runProductionDiagnostics(): Promise<ProductionDiagnosticsR
   }
 
   // 6. Overall Status Evaluation
-  let overallStatus: "HEALTHY" | "DNS_ERROR" | "TCP_ERROR" | "AUTH_ERROR" | "CONFIG_ERROR" = "HEALTHY";
+  let overallStatus: "HEALTHY" | "DNS_ERROR" | "TCP_ERROR" | "AUTH_ERROR" | "CONFIG_ERROR" =
+    "HEALTHY";
   let summary = "";
   const advice: string[] = [];
 
@@ -288,15 +353,21 @@ export async function runProductionDiagnostics(): Promise<ProductionDiagnosticsR
   ) {
     overallStatus = "DNS_ERROR";
     summary = `DNS resolution failure (getaddrinfo ENOTFOUND) for ${targetHost}. Direct TCP to IP ${effectiveIp} is ${ipTcp.status}.`;
-    advice.push("The runtime has restricted or failing system DNS. Connecting via the resolved IP bypasses this restriction.");
+    advice.push(
+      "The runtime has restricted or failing system DNS. Connecting via the resolved IP bypasses this restriction.",
+    );
   } else if (hostTcp.status !== "SUCCESS" && ipTcp.status !== "SUCCESS") {
     overallStatus = "TCP_ERROR";
     summary = `TCP port ${parsedPort} is unreachable on both hostname and direct IP.`;
-    advice.push(`Check whether your hosting provider blocks outbound connections to TCP port ${parsedPort}.`);
+    advice.push(
+      `Check whether your hosting provider blocks outbound connections to TCP port ${parsedPort}.`,
+    );
   } else if (dbResult.error?.includes("password authentication failed")) {
     overallStatus = "AUTH_ERROR";
     summary = "Database reachable, but password authentication failed for user.";
-    advice.push("Check that the password in SUPABASE_DATABASE_URL matches your Supabase database password.");
+    advice.push(
+      "Check that the password in SUPABASE_DATABASE_URL matches your Supabase database password.",
+    );
   } else {
     overallStatus = "CONFIG_ERROR";
     summary = `Database connection failed: ${dbResult.error || "Unknown error"}`;

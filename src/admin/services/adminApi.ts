@@ -90,8 +90,7 @@ export class AdminApiAuthError extends Error {
 export function isAdminAuthError(err: unknown): err is AdminApiAuthError {
   const candidate = err as { isAuthError?: boolean; status?: number } | null | undefined;
   return Boolean(
-    candidate &&
-      (candidate.isAuthError || candidate.status === 401 || candidate.status === 403),
+    candidate && (candidate.isAuthError || candidate.status === 401 || candidate.status === 403),
   );
 }
 
@@ -186,7 +185,10 @@ function getStore(): AdminStoreState {
     parsed.replacements = [];
     parsed.newsletter = [];
     parsed.stockMovements = [];
-    if (!parsed.inventorySettings || typeof parsed.inventorySettings.lowStockThreshold !== "number") {
+    if (
+      !parsed.inventorySettings ||
+      typeof parsed.inventorySettings.lowStockThreshold !== "number"
+    ) {
       parsed.inventorySettings = {
         lowStockThreshold: 50,
         updatedAt: new Date().toISOString(),
@@ -230,7 +232,7 @@ function saveStore(store: AdminStoreState): void {
     window.localStorage.setItem(STORAGE_KEY_STORE, JSON.stringify(sanitized));
     window.localStorage.setItem("vx-admin-store-version", "4");
     window.dispatchEvent(
-      new CustomEvent("vertex-catalog-changed", { detail: { timestamp: Date.now() } })
+      new CustomEvent("vertex-catalog-changed", { detail: { timestamp: Date.now() } }),
     );
     window.dispatchEvent(new Event("hv-store"));
   } catch {
@@ -254,7 +256,9 @@ const TEST_FIXTURE_ID_PREFIXES = ["prod_audit_", "prod_cloud_", "inv_prod_", "te
 const TEST_FIXTURE_IDS = new Set(["prod_ea65f718"]);
 
 function canonicalProductSlug(rawSlug: unknown): string {
-  const s = String(rawSlug || "").trim().toLowerCase();
+  const s = String(rawSlug || "")
+    .trim()
+    .toLowerCase();
   if (!s) return "";
   if (s === "slotted-chhd" || s === "slotted-chhd-screw") return "slotted-chhd";
   return s.replace(/-screw$/, "");
@@ -266,7 +270,11 @@ function isDbTestFixtureRecord(p: any): boolean {
   const catSlug = String(p?.categorySlug || p?.category?.slug || "").toLowerCase();
   if (TEST_FIXTURE_IDS.has(id)) return true;
   if (TEST_FIXTURE_ID_PREFIXES.some((prefix) => id.startsWith(prefix))) return true;
-  if (slug.startsWith("test-custom-bolt-") || slug.startsWith("cloud-screw-") || slug.startsWith("inv-test-screw-")) {
+  if (
+    slug.startsWith("test-custom-bolt-") ||
+    slug.startsWith("cloud-screw-") ||
+    slug.startsWith("inv-test-screw-")
+  ) {
     return true;
   }
   if (catSlug === "cloud-test-1794124003359") return true;
@@ -279,16 +287,15 @@ function clampClientLimit(rawLimit: unknown, fallback = ADMIN_DEFAULT_PAGE_LIMIT
   return Math.min(ADMIN_MAX_PAGE_LIMIT, Math.floor(n));
 }
 
-async function parseStrictApiResponse(
-  res: Response,
-  fallbackMessage: string,
-): Promise<any> {
+async function parseStrictApiResponse(res: Response, fallbackMessage: string): Promise<any> {
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || data.success === false) {
     const baseMessage = data?.error || data?.message || fallbackMessage;
     const statusLabel = res.status ? `HTTP ${res.status}` : "";
     const message =
-      statusLabel && !String(baseMessage).includes(statusLabel) && !String(baseMessage).includes(String(res.status))
+      statusLabel &&
+      !String(baseMessage).includes(statusLabel) &&
+      !String(baseMessage).includes(String(res.status))
         ? `${baseMessage} (${statusLabel})`
         : baseMessage;
     const err = new Error(message) as Error & {
@@ -446,14 +453,27 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
     .map(normalizeLiveProduct);
 
   // Compute breakdown counts across the live database dataset
-  const officialProducts = allProducts.filter((p: any) => p.isOfficialCatalog !== false && !p.isFixture && !p.isCustom);
-  const fixtureProducts = allProducts.filter((p: any) => p.isFixture === true || isDbTestFixtureRecord(p));
-  const customProducts = allProducts.filter((p: any) => p.isCustom === true && !p.isFixture && !isDbTestFixtureRecord(p));
-  const officialVariantsCount = officialProducts.reduce((sum: number, p: any) => sum + (p.variants?.length || 1), 0);
-  const totalVariantsCount = [...officialProducts, ...customProducts].reduce((sum: number, p: any) => sum + (p.variants?.length || 1), 0);
+  const officialProducts = allProducts.filter(
+    (p: any) => p.isOfficialCatalog !== false && !p.isFixture && !p.isCustom,
+  );
+  const fixtureProducts = allProducts.filter(
+    (p: any) => p.isFixture === true || isDbTestFixtureRecord(p),
+  );
+  const customProducts = allProducts.filter(
+    (p: any) => p.isCustom === true && !p.isFixture && !isDbTestFixtureRecord(p),
+  );
+  const officialVariantsCount = officialProducts.reduce(
+    (sum: number, p: any) => sum + (p.variants?.length || 1),
+    0,
+  );
+  const totalVariantsCount = [...officialProducts, ...customProducts].reduce(
+    (sum: number, p: any) => sum + (p.variants?.length || 1),
+    0,
+  );
 
   // Determine requested scope: 'official' (default), 'fixtures', 'custom', or 'all'
-  const scope = params.scope || params.catalogScope || (params.officialOnly ? "official" : "official");
+  const scope =
+    params.scope || params.catalogScope || (params.officialOnly ? "official" : "official");
 
   let list: any[] = allProducts;
   if (scope === "official") {
@@ -475,7 +495,12 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
         (p.slug && p.slug.toLowerCase().includes(q)) ||
         (p.sku && p.sku.toLowerCase().includes(q)) ||
         (p.brand && p.brand.toLowerCase().includes(q)) ||
-        (p.variants && p.variants.some((v: any) => (v.sku && v.sku.toLowerCase().includes(q)) || (v.name && v.name.toLowerCase().includes(q))))
+        (p.variants &&
+          p.variants.some(
+            (v: any) =>
+              (v.sku && v.sku.toLowerCase().includes(q)) ||
+              (v.name && v.name.toLowerCase().includes(q)),
+          )),
     );
   }
 
@@ -485,8 +510,10 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
     list = list.filter(
       (p: any) =>
         (p.categoryId && p.categoryId.toLowerCase() === sel) ||
-        (p.category && (p.category.id?.toLowerCase() === sel || p.category.slug?.toLowerCase() === sel)) ||
-        (p.subcategory && (p.subcategory.id?.toLowerCase() === sel || p.subcategory.slug?.toLowerCase() === sel))
+        (p.category &&
+          (p.category.id?.toLowerCase() === sel || p.category.slug?.toLowerCase() === sel)) ||
+        (p.subcategory &&
+          (p.subcategory.id?.toLowerCase() === sel || p.subcategory.slug?.toLowerCase() === sel)),
     );
   }
 
@@ -494,18 +521,24 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   if (params.stockStatus && params.stockStatus !== "all") {
     if (params.stockStatus === "in_stock") {
       list = list.filter((p: any) => {
-        const total = p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
+        const total =
+          p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ??
+          (Number(p.stockQuantity) || 0);
         return total > 0 && p.inStock !== false;
       });
     } else if (params.stockStatus === "low_stock") {
       const threshold = getLowStockThreshold();
       list = list.filter((p: any) => {
-        const total = p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
+        const total =
+          p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ??
+          (Number(p.stockQuantity) || 0);
         return total > 0 && total <= threshold;
       });
     } else if (params.stockStatus === "out_of_stock") {
       list = list.filter((p: any) => {
-        const total = p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0);
+        const total =
+          p.variants?.reduce((sum: number, v: any) => sum + (Number(v.stockQuantity) || 0), 0) ??
+          (Number(p.stockQuantity) || 0);
         return total <= 0 || p.inStock === false;
       });
     }
@@ -514,9 +547,12 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   // Sorting
   if (params.sort) {
     if (params.sort === "price_asc") list.sort((a: any, b: any) => (a.price || 0) - (b.price || 0));
-    else if (params.sort === "price_desc") list.sort((a: any, b: any) => (b.price || 0) - (a.price || 0));
-    else if (params.sort === "name_asc") list.sort((a: any, b: any) => (a.name || "").localeCompare(b.name || ""));
-    else if (params.sort === "name_desc") list.sort((a: any, b: any) => (b.name || "").localeCompare(a.name || ""));
+    else if (params.sort === "price_desc")
+      list.sort((a: any, b: any) => (b.price || 0) - (a.price || 0));
+    else if (params.sort === "name_asc")
+      list.sort((a: any, b: any) => (a.name || "").localeCompare(b.name || ""));
+    else if (params.sort === "name_desc")
+      list.sort((a: any, b: any) => (b.name || "").localeCompare(a.name || ""));
   }
 
   const page = Math.max(1, Number(params.page) || 1);
@@ -527,8 +563,11 @@ export async function getAdminProducts(params: any = {}): Promise<any> {
   const startIndex = (page - 1) * limit;
   const paginatedList = limit > 0 ? list.slice(startIndex, startIndex + limit) : list;
   const totalStockUnits = officialProducts.reduce(
-    (sum: number, p: any) => sum + (p.variants?.reduce((vSum: number, v: any) => vSum + (Number(v.stockQuantity) || 0), 0) ?? (Number(p.stockQuantity) || 0)),
-    0
+    (sum: number, p: any) =>
+      sum +
+      (p.variants?.reduce((vSum: number, v: any) => vSum + (Number(v.stockQuantity) || 0), 0) ??
+        (Number(p.stockQuantity) || 0)),
+    0,
   );
 
   return {
@@ -626,9 +665,19 @@ export async function updateAdminProduct(productId: string, productData: any): P
   };
 }
 
-export async function updateProductPrice(productId: string, newPrice: any, variantId: string | null = null): Promise<any> {
-  const actualPrice = typeof newPrice === "object" && newPrice !== null && newPrice.price !== undefined ? newPrice.price : newPrice;
-  const actualVarId = typeof newPrice === "object" && newPrice !== null && newPrice.variantId !== undefined ? newPrice.variantId : variantId;
+export async function updateProductPrice(
+  productId: string,
+  newPrice: any,
+  variantId: string | null = null,
+): Promise<any> {
+  const actualPrice =
+    typeof newPrice === "object" && newPrice !== null && newPrice.price !== undefined
+      ? newPrice.price
+      : newPrice;
+  const actualVarId =
+    typeof newPrice === "object" && newPrice !== null && newPrice.variantId !== undefined
+      ? newPrice.variantId
+      : variantId;
 
   const res = actualVarId
     ? await fetchStoreApi(`/variants/${encodeURIComponent(actualVarId)}/price`, {
@@ -726,18 +775,24 @@ export async function updateVariantStock(
   variantId: string,
   stockQuantity: any,
   reason: string = "Administrative stock update",
-  operator: string = "Chief Administrator"
+  operator: string = "Chief Administrator",
 ): Promise<any> {
   const actualQty =
-    typeof stockQuantity === "object" && stockQuantity !== null && stockQuantity.stockQuantity !== undefined
+    typeof stockQuantity === "object" &&
+    stockQuantity !== null &&
+    stockQuantity.stockQuantity !== undefined
       ? stockQuantity.stockQuantity
       : stockQuantity;
   const actualReason =
-    typeof stockQuantity === "object" && stockQuantity !== null && stockQuantity.reason !== undefined
+    typeof stockQuantity === "object" &&
+    stockQuantity !== null &&
+    stockQuantity.reason !== undefined
       ? stockQuantity.reason
       : reason;
   const actualOperator =
-    typeof stockQuantity === "object" && stockQuantity !== null && stockQuantity.operator !== undefined
+    typeof stockQuantity === "object" &&
+    stockQuantity !== null &&
+    stockQuantity.operator !== undefined
       ? stockQuantity.operator
       : operator;
 
@@ -801,12 +856,19 @@ function getAdminAuthHeaders(customHeaders?: HeadersInit): Headers {
 
 type StoreApiRequestOptions = RequestInit & { timeoutMs?: number | undefined };
 
-async function fetchStoreApi(path: string, options: StoreApiRequestOptions = {}): Promise<Response> {
+async function fetchStoreApi(
+  path: string,
+  options: StoreApiRequestOptions = {},
+): Promise<Response> {
   const customStoreUrl: string | undefined =
     (typeof window !== "undefined" && (window as any).__STORE_API_URL__) ||
     (import.meta as any).env?.VITE_STORE_API_URL;
 
-  const { timeoutMs = ADMIN_API_DEFAULT_TIMEOUT_MS, signal: callerSignal, ...restOptions } = options;
+  const {
+    timeoutMs = ADMIN_API_DEFAULT_TIMEOUT_MS,
+    signal: callerSignal,
+    ...restOptions
+  } = options;
   const headers = getAdminAuthHeaders(restOptions.headers);
 
   const executeFetch = async (url: string): Promise<Response> => {
@@ -915,7 +977,8 @@ export async function getAdminOrders(params: any = {}): Promise<any> {
 
   const query = new URLSearchParams();
   if (params.search || params.q) query.set("q", params.search || params.q);
-  if (params.status && params.status !== "ALL" && params.status !== "all") query.set("status", params.status);
+  if (params.status && params.status !== "ALL" && params.status !== "all")
+    query.set("status", params.status);
   if (params.paymentStatus && params.paymentStatus !== "ALL" && params.paymentStatus !== "all") {
     query.set("paymentStatus", params.paymentStatus);
   }
@@ -930,11 +993,9 @@ export async function getAdminOrders(params: any = {}): Promise<any> {
     timeoutMs: params.timeoutMs,
   });
   const data = await parseStrictApiResponse(res, "Failed to load orders");
-  const liveOrders: Order[] = Array.isArray(data) ? data : (data.orders || []);
+  const liveOrders: Order[] = Array.isArray(data) ? data : data.orders || [];
   const totalItems = Number(data?.pagination?.totalItems ?? data?.total ?? liveOrders.length);
-  const totalPages = Number(
-    data?.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1),
-  );
+  const totalPages = Number(data?.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1));
 
   return {
     success: true,
@@ -1029,7 +1090,10 @@ export async function getAdminPaymentDetail(paymentId: string): Promise<any> {
 
 export async function reconcileAdminPayment(paymentId: string, payload: any = {}): Promise<any> {
   const settlementRef =
-    payload.settlementReference || payload.settlementRef || payload.reference || `REC-${Date.now()}`;
+    payload.settlementReference ||
+    payload.settlementRef ||
+    payload.reference ||
+    `REC-${Date.now()}`;
   const res = await fetchStoreApi(`/admin/payments/${encodeURIComponent(paymentId)}/reconcile`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1145,8 +1209,16 @@ export async function getAdminQuoteById(quoteId: string): Promise<any> {
 export async function updateAdminQuote(quoteId: string, payload: any): Promise<any> {
   const normalizedPayload = {
     ...payload,
-    ...(payload.quotedPrice !== undefined ? { quotedPrice: payload.quotedPrice } : payload.quotedAmount !== undefined ? { quotedPrice: payload.quotedAmount } : {}),
-    ...(payload.quotedAmount !== undefined ? { quotedAmount: payload.quotedAmount } : payload.quotedPrice !== undefined ? { quotedAmount: payload.quotedPrice } : {}),
+    ...(payload.quotedPrice !== undefined
+      ? { quotedPrice: payload.quotedPrice }
+      : payload.quotedAmount !== undefined
+        ? { quotedPrice: payload.quotedAmount }
+        : {}),
+    ...(payload.quotedAmount !== undefined
+      ? { quotedAmount: payload.quotedAmount }
+      : payload.quotedPrice !== undefined
+        ? { quotedAmount: payload.quotedPrice }
+        : {}),
   };
 
   const res = await fetchStoreApi(`/admin/quotes/${encodeURIComponent(quoteId)}`, {
@@ -1186,7 +1258,9 @@ export async function getAdminQuoteHistory(quoteId: string): Promise<any> {
 }
 
 export async function getAdminQuoteAttachments(limit: number = 50): Promise<any> {
-  const res = await fetchStoreApi(`/admin/quotes/attachments?limit=${encodeURIComponent(String(limit))}`);
+  const res = await fetchStoreApi(
+    `/admin/quotes/attachments?limit=${encodeURIComponent(String(limit))}`,
+  );
   const data = await parseStrictApiResponse(res, "Failed to load quote attachments");
   return {
     success: true,
@@ -1209,8 +1283,10 @@ export async function getAdminCoupons(params: any = {}): Promise<any> {
   if (params.search || params.q) query.set("search", params.search || params.q);
   if (params.status && params.status !== "all") query.set("status", params.status);
   if (params.category && params.category !== "all") query.set("category", params.category);
-  if (params.promotionType && params.promotionType !== "all") query.set("promotionType", params.promotionType);
-  if (params.discountType && params.discountType !== "all") query.set("discountType", params.discountType);
+  if (params.promotionType && params.promotionType !== "all")
+    query.set("promotionType", params.promotionType);
+  if (params.discountType && params.discountType !== "all")
+    query.set("discountType", params.discountType);
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
   const queryString = query.toString() ? `?${query.toString()}` : "";
@@ -1280,7 +1356,10 @@ export async function deleteAdminCoupon(id: string): Promise<any> {
   return { success: true, message: data.message || "Coupon deleted successfully.", isLive: true };
 }
 
-export async function toggleAdminCouponStatus(id: string, newStatus: "active" | "inactive"): Promise<any> {
+export async function toggleAdminCouponStatus(
+  id: string,
+  newStatus: "active" | "inactive",
+): Promise<any> {
   const res = await fetchStoreApi(`/admin/coupons/${encodeURIComponent(id)}/toggle-status`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1315,7 +1394,9 @@ export async function getAdminCouponMetrics(): Promise<any> {
   return { success: true, metrics: data.metrics, isLive: true };
 }
 
-export async function getAdminCouponRedemptions(params: { couponId?: string; page?: number; limit?: number } = {}): Promise<any> {
+export async function getAdminCouponRedemptions(
+  params: { couponId?: string; page?: number; limit?: number } = {},
+): Promise<any> {
   const query = new URLSearchParams();
   if (params.couponId) query.set("couponId", params.couponId);
   if (params.page) query.set("page", String(params.page));
@@ -1488,7 +1569,9 @@ export function extractCustomersFromOrders(orders: any[]): any[] {
   // Ensure only genuine store orders are processed, excluding automated test records
   const genuineOrders = orders.filter((o) => {
     const id = String(o.id || o.orderNumber || "").toUpperCase();
-    const email = String(o.customerEmail || o.email || "").toLowerCase().trim();
+    const email = String(o.customerEmail || o.email || "")
+      .toLowerCase()
+      .trim();
     if (id.startsWith("HV-POOJA-")) return false;
     if (email.endsWith("@example.com") || email.endsWith("@otherdomain.com")) return false;
     if (email.includes("pooja.sharma.") && email.includes("@techcorp.in")) return false;
@@ -1540,24 +1623,31 @@ export function extractCustomersFromOrders(orders: any[]): any[] {
     const earliest = customerOrders[customerOrders.length - 1];
 
     const email = (mostRecent.customerEmail || mostRecent.email || "").trim();
-    const name = mostRecent.customerName || mostRecent.name || mostRecent.shippingRecipient || "Customer";
+    const name =
+      mostRecent.customerName || mostRecent.name || mostRecent.shippingRecipient || "Customer";
     const phone = mostRecent.customerPhone || mostRecent.phone || mostRecent.shippingPhone || "";
 
     // Check company and gstin across all orders placed by this customer
     const orderWithCompany = customerOrders.find((o) => o.company || o.companyName);
-    const companyName = orderWithCompany ? String(orderWithCompany.company || orderWithCompany.companyName).trim() : undefined;
+    const companyName = orderWithCompany
+      ? String(orderWithCompany.company || orderWithCompany.companyName).trim()
+      : undefined;
 
     const orderWithGstin = customerOrders.find((o) => o.gstin);
     const gstin = orderWithGstin ? String(orderWithGstin.gstin).trim() : undefined;
 
     // Role classification: B2B if companyName or gstin is provided, else CUSTOMER
-    const role = (companyName || gstin) ? "B2B" : "CUSTOMER";
+    const role = companyName || gstin ? "B2B" : "CUSTOMER";
 
     // Stable deterministic ID
     let customerId = mostRecent.customerId || mostRecent.userId;
     if (!customerId) {
       if (email) {
-        const cleanEmail = email.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-").slice(0, 32);
+        const cleanEmail = email
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "-")
+          .replace(/-+/g, "-")
+          .slice(0, 32);
         customerId = `cust-${cleanEmail}`;
       } else {
         customerId = `cust-${(mostRecent.id || mostRecent.orderNumber || "unknown").replace(/[^a-zA-Z0-9]/g, "")}`;
@@ -1565,14 +1655,22 @@ export function extractCustomersFromOrders(orders: any[]): any[] {
     }
 
     // Total spend across all orders
-    const totalSpent = customerOrders.reduce((sum, o) => sum + Number(o.totalAmount || o.total || 0), 0);
+    const totalSpent = customerOrders.reduce(
+      (sum, o) => sum + Number(o.totalAmount || o.total || 0),
+      0,
+    );
 
     // Extract unique shipping addresses from their orders
     const addresses: any[] = [];
     const seenAddresses = new Set<string>();
 
     for (const o of customerOrders) {
-      const line1 = o.shippingLine1 || o.shippingAddress?.line1 || o.shippingAddress?.addressLine1 || o.address || "";
+      const line1 =
+        o.shippingLine1 ||
+        o.shippingAddress?.line1 ||
+        o.shippingAddress?.addressLine1 ||
+        o.address ||
+        "";
       const city = o.shippingCity || o.shippingAddress?.city || "";
       const state = o.shippingState || o.shippingAddress?.state || "";
       const postalCode = o.shippingPostalCode || o.shippingAddress?.postalCode || "";
@@ -1653,9 +1751,7 @@ export async function getAdminCustomers(params: any = {}): Promise<any> {
     throw new Error(data?.error || "Customers API returned an invalid response.");
   }
   const totalItems = Number(data.pagination?.totalItems ?? data.total ?? data.customers.length);
-  const totalPages = Number(
-    data.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1),
-  );
+  const totalPages = Number(data.pagination?.totalPages ?? (Math.ceil(totalItems / limit) || 1));
   return {
     success: true,
     count: data.customers.length,
@@ -1780,7 +1876,10 @@ export async function getAdminAuditLogs(params: any = {}): Promise<any> {
   };
 }
 
-export async function uploadAdminProductSpecification(productId: string, specPayload: any): Promise<any> {
+export async function uploadAdminProductSpecification(
+  productId: string,
+  specPayload: any,
+): Promise<any> {
   const res = await fetchStoreApi(`/products/${encodeURIComponent(productId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -1830,7 +1929,11 @@ export async function getAdminReviews(params: any = {}): Promise<any> {
   };
 }
 
-export async function moderateAdminReview(reviewId: string, status: string, notes: string = ""): Promise<any> {
+export async function moderateAdminReview(
+  reviewId: string,
+  status: string,
+  notes: string = "",
+): Promise<any> {
   const res = await fetchStoreApi(`/admin/reviews/${encodeURIComponent(reviewId)}/moderate`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -1892,7 +1995,10 @@ export async function getAdminMessages(params: any = {}): Promise<any> {
       page: Number(params.page || 1),
       limit: Number(params.limit || 20),
       totalItems: Number(data.total ?? (data.messages || []).length),
-      totalPages: Math.max(1, Math.ceil(Number(data.total ?? (data.messages || []).length) / Number(params.limit || 20))),
+      totalPages: Math.max(
+        1,
+        Math.ceil(Number(data.total ?? (data.messages || []).length) / Number(params.limit || 20)),
+      ),
     },
   };
 }
@@ -1972,9 +2078,9 @@ export async function replyAdminMessage(
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.success) {
-    const err = new Error(
-      data?.error || `Failed to save reply (HTTP ${res.status}).`,
-    ) as Error & { status?: number };
+    const err = new Error(data?.error || `Failed to save reply (HTTP ${res.status}).`) as Error & {
+      status?: number;
+    };
     err.status = res.status || 500;
     throw err;
   }
@@ -2003,7 +2109,6 @@ export function resetDemoData(): any {
   return { success: true, message: "Cleared cached browser preferences." };
 }
 
-
 // ============================================================================
 // PHASE 2 OPERATIONAL API EXTENSIONS
 // ============================================================================
@@ -2026,7 +2131,7 @@ export function getLowStockThreshold(): number {
  */
 export async function updateLowStockThreshold(
   newThreshold: number,
-  operator: string = "Chief Administrator"
+  operator: string = "Chief Administrator",
 ): Promise<{ success: boolean; threshold: number; message: string }> {
   const val = Number(newThreshold);
   if (isNaN(val) || val < 0 || !Number.isInteger(val)) {
@@ -2089,7 +2194,7 @@ export function getConsignorSettings(): ConsignorSettings {
  */
 export async function updateConsignorSettings(
   settings: Partial<ConsignorSettings>,
-  _operator: string = "Chief Administrator"
+  _operator: string = "Chief Administrator",
 ): Promise<{ success: boolean; consignorSettings: ConsignorSettings; message: string }> {
   const current = getConsignorSettings();
   const updated: ConsignorSettings = {
@@ -2117,11 +2222,13 @@ export async function updateConsignorSettings(
 /**
  * Returns filtered inventory movement history from PostgreSQL.
  */
-export async function getAdminStockMovements(params: {
-  search?: string;
-  type?: string;
-  dateRange?: string;
-} = {}): Promise<{ success: boolean; count: number; movements: StockMovement[] }> {
+export async function getAdminStockMovements(
+  params: {
+    search?: string;
+    type?: string;
+    dateRange?: string;
+  } = {},
+): Promise<{ success: boolean; count: number; movements: StockMovement[] }> {
   const query = new URLSearchParams();
   if (params.search) query.set("search", params.search);
   if (params.type && params.type !== "all") query.set("type", params.type);
@@ -2243,12 +2350,14 @@ export function getSampleProductCsvTemplate(): string {
  * Exports catalog products to RFC 4180 standard CSV string.
  * Supports filtering while including all approved catalog products (not pagination sliced).
  */
-export async function exportAdminProductsToCsv(params: {
-  search?: string | undefined;
-  category?: string | undefined;
-  stockStatus?: string | undefined;
-  scope?: "official" | "all" | undefined;
-} = {}): Promise<string> {
+export async function exportAdminProductsToCsv(
+  params: {
+    search?: string | undefined;
+    category?: string | undefined;
+    stockStatus?: string | undefined;
+    scope?: "official" | "all" | undefined;
+  } = {},
+): Promise<string> {
   const productsRes = await getAdminProducts({
     scope: params.scope || "all",
     search: params.search,
@@ -2289,14 +2398,19 @@ export async function exportAdminProductsToCsv(params: {
   const rows: string[] = [headers.map(escapeCell).join(",")];
 
   for (const p of list) {
-    const variants = p.variants && p.variants.length > 0 ? p.variants : [{
-      id: `var-${p.id}`,
-      sku: p.sku || `SKU-${p.id}`,
-      name: p.name,
-      price: p.price,
-      mrp: p.mrp,
-      stockQuantity: p.stockQuantity || 0,
-    }];
+    const variants =
+      p.variants && p.variants.length > 0
+        ? p.variants
+        : [
+            {
+              id: `var-${p.id}`,
+              sku: p.sku || `SKU-${p.id}`,
+              name: p.name,
+              price: p.price,
+              mrp: p.mrp,
+              stockQuantity: p.stockQuantity || 0,
+            },
+          ];
 
     for (const v of variants) {
       const vStock = Number(v.stockQuantity) || 0;
@@ -2336,7 +2450,7 @@ export async function exportAdminProductsToCsv(params: {
  */
 export async function importAdminProductsFromCsv(
   rows: ProductCsvRow[],
-  options: { updateDuplicates: boolean; operator?: string } = { updateDuplicates: false }
+  options: { updateDuplicates: boolean; operator?: string } = { updateDuplicates: false },
 ): Promise<{
   success: boolean;
   importedCount: number;
@@ -2414,7 +2528,9 @@ export async function importAdminProductsFromCsv(
           }
           updatedCount++;
         } catch (rowErr: any) {
-          errors.push(`Row ${rowNum} (${cleanSku}): ${rowErr?.message || "Failed to update SKU in database."}`);
+          errors.push(
+            `Row ${rowNum} (${cleanSku}): ${rowErr?.message || "Failed to update SKU in database."}`,
+          );
         }
       } else {
         skippedCount++;
@@ -2444,7 +2560,8 @@ export async function importAdminProductsFromCsv(
         brand: r.brand || "HV Vertex",
         description: r.description || `Industrial product import for ${r.name}`,
         price,
-        mrp: r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
+        mrp:
+          r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
         stockQuantity: stock,
         inStock: stock > 0,
         hsnCode: r.hsnCode || "8542",
@@ -2456,7 +2573,10 @@ export async function importAdminProductsFromCsv(
             sku: cleanSku,
             name: `${r.name.trim()} (Standard)`,
             price,
-            mrp: r.mrp !== undefined && !isNaN(Number(r.mrp)) ? Number(r.mrp) : Math.round(price * 1.25),
+            mrp:
+              r.mrp !== undefined && !isNaN(Number(r.mrp))
+                ? Number(r.mrp)
+                : Math.round(price * 1.25),
             stockQuantity: stock,
             inStock: stock > 0,
           },
@@ -2470,7 +2590,9 @@ export async function importAdminProductsFromCsv(
       }
       importedCount++;
     } catch (rowErr: any) {
-      errors.push(`Row ${rowNum} (${cleanSku}): ${rowErr?.message || "Failed to import product in database."}`);
+      errors.push(
+        `Row ${rowNum} (${cleanSku}): ${rowErr?.message || "Failed to import product in database."}`,
+      );
     }
   }
 
@@ -2490,7 +2612,7 @@ export async function importAdminProductsFromCsv(
 export async function generateCourierManifest(
   orderIds: string[],
   courier: CourierProvider,
-  operator: string = "Chief Administrator"
+  operator: string = "Chief Administrator",
 ): Promise<{
   success: boolean;
   manifest: CourierManifest;
@@ -2503,7 +2625,7 @@ export async function generateCourierManifest(
   const liveOrders: Order[] = ordersRes.orders || [];
   const liveProducts: Product[] = productsRes.products || [];
   const selectedOrders = liveOrders.filter(
-    (o) => orderIds.includes(o.id) || orderIds.includes(o.orderNumber)
+    (o) => orderIds.includes(o.id) || orderIds.includes(o.orderNumber),
   );
   if (orderIds.length > 0 && selectedOrders.length === 0) {
     throw new Error("No matching orders found in database for manifest generation.");
@@ -2525,9 +2647,9 @@ export async function generateCourierManifest(
     const postalCode = addr.postalCode || "";
     const items = o.items || [];
     const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
-    const productSummary = items
-      .map((it) => `${it.productName || "Product"} (x${it.quantity || 1})`)
-      .join("; ") || "Industrial Goods";
+    const productSummary =
+      items.map((it) => `${it.productName || "Product"} (x${it.quantity || 1})`).join("; ") ||
+      "Industrial Goods";
 
     const isCod = String(o.paymentMethod || "").toUpperCase() === "COD";
     const orderVal = Number(o.totalAmount || 0);
@@ -2544,7 +2666,8 @@ export async function generateCourierManifest(
     if (!addressLine.trim()) missingFields.push("Street Address");
     if (!city.trim()) missingFields.push("City");
     if (!state.trim()) missingFields.push("State");
-    if (!postalCode.trim() || postalCode.replace(/\D/g, "").length !== 6) missingFields.push("6-digit PIN Code");
+    if (!postalCode.trim() || postalCode.replace(/\D/g, "").length !== 6)
+      missingFields.push("6-digit PIN Code");
 
     // Resolve parcel weight in KG from real order data or configurable consignor settings
     // Do NOT use invented default weights.
@@ -2559,14 +2682,19 @@ export async function generateCourierManifest(
       let itemWeightTotalGrams = 0;
       let hasItemWeight = false;
       for (const it of items) {
-        const itGrams = it.variant?.weightGrams || it.product?.weightGrams || (it as any).weightGrams;
+        const itGrams =
+          it.variant?.weightGrams || it.product?.weightGrams || (it as any).weightGrams;
         const itQty = Number(it.quantity) || 1;
         if (typeof itGrams === "number" && itGrams > 0) {
           itemWeightTotalGrams += itGrams * itQty;
           hasItemWeight = true;
         } else {
           const matchedProd = liveProducts.find((p) => p.id === it.productId || p.sku === it.sku);
-          if (matchedProd && typeof matchedProd.weightGrams === "number" && matchedProd.weightGrams > 0) {
+          if (
+            matchedProd &&
+            typeof matchedProd.weightGrams === "number" &&
+            matchedProd.weightGrams > 0
+          ) {
             itemWeightTotalGrams += matchedProd.weightGrams * itQty;
             hasItemWeight = true;
           }
@@ -2724,7 +2852,10 @@ export async function generateCourierManifest(
           status: "MANIFESTED",
         }),
       });
-      await parseStrictApiResponse(shipRes, `Failed to record shipment for order ${item.orderNumber}`);
+      await parseStrictApiResponse(
+        shipRes,
+        `Failed to record shipment for order ${item.orderNumber}`,
+      );
     }
   }
 
@@ -2762,7 +2893,11 @@ export async function createAdminShipment(payload: any): Promise<any> {
   return await parseStrictApiResponse(res, "Failed to create shipment");
 }
 
-export async function updateAdminShipmentStatus(shipmentId: string, status: string, notes?: string): Promise<any> {
+export async function updateAdminShipmentStatus(
+  shipmentId: string,
+  status: string,
+  notes?: string,
+): Promise<any> {
   const res = await fetchStoreApi(`/admin/shipments/${encodeURIComponent(shipmentId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -2820,9 +2955,9 @@ export async function updateAdminSocialLinks(links: {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.success) {
-    const err = new Error(
-      data?.error || "Failed to save social media links.",
-    ) as Error & { fieldErrors?: Record<string, string> };
+    const err = new Error(data?.error || "Failed to save social media links.") as Error & {
+      fieldErrors?: Record<string, string>;
+    };
     if (data?.fieldErrors && typeof data.fieldErrors === "object") {
       err.fieldErrors = data.fieldErrors;
     }
@@ -3069,7 +3204,10 @@ export async function getAdminAnalyticsSales(
           totalItems: Array.isArray(data.productSales) ? data.productSales.length : 0,
           totalPages: 1,
         },
-    allProductSalesCount: Number(data.allProductSalesCount ?? (Array.isArray(data.productSales) ? data.productSales.length : 0)),
+    allProductSalesCount: Number(
+      data.allProductSalesCount ??
+        (Array.isArray(data.productSales) ? data.productSales.length : 0),
+    ),
     totalCatalogRevenue: Number(data.totalCatalogRevenue ?? 0),
     totalUnitsSold: Number(data.totalUnitsSold ?? 0),
     categoriesList: Array.isArray(data.categoriesList) ? data.categoriesList : [],

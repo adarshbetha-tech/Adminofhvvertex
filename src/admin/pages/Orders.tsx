@@ -55,11 +55,7 @@ import {
   generateCourierManifest,
   getConsignorSettings,
 } from "../services/adminApi";
-import type {
-  CourierManifest,
-  CourierProvider,
-  Order,
-} from "../types";
+import type { CourierManifest, CourierProvider, Order } from "../types";
 import { formatINR } from "../utils/formatters";
 
 const ALLOWED_STATUS_TRANSITIONS: Record<string, string[]> = {
@@ -90,13 +86,9 @@ export default function AdminOrders({
   const [error, setError] = useState<string | null>(null);
   const [ordersResponse, setOrdersResponse] = useState<any>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState(
-    isTodayRequested ? "all" : initialFilter,
-  );
+  const [statusFilter, setStatusFilter] = useState(isTodayRequested ? "all" : initialFilter);
   const [paymentFilter, setPaymentFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState(
-    isTodayRequested ? "today" : initialDateFilter,
-  );
+  const [dateFilter, setDateFilter] = useState(isTodayRequested ? "today" : initialDateFilter);
   const toast = useToast();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -105,8 +97,7 @@ export default function AdminOrders({
   // Order Selection & Courier Manifest State
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [isManifestModalOpen, setIsManifestModalOpen] = useState(false);
-  const [selectedCourier, setSelectedCourier] =
-    useState<CourierProvider>("Delhivery");
+  const [selectedCourier, setSelectedCourier] = useState<CourierProvider>("Delhivery");
   const [manifestData, setManifestData] = useState<{
     manifest: CourierManifest;
     csvContent: string;
@@ -160,14 +151,7 @@ export default function AdminOrders({
         setRefreshing(false);
       }
     },
-    [
-      currentPage,
-      pageSize,
-      searchQuery,
-      statusFilter,
-      paymentFilter,
-      dateFilter,
-    ],
+    [currentPage, pageSize, searchQuery, statusFilter, paymentFilter, dateFilter],
   );
 
   useEffect(() => {
@@ -178,36 +162,23 @@ export default function AdminOrders({
 
   // Helper getters for robust data access across flat and nested schemas
   const getRecipient = (o: any) =>
-    o.shippingRecipient ||
-    o.shippingAddress?.recipientName ||
-    "Valued Customer";
-  const getPhone = (o: any) =>
-    o.shippingPhone || o.shippingAddress?.phone || "—";
+    o.shippingRecipient || o.shippingAddress?.recipientName || "Valued Customer";
+  const getPhone = (o: any) => o.shippingPhone || o.shippingAddress?.phone || "—";
   const getCity = (o: any) => o.shippingCity || o.shippingAddress?.city || "";
-  const getState = (o: any) =>
-    o.shippingState || o.shippingAddress?.state || "";
-  const getPostalCode = (o: any) =>
-    o.shippingPostalCode || o.shippingAddress?.postalCode || "";
-  const getCountry = (o: any) =>
-    o.shippingCountry || o.shippingAddress?.country || "India";
-  const getLine1 = (o: any) =>
-    o.shippingLine1 || o.shippingAddress?.line1 || "";
-  const getLine2 = (o: any) =>
-    o.shippingLine2 || o.shippingAddress?.line2 || "";
+  const getState = (o: any) => o.shippingState || o.shippingAddress?.state || "";
+  const getPostalCode = (o: any) => o.shippingPostalCode || o.shippingAddress?.postalCode || "";
+  const getCountry = (o: any) => o.shippingCountry || o.shippingAddress?.country || "India";
+  const getLine1 = (o: any) => o.shippingLine1 || o.shippingAddress?.line1 || "";
+  const getLine2 = (o: any) => o.shippingLine2 || o.shippingAddress?.line2 || "";
 
   const getOrderStatus = (o: any) => o.orderStatus || o.status || "PENDING";
   const getPaymentStatus = (o: any) => o.paymentStatus || "PENDING";
   const getPaymentMethod = (o: any) => o.paymentMethod || "COD";
   const getItemCount = (o: any) =>
-    (o.items || []).reduce(
-      (acc: number, it: any) => acc + (Number(it.quantity) || 1),
-      0,
-    );
-  const getItemName = (it: any) =>
-    it.productName || it.product?.name || "VERTEX Component";
+    (o.items || []).reduce((acc: number, it: any) => acc + (Number(it.quantity) || 1), 0);
+  const getItemName = (it: any) => it.productName || it.product?.name || "VERTEX Component";
   const getItemSku = (it: any) => it.sku || it.variant?.sku || "SKU-GEN";
-  const getItemPack = (it: any) =>
-    it.packSize || it.variant?.packSize || "";
+  const getItemPack = (it: any) => it.packSize || it.variant?.packSize || "";
 
   const formatOrderDate = (isoString: any) => {
     if (!isoString) return "Recent";
@@ -245,10 +216,8 @@ export default function AdminOrders({
       const currentStatus = getOrderStatus(o);
       const currentPayment = getPaymentStatus(o);
 
-      const matchesStatus =
-        statusFilter === "all" || currentStatus === statusFilter;
-      const matchesPayment =
-        paymentFilter === "all" || currentPayment === paymentFilter;
+      const matchesStatus = statusFilter === "all" || currentStatus === statusFilter;
+      const matchesPayment = paymentFilter === "all" || currentPayment === paymentFilter;
 
       const matchesDate = (() => {
         if (dateFilter === "all") return true;
@@ -257,11 +226,7 @@ export default function AdminOrders({
         if (isNaN(orderDate.getTime())) return true;
         const now = new Date();
         if (dateFilter === "today") {
-          const todayStart = new Date(
-            now.getFullYear(),
-            now.getMonth(),
-            now.getDate(),
-          );
+          const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
           return orderDate >= todayStart;
         }
         if (dateFilter === "week") {
@@ -282,9 +247,7 @@ export default function AdminOrders({
   // Selection Handlers
   const handleToggleSelectOrder = useCallback((orderId: string) => {
     setSelectedOrderIds((prev) =>
-      prev.includes(orderId)
-        ? prev.filter((id) => id !== orderId)
-        : [...prev, orderId],
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId],
     );
   }, []);
 
@@ -292,9 +255,7 @@ export default function AdminOrders({
     if (selectedOrderIds.length === filteredOrders.length) {
       setSelectedOrderIds([]);
     } else {
-      setSelectedOrderIds(
-        filteredOrders.map((o: any) => o.id || o.orderNumber),
-      );
+      setSelectedOrderIds(filteredOrders.map((o: any) => o.id || o.orderNumber));
     }
   }, [selectedOrderIds.length, filteredOrders]);
 
@@ -318,11 +279,7 @@ export default function AdminOrders({
 
       try {
         setManifestGenerating(true);
-        const res = await generateCourierManifest(
-          targetIds,
-          courier,
-          "Chief Administrator",
-        );
+        const res = await generateCourierManifest(targetIds, courier, "Chief Administrator");
         if (res && res.manifest) {
           setManifestData({
             manifest: res.manifest,
@@ -360,16 +317,12 @@ export default function AdminOrders({
     document.body.removeChild(link);
     const hasMissingWeight =
       selectedCourier === "Blue Dart" &&
-      manifestData.manifest.items.some(
-        (it: any) => !it.weightKg || it.weightKg <= 0,
-      );
+      manifestData.manifest.items.some((it: any) => !it.weightKg || it.weightKg <= 0);
     if (hasMissingWeight) {
       setManifestNotice(
         `${selectedCourier} manifest CSV exported with missing package weights flagged. Order statuses remain unchanged.`,
       );
-      toast.warning(
-        `${selectedCourier} manifest downloaded with missing weights flagged.`,
-      );
+      toast.warning(`${selectedCourier} manifest downloaded with missing weights flagged.`);
     } else {
       setManifestNotice(
         `${selectedCourier} manifest CSV downloaded successfully. Order statuses remain unchanged.`,
@@ -448,18 +401,14 @@ export default function AdminOrders({
       setInspectingOrder(updated);
 
       const nextAllowed = ALLOWED_STATUS_TRANSITIONS[updated.orderStatus] || [];
-      setTargetStatus(
-        nextAllowed.length > 0 && nextAllowed[0] ? nextAllowed[0] : "",
-      );
+      setTargetStatus(nextAllowed.length > 0 && nextAllowed[0] ? nextAllowed[0] : "");
 
       setOrdersResponse((prev: any) => {
         if (!prev || !prev.orders) return prev;
         return {
           ...prev,
           orders: prev.orders.map((o: any) =>
-            o.id === updated.id || o.orderNumber === updated.orderNumber
-              ? updated
-              : o,
+            o.id === updated.id || o.orderNumber === updated.orderNumber ? updated : o,
           ),
         };
       });
@@ -468,20 +417,15 @@ export default function AdminOrders({
         type: "success",
         text: `Order ${updated.orderNumber} fulfillment status updated to ${updated.orderStatus} successfully.`,
       });
-      toast.success(
-        `Order ${updated.orderNumber} status updated to ${updated.orderStatus}.`,
-      );
+      toast.success(`Order ${updated.orderNumber} status updated to ${updated.orderStatus}.`);
 
       loadOrders(true);
     } catch (err) {
       setStatusFeedback({
         type: "error",
-        text:
-          (err as any)?.message || "Failed to update order fulfillment status.",
+        text: (err as any)?.message || "Failed to update order fulfillment status.",
       });
-      toast.error(
-        (err as any)?.message || "Failed to update order fulfillment status.",
-      );
+      toast.error((err as any)?.message || "Failed to update order fulfillment status.");
     } finally {
       setStatusUpdating(false);
     }
@@ -492,9 +436,7 @@ export default function AdminOrders({
     setCurrentPage(1);
   }, [searchQuery, statusFilter, paymentFilter, dateFilter]);
 
-  const isServerPaginated = Boolean(
-    ordersResponse?.isLive && ordersResponse?.pagination,
-  );
+  const isServerPaginated = Boolean(ordersResponse?.isLive && ordersResponse?.pagination);
   const totalItems = isServerPaginated
     ? Number(ordersResponse.pagination.totalItems ?? filteredOrders.length)
     : filteredOrders.length;
@@ -544,8 +486,7 @@ export default function AdminOrders({
           <div className="flex items-center justify-center">
             <Checkbox
               checked={
-                filteredOrders.length > 0 &&
-                selectedOrderIds.length === filteredOrders.length
+                filteredOrders.length > 0 && selectedOrderIds.length === filteredOrders.length
               }
               onCheckedChange={() => handleSelectAllVisible()}
               aria-label="Select all orders"
@@ -597,9 +538,7 @@ export default function AdminOrders({
           const state = getState(order);
           return (
             <div>
-              <div className="font-medium text-foreground">
-                {getRecipient(order)}
-              </div>
+              <div className="font-medium text-foreground">{getRecipient(order)}</div>
               <div className="text-xs text-muted-foreground">
                 {city && state ? `${city}, ${state}` : city || state || "India"}
               </div>
@@ -644,17 +583,13 @@ export default function AdminOrders({
         id: "orderStatus",
         header: "Order Status",
         accessorFn: (row) => getOrderStatus(row),
-        cell: (ctx) => (
-          <StatusBadge status={getOrderStatus(ctx.row.original)} />
-        ),
+        cell: (ctx) => <StatusBadge status={getOrderStatus(ctx.row.original)} />,
       },
       {
         id: "paymentStatus",
         header: "Payment Status",
         accessorFn: (row) => getPaymentStatus(row),
-        cell: (ctx) => (
-          <StatusBadge status={getPaymentStatus(ctx.row.original)} />
-        ),
+        cell: (ctx) => <StatusBadge status={getPaymentStatus(ctx.row.original)} />,
       },
       {
         id: "actions",
@@ -719,9 +654,7 @@ export default function AdminOrders({
               <Truck className="h-4 w-4" aria-hidden="true" />
               <span>
                 Courier Dispatch Manifest{" "}
-                {selectedOrderIds.length > 0
-                  ? `(${selectedOrderIds.length})`
-                  : ""}
+                {selectedOrderIds.length > 0 ? `(${selectedOrderIds.length})` : ""}
               </span>
             </Button>
 
@@ -755,11 +688,7 @@ export default function AdminOrders({
       {/* Summary KPI Grid */}
       {rawOrders.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            label="Total Orders"
-            value={totalOrdersCount.toLocaleString()}
-            icon={Package}
-          />
+          <StatCard label="Total Orders" value={totalOrdersCount.toLocaleString()} icon={Package} />
           <StatCard
             label="Pending Fulfillment"
             value={pendingCount.toLocaleString()}
@@ -772,11 +701,7 @@ export default function AdminOrders({
             changeTone="positive"
             icon={Truck}
           />
-          <StatCard
-            label="Gross Value"
-            value={formatINR(totalRevenue)}
-            icon={IndianRupee}
-          />
+          <StatCard label="Gross Value" value={formatINR(totalRevenue)} icon={IndianRupee} />
         </div>
       )}
 
@@ -784,10 +709,7 @@ export default function AdminOrders({
       {selectedOrderIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
           <div className="flex items-center gap-3">
-            <CheckCircle2
-              className="h-4 w-4 shrink-0 text-primary"
-              aria-hidden="true"
-            />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <span className="font-medium text-foreground">
               {selectedOrderIds.length} orders selected
             </span>
@@ -888,11 +810,7 @@ export default function AdminOrders({
         onRetry={() => loadOrders(true)}
         stickyHeader
         ariaLabel="Orders list"
-        emptyTitle={
-          rawOrders.length === 0
-            ? "No Orders Placed Yet"
-            : "No Matching Orders Found"
-        }
+        emptyTitle={rawOrders.length === 0 ? "No Orders Placed Yet" : "No Matching Orders Found"}
         emptyDescription={
           rawOrders.length === 0
             ? "Customer checkout and procurement orders will appear here for fulfillment tracking."
@@ -963,21 +881,15 @@ export default function AdminOrders({
                   </h3>
                   <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                     <div>
-                      <div className="text-xs font-medium text-muted-foreground">
-                        Order Number
-                      </div>
+                      <div className="text-xs font-medium text-muted-foreground">Order Number</div>
                       <code className="mt-0.5 inline-block rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
                         {inspectingOrder.orderNumber}
                       </code>
                     </div>
                     <div>
-                      <div className="text-xs font-medium text-muted-foreground">
-                        Order Date
-                      </div>
+                      <div className="text-xs font-medium text-muted-foreground">Order Date</div>
                       <div className="mt-0.5 text-foreground">
-                        {new Date(inspectingOrder.createdAt).toLocaleString(
-                          "en-IN",
-                        )}
+                        {new Date(inspectingOrder.createdAt).toLocaleString("en-IN")}
                       </div>
                     </div>
                     <div>
@@ -988,15 +900,12 @@ export default function AdminOrders({
                         <strong className="text-foreground">
                           {getPaymentMethod(inspectingOrder)}
                         </strong>
-                        <StatusBadge
-                          status={getPaymentStatus(inspectingOrder)}
-                        />
+                        <StatusBadge status={getPaymentStatus(inspectingOrder)} />
                       </div>
                       <div className="mt-1 text-xs text-muted-foreground">
                         Transaction Ref:{" "}
                         <code className="font-mono">
-                          {inspectingOrder.paymentId ||
-                            "COD / Direct Settlement"}
+                          {inspectingOrder.paymentId || "COD / Direct Settlement"}
                         </code>
                       </div>
                     </div>
@@ -1024,21 +933,17 @@ export default function AdminOrders({
                       Phone: {getPhone(inspectingOrder)}
                       <br />
                       {getLine1(inspectingOrder)}
-                      {getLine2(inspectingOrder) &&
-                        `, ${getLine2(inspectingOrder)}`}
+                      {getLine2(inspectingOrder) && `, ${getLine2(inspectingOrder)}`}
                       <br />
                       {getCity(inspectingOrder)}, {getState(inspectingOrder)} -{" "}
-                      {getPostalCode(inspectingOrder)},{" "}
-                      {getCountry(inspectingOrder)}
+                      {getPostalCode(inspectingOrder)}, {getCountry(inspectingOrder)}
                     </div>
                   </div>
                 </section>
 
                 {/* Section B: Order Items */}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-4">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    B. Order Items Snapshot
-                  </h3>
+                  <h3 className="text-sm font-semibold text-foreground">B. Order Items Snapshot</h3>
                   <div className="overflow-x-auto rounded-md border border-border">
                     <table className="w-full border-collapse text-left text-sm">
                       <thead className="border-b border-border bg-muted/60 text-xs uppercase text-muted-foreground">
@@ -1046,7 +951,9 @@ export default function AdminOrders({
                           <th scope="col" className="px-3 py-2 font-semibold">
                             Product &amp; SKU
                           </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">Qty</th>
+                          <th scope="col" className="px-3 py-2 font-semibold">
+                            Qty
+                          </th>
                           <th scope="col" className="px-3 py-2 font-semibold">
                             Unit Price
                           </th>
@@ -1056,33 +963,24 @@ export default function AdminOrders({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {(inspectingOrder.items || []).map(
-                          (item: any, idx: number) => (
-                            <tr key={item.id || idx}>
-                              <td className="px-3 py-2.5">
-                                <div className="font-medium text-foreground">
-                                  {getItemName(item)}
-                                </div>
-                                <div className="text-xs text-muted-foreground">
-                                  <code className="font-mono">
-                                    {getItemSku(item)}
-                                  </code>{" "}
-                                  {getItemPack(item) &&
-                                    `• ${getItemPack(item)}`}
-                                </div>
-                              </td>
-                              <td className="px-3 py-2.5 tabular-nums">
-                                {item.quantity}
-                              </td>
-                              <td className="px-3 py-2.5 tabular-nums">
-                                {formatINR(item.unitPrice)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-foreground">
-                                {formatINR(item.lineTotal || 0)}
-                              </td>
-                            </tr>
-                          ),
-                        )}
+                        {(inspectingOrder.items || []).map((item: any, idx: number) => (
+                          <tr key={item.id || idx}>
+                            <td className="px-3 py-2.5">
+                              <div className="font-medium text-foreground">{getItemName(item)}</div>
+                              <div className="text-xs text-muted-foreground">
+                                <code className="font-mono">{getItemSku(item)}</code>{" "}
+                                {getItemPack(item) && `• ${getItemPack(item)}`}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 tabular-nums">{item.quantity}</td>
+                            <td className="px-3 py-2.5 tabular-nums">
+                              {formatINR(item.unitPrice)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-foreground">
+                              {formatINR(item.lineTotal || 0)}
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -1094,17 +992,13 @@ export default function AdminOrders({
                     C. Authoritative Price &amp; Discount Breakdown
                   </h3>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">
-                      Subtotal (before discounts)
-                    </span>
+                    <span className="text-muted-foreground">Subtotal (before discounts)</span>
                     <span className="tabular-nums text-foreground">
                       {formatINR(inspectingOrder.subtotal || 0)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">
-                      Item-level Discounts
-                    </span>
+                    <span className="text-muted-foreground">Item-level Discounts</span>
                     <span className="tabular-nums text-muted-foreground">
                       {inspectingOrder.itemDiscount
                         ? `₹${Number(inspectingOrder.itemDiscount).toFixed(2)}`
@@ -1112,9 +1006,7 @@ export default function AdminOrders({
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">
-                      Order-level Discount
-                    </span>
+                    <span className="text-muted-foreground">Order-level Discount</span>
                     <span className="tabular-nums text-muted-foreground">
                       {inspectingOrder.orderDiscount
                         ? `₹${Number(inspectingOrder.orderDiscount).toFixed(2)}`
@@ -1122,17 +1014,13 @@ export default function AdminOrders({
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">
-                      Coupon / Promotion Code
-                    </span>
+                    <span className="text-muted-foreground">Coupon / Promotion Code</span>
                     <span className="text-muted-foreground">
                       {inspectingOrder.couponCode || "None Applied"}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">
-                      Shipping Charge
-                    </span>
+                    <span className="text-muted-foreground">Shipping Charge</span>
                     <span
                       className={cn(
                         "tabular-nums",
@@ -1142,9 +1030,7 @@ export default function AdminOrders({
                       )}
                     >
                       {formatINR(inspectingOrder.shippingFee || 0)}
-                      {Number(inspectingOrder.shippingFee || 0) === 0
-                        ? " (Free Shipping)"
-                        : ""}
+                      {Number(inspectingOrder.shippingFee || 0) === 0 ? " (Free Shipping)" : ""}
                     </span>
                   </div>
                   {Number(inspectingOrder.taxAmount || 0) > 0 && (
@@ -1213,24 +1099,17 @@ export default function AdminOrders({
 
                   {(() => {
                     const currentSt = getOrderStatus(inspectingOrder);
-                    const allowedOptions =
-                      ALLOWED_STATUS_TRANSITIONS[currentSt] || [];
+                    const allowedOptions = ALLOWED_STATUS_TRANSITIONS[currentSt] || [];
                     const isTerminal = allowedOptions.length === 0;
 
                     if (isTerminal) {
                       return (
                         <div className="flex items-start gap-2 rounded-md border border-border bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">
-                          <Info
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            aria-hidden="true"
-                          />
+                          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                           <div>
-                            <strong className="text-foreground">
-                              Terminal State Reached:
-                            </strong>{" "}
-                            This order is marked as{" "}
-                            <code className="font-mono">{currentSt}</code>. No
-                            further fulfillment transitions are permitted.
+                            <strong className="text-foreground">Terminal State Reached:</strong>{" "}
+                            This order is marked as <code className="font-mono">{currentSt}</code>.
+                            No further fulfillment transitions are permitted.
                           </div>
                         </div>
                       );
@@ -1240,9 +1119,7 @@ export default function AdminOrders({
                       <form onSubmit={handleUpdateStatus} className="space-y-4">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div className="space-y-1.5">
-                            <Label htmlFor="target-order-status">
-                              Target Fulfillment Status *
-                            </Label>
+                            <Label htmlFor="target-order-status">Target Fulfillment Status *</Label>
                             <select
                               id="target-order-status"
                               className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1261,9 +1138,7 @@ export default function AdminOrders({
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label htmlFor="order-carrier">
-                              Logistics Carrier
-                            </Label>
+                            <Label htmlFor="order-carrier">Logistics Carrier</Label>
                             <Input
                               id="order-carrier"
                               type="text"
@@ -1276,45 +1151,31 @@ export default function AdminOrders({
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label htmlFor="order-tracking-num">
-                              Waybill / Tracking Number
-                            </Label>
+                            <Label htmlFor="order-tracking-num">Waybill / Tracking Number</Label>
                             <Input
                               id="order-tracking-num"
                               type="text"
                               data-testid="tracking-input"
                               placeholder="e.g. BLD-9876543210"
                               value={trackingNumberInput}
-                              onChange={(e) =>
-                                setTrackingNumberInput(e.target.value)
-                              }
+                              onChange={(e) => setTrackingNumberInput(e.target.value)}
                               disabled={statusUpdating}
                             />
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label htmlFor="order-payment-status">
-                              Payment Settlement Status
-                            </Label>
+                            <Label htmlFor="order-payment-status">Payment Settlement Status</Label>
                             <select
                               id="order-payment-status"
                               className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               data-testid="order-payment-status-select"
                               value={paymentStatusInput}
-                              onChange={(e) =>
-                                setPaymentStatusInput(e.target.value)
-                              }
+                              onChange={(e) => setPaymentStatusInput(e.target.value)}
                               disabled={statusUpdating}
                             >
-                              <option value="PENDING">
-                                PENDING (Awaiting Settlement)
-                              </option>
-                              <option value="PAID">
-                                PAID (Settled via COD/Gateway)
-                              </option>
-                              <option value="FAILED">
-                                FAILED (Transaction Aborted)
-                              </option>
+                              <option value="PENDING">PENDING (Awaiting Settlement)</option>
+                              <option value="PAID">PAID (Settled via COD/Gateway)</option>
+                              <option value="FAILED">FAILED (Transaction Aborted)</option>
                             </select>
                           </div>
 
@@ -1361,22 +1222,15 @@ export default function AdminOrders({
                       aria-hidden="true"
                     />
                     <div>
-                      <strong className="text-foreground">
-                        Order Ledger Policy:
-                      </strong>{" "}
-                      Recorded order line items and pricing are preserved
-                      immutably for ledger integrity.
+                      <strong className="text-foreground">Order Ledger Policy:</strong> Recorded
+                      order line items and pricing are preserved immutably for ledger integrity.
                     </div>
                   </div>
                 </section>
               </div>
 
               <SheetFooter className="border-t border-border px-6 py-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleCloseOrder}
-                >
+                <Button type="button" variant="outline" onClick={handleCloseOrder}>
                   Close Order Details
                 </Button>
               </SheetFooter>
@@ -1386,16 +1240,10 @@ export default function AdminOrders({
       </Sheet>
 
       {/* Courier Dispatch Manifest Dialog */}
-      <Dialog
-        open={isManifestModalOpen}
-        onOpenChange={(open) => setIsManifestModalOpen(open)}
-      >
+      <Dialog open={isManifestModalOpen} onOpenChange={(open) => setIsManifestModalOpen(open)}>
         <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="border-b border-border px-6 py-4">
-            <DialogTitle
-              id="courier-manifest-title"
-              className="flex items-center gap-2"
-            >
+            <DialogTitle id="courier-manifest-title" className="flex items-center gap-2">
               <Truck className="h-5 w-5 text-primary" aria-hidden="true" />
               <span>Courier Dispatch Manifest: {selectedCourier}</span>
             </DialogTitle>
@@ -1412,9 +1260,9 @@ export default function AdminOrders({
                   Carrier Logistics Export &amp; Handover Manifest:
                 </strong>
                 <div className="mt-1">
-                  Generates standardized dispatch documentation and CSV sheets
-                  for <strong>{selectedCourier}</strong>. Order statuses remain
-                  unchanged until fulfillment is updated.
+                  Generates standardized dispatch documentation and CSV sheets for{" "}
+                  <strong>{selectedCourier}</strong>. Order statuses remain unchanged until
+                  fulfillment is updated.
                 </div>
               </div>
             </div>
@@ -1471,15 +1319,10 @@ export default function AdminOrders({
                   <StatCard
                     label="Manifest Number"
                     value={
-                      <code className="font-mono text-sm">
-                        {manifestData.manifest.manifestId}
-                      </code>
+                      <code className="font-mono text-sm">{manifestData.manifest.manifestId}</code>
                     }
                   />
-                  <StatCard
-                    label="Total Consignments"
-                    value={manifestData.manifest.totalOrders}
-                  />
+                  <StatCard label="Total Consignments" value={manifestData.manifest.totalOrders} />
                   <StatCard
                     label="Total Packages"
                     value={`${manifestData.manifest.totalPackages} Units`}
@@ -1491,19 +1334,16 @@ export default function AdminOrders({
                 </div>
 
                 {selectedCourier === "Blue Dart" &&
-                  manifestData.manifest.items.some(
-                    (it) => !it.weightKg || it.weightKg <= 0,
-                  ) && (
+                  manifestData.manifest.items.some((it) => !it.weightKg || it.weightKg <= 0) && (
                     <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground">
                       <AlertTriangle
                         className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
                         aria-hidden="true"
                       />
                       <div>
-                        <strong>Blue Dart Weight Requirement:</strong> One or
-                        more consignments are missing parcel weight (KG).
-                        Configure a Default Package Weight in Settings or
-                        specify order item weights before export.
+                        <strong>Blue Dart Weight Requirement:</strong> One or more consignments are
+                        missing parcel weight (KG). Configure a Default Package Weight in Settings
+                        or specify order item weights before export.
                       </div>
                     </div>
                   )}
@@ -1515,52 +1355,61 @@ export default function AdminOrders({
                   >
                     <thead className="sticky top-0 border-b border-border bg-muted/90 text-xs uppercase text-muted-foreground">
                       <tr>
-                        <th scope="col" className="px-3 py-2 font-semibold">Order #</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Consignee</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Destination</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">PIN Code</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Items</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Payment</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Value</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Weight</th>
-                        <th scope="col" className="px-3 py-2 font-semibold">Status</th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Order #
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Consignee
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Destination
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          PIN Code
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Items
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Payment
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Value
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Weight
+                        </th>
+                        <th scope="col" className="px-3 py-2 font-semibold">
+                          Status
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border bg-card">
                       {manifestData.manifest.items.map((item) => (
                         <tr key={item.orderId}>
                           <td className="px-3 py-2">
-                            <code className="font-mono text-xs">
-                              {item.orderNumber}
-                            </code>
+                            <code className="font-mono text-xs">{item.orderNumber}</code>
                           </td>
                           <td className="px-3 py-2">
-                            <div className="font-medium">
-                              {item.customerName || "—"}
-                            </div>
+                            <div className="font-medium">{item.customerName || "—"}</div>
                             <div
                               className={cn(
                                 "text-xs",
-                                item.missingFields.includes(
-                                  "Valid 10-digit Phone",
-                                )
+                                item.missingFields.includes("Valid 10-digit Phone")
                                   ? "text-destructive"
                                   : "text-muted-foreground",
                               )}
                             >
                               {item.phone || "Missing Phone"}
-                              {item.missingFields.includes(
-                                "Valid 10-digit Phone",
-                              ) && " (Invalid 10-digit)"}
+                              {item.missingFields.includes("Valid 10-digit Phone") &&
+                                " (Invalid 10-digit)"}
                             </div>
                           </td>
                           <td className="max-w-[200px] px-3 py-2 text-xs text-muted-foreground">
                             {item.shippingAddress}, {item.city}, {item.state}
                           </td>
                           <td className="px-3 py-2">
-                            <code className="font-mono text-xs">
-                              {item.postalCode || "—"}
-                            </code>
+                            <code className="font-mono text-xs">{item.postalCode || "—"}</code>
                           </td>
                           <td className="max-w-[200px] px-3 py-2 text-xs text-muted-foreground">
                             {item.productSummary}
@@ -1602,13 +1451,10 @@ export default function AdminOrders({
                   <div className="flex flex-wrap justify-between gap-4">
                     {(() => {
                       const consignorInfo =
-                        manifestData?.manifest?.consignor ||
-                        getConsignorSettings();
+                        manifestData?.manifest?.consignor || getConsignorSettings();
                       return (
                         <div>
-                          <div className="font-semibold text-foreground">
-                            Consignor (Shipper):
-                          </div>
+                          <div className="font-semibold text-foreground">Consignor (Shipper):</div>
                           <div className="font-medium text-foreground">
                             {consignorInfo.companyName}
                           </div>
@@ -1622,16 +1468,14 @@ export default function AdminOrders({
                       );
                     })()}
                     <div className="text-right">
-                      <div className="font-semibold text-foreground">
-                        Handover Verification:
-                      </div>
+                      <div className="font-semibold text-foreground">Handover Verification:</div>
                       <div className="mt-5 text-xs text-muted-foreground">
                         _________________________________ &nbsp;&nbsp;
                         _________________________________
                       </div>
                       <div className="mt-1 text-xs text-muted-foreground">
-                        Warehouse Dispatcher Signature &nbsp;&nbsp;&nbsp;&nbsp;{" "}
-                        {selectedCourier} Pickup Associate
+                        Warehouse Dispatcher Signature &nbsp;&nbsp;&nbsp;&nbsp; {selectedCourier}{" "}
+                        Pickup Associate
                       </div>
                     </div>
                   </div>
@@ -1641,11 +1485,7 @@ export default function AdminOrders({
           </div>
 
           <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-6 py-4 sm:justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsManifestModalOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setIsManifestModalOpen(false)}>
               Close
             </Button>
 
@@ -1690,17 +1530,9 @@ export default function AdminOrders({
             <>
               <DialogHeader className="adm-no-print border-b border-border px-6 py-4 pr-12">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <DialogTitle
-                    id="invoice-modal-title"
-                    className="flex items-center gap-2"
-                  >
-                    <ReceiptText
-                      className="h-5 w-5 text-primary"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Commercial Invoice: INV-{invoiceOrder.orderNumber}
-                    </span>
+                  <DialogTitle id="invoice-modal-title" className="flex items-center gap-2">
+                    <ReceiptText className="h-5 w-5 text-primary" aria-hidden="true" />
+                    <span>Commercial Invoice: INV-{invoiceOrder.orderNumber}</span>
                   </DialogTitle>
                   <Button
                     type="button"
@@ -1731,23 +1563,23 @@ export default function AdminOrders({
                         Bengaluru, Karnataka - 560100, India
                         <br />
                         <strong>CIN:</strong> U31909KA2024PTC189012 &nbsp;|&nbsp;{" "}
-                        <strong>PAN:</strong> AABCV1234F &nbsp;|&nbsp;{" "}
-                        <strong>Support:</strong> billing@vertex.local
+                        <strong>PAN:</strong> AABCV1234F &nbsp;|&nbsp; <strong>Support:</strong>{" "}
+                        billing@vertex.local
                       </div>
                     </div>
 
                     <div className="adm-invoice-meta-top">
                       <Badge variant="outline">COMMERCIAL INVOICE</Badge>
                       <div className="mt-1 text-sm">
-                        <strong>Invoice No:</strong>{" "}
-                        <code>INV-{invoiceOrder.orderNumber}</code>
+                        <strong>Invoice No:</strong> <code>INV-{invoiceOrder.orderNumber}</code>
                       </div>
                       <div className="mt-0.5 text-xs text-muted-foreground">
                         <strong>Invoice Date:</strong>{" "}
-                        {new Date(invoiceOrder.createdAt).toLocaleDateString(
-                          "en-IN",
-                          { day: "numeric", month: "short", year: "numeric" },
-                        )}
+                        {new Date(invoiceOrder.createdAt).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
                       </div>
                       <div className="mt-0.5 text-xs text-muted-foreground">
                         <strong>Order ID:</strong> {invoiceOrder.orderNumber}
@@ -1780,13 +1612,10 @@ export default function AdminOrders({
                       ) : null}
                       <div className="mt-0.5 text-xs">
                         <strong>Email:</strong>{" "}
-                        {invoiceOrder.customer?.email ||
-                          invoiceOrder.user?.email ||
-                          "—"}
+                        {invoiceOrder.customer?.email || invoiceOrder.user?.email || "—"}
                       </div>
                       <div className="mt-0.5 text-xs">
-                        <strong>Contact:</strong>{" "}
-                        {invoiceOrder.shippingPhone || "—"}
+                        <strong>Contact:</strong> {invoiceOrder.shippingPhone || "—"}
                       </div>
                     </div>
 
@@ -1797,70 +1626,63 @@ export default function AdminOrders({
                       </strong>
                       <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
                         {invoiceOrder.shippingLine1}
-                        {invoiceOrder.shippingLine2 &&
-                          `, ${invoiceOrder.shippingLine2}`}
+                        {invoiceOrder.shippingLine2 && `, ${invoiceOrder.shippingLine2}`}
                         <br />
-                        {invoiceOrder.shippingCity},{" "}
-                        {invoiceOrder.shippingState} -{" "}
+                        {invoiceOrder.shippingCity}, {invoiceOrder.shippingState} -{" "}
                         {invoiceOrder.shippingPostalCode}
                         <br />
                         {invoiceOrder.shippingCountry || "India"}
                       </div>
                       <div className="mt-1 text-xs">
-                        <strong>Carrier:</strong>{" "}
-                        {invoiceOrder.carrier || "Standard Dispatch"}{" "}
-                        {invoiceOrder.trackingNumber &&
-                          `(${invoiceOrder.trackingNumber})`}
+                        <strong>Carrier:</strong> {invoiceOrder.carrier || "Standard Dispatch"}{" "}
+                        {invoiceOrder.trackingNumber && `(${invoiceOrder.trackingNumber})`}
                       </div>
                     </div>
                   </div>
 
                   <div className="adm-invoice-table-wrap">
-                    <table
-                      className="adm-invoice-table"
-                      aria-label="Commercial invoice items"
-                    >
+                    <table className="adm-invoice-table" aria-label="Commercial invoice items">
                       <thead>
                         <tr>
-                          <th scope="col" style={{ width: 40 }}>#</th>
+                          <th scope="col" style={{ width: 40 }}>
+                            #
+                          </th>
                           <th scope="col">Description of Goods</th>
                           <th scope="col">HSN/SAC</th>
-                          <th scope="col" style={{ textAlign: "center" }}>Qty</th>
-                          <th scope="col" style={{ textAlign: "right" }}>Unit Price</th>
-                          <th scope="col" style={{ textAlign: "right" }}>Total (₹)</th>
+                          <th scope="col" style={{ textAlign: "center" }}>
+                            Qty
+                          </th>
+                          <th scope="col" style={{ textAlign: "right" }}>
+                            Unit Price
+                          </th>
+                          <th scope="col" style={{ textAlign: "right" }}>
+                            Total (₹)
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
-                        {(invoiceOrder.items || []).map(
-                          (item: any, idx: number) => (
-                            <tr key={item.id || idx}>
-                              <td>{idx + 1}</td>
-                              <td>
-                                <strong>
-                                  {item.productName || "Component"}
-                                </strong>
-                                <div className="text-xs text-muted-foreground">
-                                  SKU: <code>{item.sku || "SKU-GEN"}</code>{" "}
-                                  {item.packSize && `• ${item.packSize}`}
-                                </div>
-                              </td>
-                              <td>
-                                <code>{item.hsnCode || "8482"}</code>
-                              </td>
-                              <td style={{ textAlign: "center" }}>
-                                {item.quantity}
-                              </td>
-                              <td style={{ textAlign: "right" }}>
-                                ₹{Number(item.unitPrice).toFixed(2)}
-                              </td>
-                              <td style={{ textAlign: "right" }}>
-                                <strong>
-                                  ₹{Number(item.lineTotal || 0).toFixed(2)}
-                                </strong>
-                              </td>
-                            </tr>
-                          ),
-                        )}
+                        {(invoiceOrder.items || []).map((item: any, idx: number) => (
+                          <tr key={item.id || idx}>
+                            <td>{idx + 1}</td>
+                            <td>
+                              <strong>{item.productName || "Component"}</strong>
+                              <div className="text-xs text-muted-foreground">
+                                SKU: <code>{item.sku || "SKU-GEN"}</code>{" "}
+                                {item.packSize && `• ${item.packSize}`}
+                              </div>
+                            </td>
+                            <td>
+                              <code>{item.hsnCode || "8482"}</code>
+                            </td>
+                            <td style={{ textAlign: "center" }}>{item.quantity}</td>
+                            <td style={{ textAlign: "right" }}>
+                              ₹{Number(item.unitPrice).toFixed(2)}
+                            </td>
+                            <td style={{ textAlign: "right" }}>
+                              <strong>₹{Number(item.lineTotal || 0).toFixed(2)}</strong>
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -1869,17 +1691,13 @@ export default function AdminOrders({
                     <div className="adm-invoice-summary-box">
                       <div className="adm-invoice-summary-row">
                         <span>Items Subtotal:</span>
-                        <strong>
-                          ₹{Number(invoiceOrder.subtotal || 0).toFixed(2)}
-                        </strong>
+                        <strong>₹{Number(invoiceOrder.subtotal || 0).toFixed(2)}</strong>
                       </div>
 
                       {Number(invoiceOrder.taxAmount || 0) > 0 && (
                         <div className="adm-invoice-summary-row text-xs text-muted-foreground">
                           <span>Legacy Tax (Historical Record):</span>
-                          <span>
-                            ₹{Number(invoiceOrder.taxAmount).toFixed(2)}
-                          </span>
+                          <span>₹{Number(invoiceOrder.taxAmount).toFixed(2)}</span>
                         </div>
                       )}
 
@@ -1895,19 +1713,16 @@ export default function AdminOrders({
                       {Number(invoiceOrder.discountAmount || 0) > 0 && (
                         <div className="adm-invoice-summary-row text-emerald-700 dark:text-emerald-400">
                           <span>
-                            Discount{invoiceOrder.couponCode ? ` (${invoiceOrder.couponCode})` : ""}:
+                            Discount{invoiceOrder.couponCode ? ` (${invoiceOrder.couponCode})` : ""}
+                            :
                           </span>
-                          <span>
-                            -₹{Number(invoiceOrder.discountAmount).toFixed(2)}
-                          </span>
+                          <span>-₹{Number(invoiceOrder.discountAmount).toFixed(2)}</span>
                         </div>
                       )}
 
                       <div className="adm-invoice-summary-row adm-invoice-summary-total">
                         <span>Total Invoice Value:</span>
-                        <span>
-                          ₹{Number(invoiceOrder.totalAmount || 0).toFixed(2)}
-                        </span>
+                        <span>₹{Number(invoiceOrder.totalAmount || 0).toFixed(2)}</span>
                       </div>
                     </div>
                   </div>
@@ -1915,15 +1730,14 @@ export default function AdminOrders({
                   <div className="adm-invoice-footer-notes">
                     <strong>Declaration &amp; Terms:</strong>
                     <br />
-                    1. We declare that this invoice shows the actual price of
-                    the goods described and that all particulars are true and
-                    correct.
+                    1. We declare that this invoice shows the actual price of the goods described
+                    and that all particulars are true and correct.
                     <br />
-                    2. Goods once sold are subject to VERTEX return policies for
-                    defective hardware within 14 days of receipt.
+                    2. Goods once sold are subject to VERTEX return policies for defective hardware
+                    within 14 days of receipt.
                     <br />
-                    3. This is an authorized computer-generated commercial
-                    invoice. No physical signature is required.
+                    3. This is an authorized computer-generated commercial invoice. No physical
+                    signature is required.
                   </div>
                 </div>
               </div>

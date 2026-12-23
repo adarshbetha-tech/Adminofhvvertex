@@ -38,7 +38,8 @@ export interface AuditLogFilter {
   limit?: number | undefined;
 }
 
-const SENSITIVE_KEY_REGEX = /(password|hash|salt|secret|token|code|otp|cvv|cardnumber|apikey|auth)/i;
+const SENSITIVE_KEY_REGEX =
+  /(password|hash|salt|secret|token|code|otp|cvv|cardnumber|apikey|auth)/i;
 
 /**
  * Redacts any confidential secrets from the audit details before persisting.
@@ -91,7 +92,8 @@ export async function recordAuditLog(input: CreateAuditLogInput): Promise<AuditL
     throw new Error("Audit log entityId is required.");
   }
 
-  const id = input.id?.trim() || `audit_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const id =
+    input.id?.trim() || `audit_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const cleanDetails = sanitizeAuditDetails(input.details);
 
   if (input.actorRole && !cleanDetails["role"]) {
@@ -111,7 +113,7 @@ export async function recordAuditLog(input: CreateAuditLogInput): Promise<AuditL
       input.actorId?.trim() || null,
       input.actorEmail?.trim().toLowerCase() || null,
       JSON.stringify(cleanDetails),
-    ]
+    ],
   );
 
   return mapAuditRow(res.rows[0]);
@@ -194,7 +196,7 @@ export async function getAuditLogs(filter: AuditLogFilter = {}): Promise<{
   // 1. Get total matching count
   const countRes = await query<{ count: string }>(
     `SELECT COUNT(*) AS count FROM audit_logs ${whereClause};`,
-    params
+    params,
   );
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
   const totalPages = Math.ceil(total / limit) || 1;
@@ -225,10 +227,7 @@ export async function getAuditLogs(filter: AuditLogFilter = {}): Promise<{
  */
 export async function getAuditLogById(id: string): Promise<AuditLogRecord | null> {
   if (!id || !id.trim()) return null;
-  const res = await query<any>(
-    `SELECT * FROM audit_logs WHERE id = $1 LIMIT 1;`,
-    [id.trim()]
-  );
+  const res = await query<any>(`SELECT * FROM audit_logs WHERE id = $1 LIMIT 1;`, [id.trim()]);
   if (res.rowCount === 0 || !res.rows[0]) return null;
   return mapAuditRow(res.rows[0]);
 }

@@ -89,7 +89,8 @@ export async function handleAnalyticsFetchApi(request: Request): Promise<Respons
       return jsonResponse(400, { success: false, error: "Invalid granularity parameter." });
     }
 
-    const search = url.searchParams.get("productSearch") || url.searchParams.get("search") || undefined;
+    const search =
+      url.searchParams.get("productSearch") || url.searchParams.get("search") || undefined;
     const category = url.searchParams.get("category") || undefined;
     const sortBy = url.searchParams.get("sortBy") || undefined;
     const sortOrder = url.searchParams.get("sortOrder") || undefined;

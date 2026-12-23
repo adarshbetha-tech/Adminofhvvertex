@@ -5,8 +5,8 @@ const productImages = import.meta.glob("../assets/products/*.{jpg,png}", {
 
 const imgFor = (slug: string) =>
   (slug === "slotted-chhd" || slug === "slotted-chhd-screw"
-    ? productImages["../assets/products/slotted-chhd-screw-main.png"] ??
-      productImages["../assets/products/slotted-chhd-screw.jpg"]
+    ? (productImages["../assets/products/slotted-chhd-screw-main.png"] ??
+      productImages["../assets/products/slotted-chhd-screw.jpg"])
     : productImages[`../assets/products/${slug}.jpg`]) ??
   (slug.startsWith("dmegc-")
     ? Object.entries(productImages).find(

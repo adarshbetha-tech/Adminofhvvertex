@@ -80,7 +80,7 @@ export interface StockBadgeResult {
  */
 export function getStockBadge(
   totalStock: number,
-  lowStockThreshold: number = 50
+  lowStockThreshold: number = 50,
 ): StockBadgeResult {
   const stock = Number(totalStock) || 0;
   const threshold = Math.max(0, Number(lowStockThreshold) || 50);
@@ -147,7 +147,9 @@ export function validateIndianPhone(rawPhone: string | null | undefined): {
     return { isValid: false, cleanPhone: "", error: "Phone number is missing." };
   }
 
-  let cleaned = String(rawPhone).trim().replace(/[\s\-().]/g, "");
+  let cleaned = String(rawPhone)
+    .trim()
+    .replace(/[\s\-().]/g, "");
 
   // Strip supported country code prefixes
   if (cleaned.startsWith("+91")) {
@@ -179,4 +181,3 @@ export function validateIndianPhone(rawPhone: string | null | undefined): {
 
   return { isValid: true, cleanPhone: digits };
 }
-

@@ -196,8 +196,14 @@ function mapVariantRow(row: any): VariantRecord {
     packQuantity: Number(row.pack_quantity) || 100,
     price: Number(row.price) || 0,
     mrp: Number(row.mrp) || 0,
-    stockQuantity: row.quantity_available !== undefined && row.quantity_available !== null ? Number(row.quantity_available) : undefined,
-    inStock: row.quantity_available !== undefined && row.quantity_available !== null ? Number(row.quantity_available) > 0 : undefined,
+    stockQuantity:
+      row.quantity_available !== undefined && row.quantity_available !== null
+        ? Number(row.quantity_available)
+        : undefined,
+    inStock:
+      row.quantity_available !== undefined && row.quantity_available !== null
+        ? Number(row.quantity_available) > 0
+        : undefined,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
   };
@@ -217,12 +223,16 @@ function mapProductRow(row: any, variants?: VariantRecord[]): ProductRecord {
 
   let gallery: string[] = [];
   if (Array.isArray(row.image_gallery)) {
-    gallery = row.image_gallery.filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0);
+    gallery = row.image_gallery.filter(
+      (u: unknown): u is string => typeof u === "string" && u.trim().length > 0,
+    );
   } else if (typeof row.image_gallery === "string") {
     try {
       const parsed = JSON.parse(row.image_gallery);
       if (Array.isArray(parsed)) {
-        gallery = parsed.filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0);
+        gallery = parsed.filter(
+          (u: unknown): u is string => typeof u === "string" && u.trim().length > 0,
+        );
       }
     } catch {}
   }
@@ -253,10 +263,19 @@ function mapProductRow(row: any, variants?: VariantRecord[]): ProductRecord {
     unit: row.unit || "Pack of 50",
     price: parsedRowPrice > 0 ? parsedRowPrice : fallbackVariantPrice,
     mrp: Number(row.mrp) || 0,
-    inStock: row.in_stock !== false && (variants && variants.length > 0 ? variants.some((v) => v.inStock !== false && (v.stockQuantity === undefined || v.stockQuantity > 0)) : true),
-    stockQuantity: variants && variants.length > 0
-      ? variants.reduce((sum, v) => sum + (v.stockQuantity ?? 0), 0)
-      : (row.stock_quantity !== undefined && row.stock_quantity !== null ? Number(row.stock_quantity) : undefined),
+    inStock:
+      row.in_stock !== false &&
+      (variants && variants.length > 0
+        ? variants.some(
+            (v) => v.inStock !== false && (v.stockQuantity === undefined || v.stockQuantity > 0),
+          )
+        : true),
+    stockQuantity:
+      variants && variants.length > 0
+        ? variants.reduce((sum, v) => sum + (v.stockQuantity ?? 0), 0)
+        : row.stock_quantity !== undefined && row.stock_quantity !== null
+          ? Number(row.stock_quantity)
+          : undefined,
     variants: variants ?? undefined,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
@@ -276,7 +295,7 @@ export async function getAllCategories(includeInactive = false): Promise<Categor
      LEFT JOIN products p ON p.category_id = c.id
      ${where}
      GROUP BY c.id
-     ORDER BY c.group_name ASC NULLS LAST, c.parent_id ASC NULLS FIRST, c.name ASC;`
+     ORDER BY c.group_name ASC NULLS LAST, c.parent_id ASC NULLS FIRST, c.name ASC;`,
   );
 
   const flatList = res.rows.map(mapCategoryRow);
@@ -304,7 +323,7 @@ export async function getFlatCategories(includeInactive = false): Promise<Catego
     `SELECT id, parent_id, name, slug, group_name, description, icon, image_url, is_active, created_at, updated_at
      FROM categories
      ${where}
-     ORDER BY name ASC;`
+     ORDER BY name ASC;`,
   );
   return res.rows.map(mapCategoryRow);
 }
@@ -313,7 +332,7 @@ export async function findCategoryById(id: string): Promise<CategoryRecord | nul
   const res = await query<any>(
     `SELECT id, parent_id, name, slug, group_name, description, icon, image_url, is_active, created_at, updated_at
      FROM categories WHERE id = $1 LIMIT 1;`,
-    [id]
+    [id],
   );
   if (res.rowCount === 0) return null;
   return mapCategoryRow(res.rows[0]);
@@ -323,7 +342,7 @@ export async function findCategoryBySlug(slug: string): Promise<CategoryRecord |
   const res = await query<any>(
     `SELECT id, parent_id, name, slug, group_name, description, icon, image_url, is_active, created_at, updated_at
      FROM categories WHERE slug = $1 LIMIT 1;`,
-    [slug]
+    [slug],
   );
   if (res.rowCount === 0) return null;
   return mapCategoryRow(res.rows[0]);
@@ -349,12 +368,15 @@ export async function createCategory(input: CreateCategoryInput): Promise<Catego
       input.isActive !== false,
       now,
       now,
-    ]
+    ],
   );
   return mapCategoryRow(res.rows[0]);
 }
 
-export async function updateCategory(id: string, updates: UpdateCategoryInput): Promise<CategoryRecord | null> {
+export async function updateCategory(
+  id: string,
+  updates: UpdateCategoryInput,
+): Promise<CategoryRecord | null> {
   const existing = await findCategoryById(id);
   if (!existing) return null;
 
@@ -420,7 +442,7 @@ export async function findVariantBySku(sku: string): Promise<VariantRecord | nul
      FROM product_variants v
      LEFT JOIN inventory i ON i.variant_id = v.id
      WHERE LOWER(v.sku) = LOWER($1) LIMIT 1;`,
-    [sku.trim()]
+    [sku.trim()],
   );
   if (res.rowCount === 0) return null;
   return mapVariantRow(res.rows[0]);
@@ -432,7 +454,7 @@ export async function findVariantById(id: string): Promise<VariantRecord | null>
      FROM product_variants v
      LEFT JOIN inventory i ON i.variant_id = v.id
      WHERE v.id = $1 LIMIT 1;`,
-    [id]
+    [id],
   );
   if (res.rowCount === 0) return null;
   return mapVariantRow(res.rows[0]);
@@ -445,7 +467,7 @@ export async function getVariantsByProductId(productId: string): Promise<Variant
      LEFT JOIN inventory i ON i.variant_id = v.id
      WHERE v.product_id = $1
      ORDER BY v.price ASC, v.name ASC;`,
-    [productId]
+    [productId],
   );
   return res.rows.map(mapVariantRow);
 }
@@ -481,16 +503,17 @@ export async function createVariant(input: CreateVariantInput): Promise<VariantR
         mrp,
         now,
         now,
-      ]
+      ],
     );
 
     // 2. Initialize inventory row
-    const stockQty = input.stockQuantity !== undefined ? Math.max(0, Number(input.stockQuantity)) : 100;
+    const stockQty =
+      input.stockQuantity !== undefined ? Math.max(0, Number(input.stockQuantity)) : 100;
     await client.query(
       `INSERT INTO inventory (variant_id, quantity_available, quantity_reserved, reorder_threshold, updated_at)
        VALUES ($1, $2, 0, 10, $3)
        ON CONFLICT (variant_id) DO UPDATE SET quantity_available = EXCLUDED.quantity_available, updated_at = EXCLUDED.updated_at;`,
-      [id, stockQty, now]
+      [id, stockQty, now],
     );
 
     const row = res.rows[0];
@@ -499,10 +522,14 @@ export async function createVariant(input: CreateVariantInput): Promise<VariantR
   });
 }
 
-export async function updateVariantPrice(idOrSku: string, price: number, mrp?: number): Promise<VariantRecord | null> {
+export async function updateVariantPrice(
+  idOrSku: string,
+  price: number,
+  mrp?: number,
+): Promise<VariantRecord | null> {
   const existing = await query<any>(
     "SELECT id, price, mrp FROM product_variants WHERE id = $1 OR LOWER(sku) = LOWER($1) LIMIT 1;",
-    [idOrSku.trim()]
+    [idOrSku.trim()],
   );
   if (existing.rowCount === 0) return null;
 
@@ -518,20 +545,27 @@ export async function updateVariantPrice(idOrSku: string, price: number, mrp?: n
      SET price = $1, mrp = $2, updated_at = NOW()
      WHERE id = $3
      RETURNING *;`,
-    [newPrice, newMrp, targetId]
+    [newPrice, newMrp, targetId],
   );
   if (res.rowCount === 0) return null;
   const updatedVariant = mapVariantRow(res.rows[0]);
 
   // Record audit log for variant price change
-  import("./auditLogRepository").then(({ recordAuditLog }) => {
-    recordAuditLog({
-      action: "PRODUCT_PRICE_UPDATED",
-      entityType: "VARIANT",
-      entityId: updatedVariant.id,
-      details: { sku: updatedVariant.sku, price: newPrice, mrp: newMrp, previousPrice: existing.rows[0].price },
-    }).catch(() => {});
-  }).catch(() => {});
+  import("./auditLogRepository")
+    .then(({ recordAuditLog }) => {
+      recordAuditLog({
+        action: "PRODUCT_PRICE_UPDATED",
+        entityType: "VARIANT",
+        entityId: updatedVariant.id,
+        details: {
+          sku: updatedVariant.sku,
+          price: newPrice,
+          mrp: newMrp,
+          previousPrice: existing.rows[0].price,
+        },
+      }).catch(() => {});
+    })
+    .catch(() => {});
 
   return updatedVariant;
 }
@@ -552,7 +586,7 @@ export async function findProductById(id: string): Promise<ProductRecord | null>
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN categories parent_c ON parent_c.id = c.parent_id
      WHERE p.id = $1 LIMIT 1;`,
-    [id]
+    [id],
   );
   if (res.rowCount === 0) return null;
   const variants = await getVariantsByProductId(id);
@@ -566,7 +600,7 @@ export async function findProductBySlug(slug: string): Promise<ProductRecord | n
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN categories parent_c ON parent_c.id = c.parent_id
      WHERE LOWER(p.slug) = LOWER($1) OR p.id = $1 LIMIT 1;`,
-    [slug.trim()]
+    [slug.trim()],
   );
   if (res.rowCount === 0) return null;
   const productRow = res.rows[0];
@@ -605,7 +639,7 @@ export async function getAllProducts(filters: ProductFilterParams = {}): Promise
   if (filters.category) {
     const cat = filters.category.trim().toLowerCase();
     conditions.push(
-      `(LOWER(c.slug) = $${paramIdx} OR LOWER(c.id) = $${paramIdx} OR LOWER(parent_c.slug) = $${paramIdx} OR LOWER(parent_c.id) = $${paramIdx})`
+      `(LOWER(c.slug) = $${paramIdx} OR LOWER(c.id) = $${paramIdx} OR LOWER(parent_c.slug) = $${paramIdx} OR LOWER(parent_c.id) = $${paramIdx})`,
     );
     params.push(cat);
     paramIdx++;
@@ -616,7 +650,7 @@ export async function getAllProducts(filters: ProductFilterParams = {}): Promise
     conditions.push(
       `(LOWER(p.name) LIKE $${paramIdx} OR LOWER(p.slug) LIKE $${paramIdx} OR LOWER(p.brand) LIKE $${paramIdx} OR LOWER(p.description) LIKE $${paramIdx} OR EXISTS (
          SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id AND (LOWER(pv.sku) LIKE $${paramIdx} OR LOWER(pv.name) LIKE $${paramIdx})
-       ))`
+       ))`,
     );
     params.push(q);
     paramIdx++;
@@ -662,7 +696,7 @@ export async function getAllProducts(filters: ProductFilterParams = {}): Promise
        LEFT JOIN inventory i ON i.variant_id = v.id
        WHERE v.product_id = ANY($1::varchar[])
        ORDER BY v.price ASC, v.name ASC;`,
-      [productIds]
+      [productIds],
     );
     for (const r of varRes.rows) {
       const v = mapVariantRow(r);
@@ -698,9 +732,10 @@ export async function createProduct(input: CreateProductInput): Promise<ProductR
 
   return withTransaction(async (client) => {
     // 1. Check duplicate slug
-    const dup = await client.query("SELECT id FROM products WHERE LOWER(slug) = LOWER($1) LIMIT 1;", [
-      input.slug.trim(),
-    ]);
+    const dup = await client.query(
+      "SELECT id FROM products WHERE LOWER(slug) = LOWER($1) LIMIT 1;",
+      [input.slug.trim()],
+    );
     if (dup.rowCount && dup.rowCount > 0) {
       throw new Error(`Product with slug '${input.slug}' already exists.`);
     }
@@ -737,7 +772,7 @@ export async function createProduct(input: CreateProductInput): Promise<ProductR
         input.inStock !== false,
         now,
         now,
-      ]
+      ],
     );
 
     const insertedProductRow = res.rows[0];
@@ -763,22 +798,25 @@ export async function createProduct(input: CreateProductInput): Promise<ProductR
             vInput.name.trim(),
             vInput.sku.trim(),
             vInput.threadSize || null,
-            vInput.lengthMm !== undefined && vInput.lengthMm !== null ? Number(vInput.lengthMm) : null,
+            vInput.lengthMm !== undefined && vInput.lengthMm !== null
+              ? Number(vInput.lengthMm)
+              : null,
             packSize,
             packQty,
             vPrice,
             vMrp,
             now,
             now,
-          ]
+          ],
         );
 
-        const stockQty = vInput.stockQuantity !== undefined ? Math.max(0, Number(vInput.stockQuantity)) : 100;
+        const stockQty =
+          vInput.stockQuantity !== undefined ? Math.max(0, Number(vInput.stockQuantity)) : 100;
         await client.query(
           `INSERT INTO inventory (variant_id, quantity_available, quantity_reserved, reorder_threshold, updated_at)
            VALUES ($1, $2, 0, 10, $3)
            ON CONFLICT (variant_id) DO UPDATE SET quantity_available = EXCLUDED.quantity_available;`,
-          [vId, stockQty, now]
+          [vId, stockQty, now],
         );
 
         const vRow = vRes.rows[0];
@@ -790,20 +828,25 @@ export async function createProduct(input: CreateProductInput): Promise<ProductR
     const mapped = mapProductRow(insertedProductRow, createdVariants);
 
     // Record audit log for product creation
-    import("./auditLogRepository").then(({ recordAuditLog }) => {
-      recordAuditLog({
-        action: "PRODUCT_CREATED",
-        entityType: "PRODUCT",
-        entityId: mapped.id,
-        details: { name: mapped.name, slug: mapped.slug, price: mapped.price },
-      }).catch(() => {});
-    }).catch(() => {});
+    import("./auditLogRepository")
+      .then(({ recordAuditLog }) => {
+        recordAuditLog({
+          action: "PRODUCT_CREATED",
+          entityType: "PRODUCT",
+          entityId: mapped.id,
+          details: { name: mapped.name, slug: mapped.slug, price: mapped.price },
+        }).catch(() => {});
+      })
+      .catch(() => {});
 
     return mapped;
   });
 }
 
-export async function updateProduct(id: string, updates: UpdateProductInput): Promise<ProductRecord | null> {
+export async function updateProduct(
+  id: string,
+  updates: UpdateProductInput,
+): Promise<ProductRecord | null> {
   const existing = await findProductById(id);
   if (!existing) return null;
 
@@ -843,7 +886,9 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
     updates.status !== undefined
       ? updates.status.trim().toUpperCase()
       : updates.isActive !== undefined
-        ? (updates.isActive ? "ACTIVE" : "INACTIVE")
+        ? updates.isActive
+          ? "ACTIVE"
+          : "INACTIVE"
         : undefined;
   if (resolvedStatus !== undefined) {
     fields.push(`status = $${idx++}`);
@@ -921,19 +966,24 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
           [id, v.id || null, v.sku || null],
         );
         const vPrice =
-          v.price !== null && v.price !== undefined && Number.isFinite(Number(v.price)) && Number(v.price) > 0
+          v.price !== null &&
+          v.price !== undefined &&
+          Number.isFinite(Number(v.price)) &&
+          Number(v.price) > 0
             ? Math.round(Number(v.price) * 100) / 100
             : undefined;
         const vMrp =
-          v.mrp !== null && v.mrp !== undefined && Number.isFinite(Number(v.mrp)) && Number(v.mrp) > 0
+          v.mrp !== null &&
+          v.mrp !== undefined &&
+          Number.isFinite(Number(v.mrp)) &&
+          Number(v.mrp) > 0
             ? Math.round(Number(v.mrp) * 100) / 100
             : undefined;
 
         if (existingVarRes.rowCount && existingVarRes.rowCount > 0) {
           const ev = existingVarRes.rows[0];
           const targetPrice = vPrice !== undefined ? vPrice : Number(ev.price);
-          const targetMrp =
-            vMrp !== undefined ? vMrp : Math.max(Number(ev.mrp) || 0, targetPrice);
+          const targetMrp = vMrp !== undefined ? vMrp : Math.max(Number(ev.mrp) || 0, targetPrice);
           await client.query(
             `UPDATE product_variants
              SET name = $1,
@@ -963,7 +1013,8 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
           }
         } else if (v.sku && v.name) {
           const newVarId = v.id || `var_${randomUUID().slice(0, 8)}`;
-          const insertPrice = vPrice !== undefined ? vPrice : Number(updates.price ?? existing.price ?? 1);
+          const insertPrice =
+            vPrice !== undefined ? vPrice : Number(updates.price ?? existing.price ?? 1);
           const insertMrp = vMrp !== undefined ? vMrp : insertPrice;
           const packSize = (v.packSize || existing.unit || "1 Piece").trim();
           const packQty = packSize.toLowerCase().includes("1 piece")
@@ -974,10 +1025,21 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
              ON CONFLICT (sku) DO NOTHING
              RETURNING id;`,
-            [newVarId, id, v.name.trim(), v.sku.trim(), packSize, packQty, insertPrice, insertMrp, now],
+            [
+              newVarId,
+              id,
+              v.name.trim(),
+              v.sku.trim(),
+              packSize,
+              packQty,
+              insertPrice,
+              insertMrp,
+              now,
+            ],
           );
           if ((insertedVar.rowCount ?? insertedVar.rows.length) > 0 && insertedVar.rows[0]?.id) {
-            const stockQty = v.stockQuantity !== undefined ? Math.max(0, Math.floor(Number(v.stockQuantity))) : 50;
+            const stockQty =
+              v.stockQuantity !== undefined ? Math.max(0, Math.floor(Number(v.stockQuantity))) : 50;
             await client.query(
               `INSERT INTO inventory (variant_id, quantity_available, quantity_reserved, reorder_threshold, updated_at)
                VALUES ($1, $2, 0, 10, $3)
@@ -987,7 +1049,11 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
           }
         }
       }
-    } else if (updates.applyPriceToAllVariants && updates.price !== undefined && Number.isFinite(Number(updates.price))) {
+    } else if (
+      updates.applyPriceToAllVariants &&
+      updates.price !== undefined &&
+      Number.isFinite(Number(updates.price))
+    ) {
       const targetPrice = Math.round(Number(updates.price) * 100) / 100;
       await client.query(
         `UPDATE product_variants
@@ -1006,21 +1072,28 @@ export async function updateProduct(id: string, updates: UpdateProductInput): Pr
   const mapped = mapProductRow(updatedRow, variants);
 
   // Record audit log for product update
-  import("./auditLogRepository").then(({ recordAuditLog }) => {
-    recordAuditLog({
-      action: updates.price !== undefined ? "PRODUCT_PRICE_UPDATED" : "PRODUCT_UPDATED",
-      entityType: "PRODUCT",
-      entityId: mapped.id,
-      details: updates,
-    }).catch(() => {});
-  }).catch(() => {});
+  import("./auditLogRepository")
+    .then(({ recordAuditLog }) => {
+      recordAuditLog({
+        action: updates.price !== undefined ? "PRODUCT_PRICE_UPDATED" : "PRODUCT_UPDATED",
+        entityType: "PRODUCT",
+        entityId: mapped.id,
+        details: updates,
+      }).catch(() => {});
+    })
+    .catch(() => {});
 
   return mapped;
 }
 
-export async function updateProductPrice(id: string, price: number, mrp?: number): Promise<ProductRecord | null> {
+export async function updateProductPrice(
+  id: string,
+  price: number,
+  mrp?: number,
+): Promise<ProductRecord | null> {
   const newPrice = Math.round(Number(price) * 100) / 100;
-  const newMrp = mrp !== undefined ? Math.round(Number(mrp) * 100) / 100 : Math.round(newPrice * 1.25);
+  const newMrp =
+    mrp !== undefined ? Math.round(Number(mrp) * 100) / 100 : Math.round(newPrice * 1.25);
   return updateProduct(id, { price: newPrice, mrp: newMrp });
 }
 
@@ -1040,7 +1113,9 @@ export interface SeedCatalogResult {
   variantsCount: number;
 }
 
-export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Promise<SeedCatalogResult> {
+export async function seedCatalogIfEmpty(
+  canonicalReferenceProducts?: any[],
+): Promise<SeedCatalogResult> {
   const catCheck = await query<{ count: string }>("SELECT COUNT(*) FROM categories;");
   const prodCheck = await query<{ count: string }>("SELECT COUNT(*) FROM products;");
 
@@ -1068,7 +1143,8 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
         slug: "fasteners",
         groupName: "Fasteners",
         icon: "🔩",
-        description: "Slotted, Phillips, and Hex screws, nuts, washers, and 3D printing brass inserts.",
+        description:
+          "Slotted, Phillips, and Hex screws, nuts, washers, and 3D printing brass inserts.",
       },
       {
         id: "cat-electronics",
@@ -1076,7 +1152,8 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
         slug: "electronics",
         groupName: "Electronics",
         icon: "🔌",
-        description: "Microcontroller boards, DC motor drivers, PLC controller, DC-DC buck converters, lithium-ion cells, and electronic components.",
+        description:
+          "Microcontroller boards, DC motor drivers, PLC controller, DC-DC buck converters, lithium-ion cells, and electronic components.",
       },
     ];
 
@@ -1091,27 +1168,99 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
            icon = EXCLUDED.icon,
            description = EXCLUDED.description,
            updated_at = EXCLUDED.updated_at;`,
-        [rc.id, rc.name, rc.slug, rc.groupName, rc.icon, rc.description, now]
+        [rc.id, rc.name, rc.slug, rc.groupName, rc.icon, rc.description, now],
       );
     }
 
     // 2. Seed Subcategories
     const subcategories = [
       // Fasteners children
-      { id: "sub-screws-flat", parentId: "cat-fasteners", name: "Screws — Flat (Slotted)", slug: "screws-flat-slotted", groupName: "Fasteners" },
-      { id: "sub-screws-cross", parentId: "cat-fasteners", name: "Screws — Cross (Phillips)", slug: "screws-cross-phillips", groupName: "Fasteners" },
-      { id: "sub-screws-hex", parentId: "cat-fasteners", name: "Screws — Hex (Allen)", slug: "screws-hex-allen", groupName: "Fasteners" },
-      { id: "sub-nuts", parentId: "cat-fasteners", name: "Nuts", slug: "nuts", groupName: "Fasteners" },
-      { id: "sub-washers", parentId: "cat-fasteners", name: "Washers", slug: "washers", groupName: "Fasteners" },
-      { id: "sub-brass-inserts", parentId: "cat-fasteners", name: "Brass Inserts", slug: "brass-inserts", groupName: "Fasteners" },
+      {
+        id: "sub-screws-flat",
+        parentId: "cat-fasteners",
+        name: "Screws — Flat (Slotted)",
+        slug: "screws-flat-slotted",
+        groupName: "Fasteners",
+      },
+      {
+        id: "sub-screws-cross",
+        parentId: "cat-fasteners",
+        name: "Screws — Cross (Phillips)",
+        slug: "screws-cross-phillips",
+        groupName: "Fasteners",
+      },
+      {
+        id: "sub-screws-hex",
+        parentId: "cat-fasteners",
+        name: "Screws — Hex (Allen)",
+        slug: "screws-hex-allen",
+        groupName: "Fasteners",
+      },
+      {
+        id: "sub-nuts",
+        parentId: "cat-fasteners",
+        name: "Nuts",
+        slug: "nuts",
+        groupName: "Fasteners",
+      },
+      {
+        id: "sub-washers",
+        parentId: "cat-fasteners",
+        name: "Washers",
+        slug: "washers",
+        groupName: "Fasteners",
+      },
+      {
+        id: "sub-brass-inserts",
+        parentId: "cat-fasteners",
+        name: "Brass Inserts",
+        slug: "brass-inserts",
+        groupName: "Fasteners",
+      },
 
       // Electronics children
-      { id: "sub-lithium-cells", parentId: "cat-electronics", name: "Lithium-Ion Batteries / Cells", slug: "lithium-ion-batteries", groupName: "Electronics" },
-      { id: "sub-electronic-components", parentId: "cat-electronics", name: "Electronic Components", slug: "electronic-components", groupName: "Electronics" },
-      { id: "sub-hvnex-mcu", parentId: "cat-electronics", name: "HVNEX – Microcontroller Boards", slug: "hvnex-microcontrollers", groupName: "Electronics" },
-      { id: "sub-hvnex-drivers", parentId: "cat-electronics", name: "HVNEX – DC Motor Drivers", slug: "hvnex-motor-drivers", groupName: "Electronics" },
-      { id: "sub-hvnex-plc", parentId: "cat-electronics", name: "HVNEX – PLC Controller", slug: "hvnex-plc-controllers", groupName: "Electronics" },
-      { id: "sub-hvnex-buck", parentId: "cat-electronics", name: "HVNEX – DC-DC Buck Converters", slug: "hvnex-buck-converters", groupName: "Electronics" },
+      {
+        id: "sub-lithium-cells",
+        parentId: "cat-electronics",
+        name: "Lithium-Ion Batteries / Cells",
+        slug: "lithium-ion-batteries",
+        groupName: "Electronics",
+      },
+      {
+        id: "sub-electronic-components",
+        parentId: "cat-electronics",
+        name: "Electronic Components",
+        slug: "electronic-components",
+        groupName: "Electronics",
+      },
+      {
+        id: "sub-hvnex-mcu",
+        parentId: "cat-electronics",
+        name: "HVNEX – Microcontroller Boards",
+        slug: "hvnex-microcontrollers",
+        groupName: "Electronics",
+      },
+      {
+        id: "sub-hvnex-drivers",
+        parentId: "cat-electronics",
+        name: "HVNEX – DC Motor Drivers",
+        slug: "hvnex-motor-drivers",
+        groupName: "Electronics",
+      },
+      {
+        id: "sub-hvnex-plc",
+        parentId: "cat-electronics",
+        name: "HVNEX – PLC Controller",
+        slug: "hvnex-plc-controllers",
+        groupName: "Electronics",
+      },
+      {
+        id: "sub-hvnex-buck",
+        parentId: "cat-electronics",
+        name: "HVNEX – DC-DC Buck Converters",
+        slug: "hvnex-buck-converters",
+        groupName: "Electronics",
+      },
     ];
 
     for (const sc of subcategories) {
@@ -1124,7 +1273,7 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
            slug = EXCLUDED.slug,
            group_name = EXCLUDED.group_name,
            updated_at = EXCLUDED.updated_at;`,
-        [sc.id, sc.parentId, sc.name, sc.slug, sc.groupName, now]
+        [sc.id, sc.parentId, sc.name, sc.slug, sc.groupName, now],
       );
     }
 
@@ -1151,7 +1300,10 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
         const prodId = p.id || `prod_${p.slug}`;
         const catId = p.subcategory?.id || "sub-screws-flat";
         const brand = p.brand === "VERTEX" ? "HV Vertex" : p.brand || "HV Vertex";
-        const material = p.specs?.["Material Grade"]?.includes("SS304") || !p.specs?.["Material Grade"] ? "SS304" : p.specs["Material Grade"];
+        const material =
+          p.specs?.["Material Grade"]?.includes("SS304") || !p.specs?.["Material Grade"]
+            ? "SS304"
+            : p.specs["Material Grade"];
         const price = Number(p.price) || 0;
         const mrp = Number(p.mrp) || Math.round(price * 1.25);
         const specs = p.specs || {};
@@ -1188,7 +1340,7 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
             mrp,
             p.inStock !== false,
             now,
-          ]
+          ],
         );
         insertedProducts++;
 
@@ -1214,9 +1366,10 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
             const packMatch = (v.packSize || "").match(/\d+/);
             if (packMatch) packQty = parseInt(packMatch[0], 10);
 
-            const vPrice = v.price !== null && v.price !== undefined
-              ? Number(v.price)
-              : Math.round(price * (1 + i * 0.15));
+            const vPrice =
+              v.price !== null && v.price !== undefined
+                ? Number(v.price)
+                : Math.round(price * (1 + i * 0.15));
             const vMrp = Math.round(vPrice * 1.25);
             const stockQty = v.stockQuantity !== undefined ? Number(v.stockQuantity) : 100;
 
@@ -1247,14 +1400,14 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
                 vPrice,
                 vMrp,
                 now,
-              ]
+              ],
             );
 
             await client.query(
               `INSERT INTO inventory (variant_id, quantity_available, quantity_reserved, reorder_threshold, updated_at)
                VALUES ($1, $2, 0, 10, $3)
                ON CONFLICT (variant_id) DO UPDATE SET quantity_available = EXCLUDED.quantity_available, updated_at = EXCLUDED.updated_at;`,
-              [vId, stockQty, now]
+              [vId, stockQty, now],
             );
 
             insertedVariants++;
@@ -1271,4 +1424,3 @@ export async function seedCatalogIfEmpty(canonicalReferenceProducts?: any[]): Pr
     };
   });
 }
-

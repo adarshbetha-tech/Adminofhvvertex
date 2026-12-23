@@ -82,7 +82,7 @@ export default function Messages() {
             totalItems: (res.messages || []).length,
             totalPages: 1,
             limit: 20,
-          }
+          },
         );
       }
     } catch (err: any) {
@@ -112,7 +112,7 @@ export default function Messages() {
       setNotification({ message: msg, type });
       setTimeout(() => setNotification(null), 4000);
     },
-    [toast]
+    [toast],
   );
 
   const handleStatusChange = useCallback(
@@ -131,7 +131,7 @@ export default function Messages() {
         setUpdatingId(null);
       }
     },
-    [loadMessages, selectedMsg, showToast]
+    [loadMessages, selectedMsg, showToast],
   );
 
   const handleDelete = useCallback(
@@ -149,7 +149,7 @@ export default function Messages() {
         setUpdatingId(null);
       }
     },
-    [loadMessages, selectedMsg, showToast]
+    [loadMessages, selectedMsg, showToast],
   );
 
   const handleSendReply = async (e: any) => {
@@ -194,7 +194,10 @@ export default function Messages() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `customer_inquiries_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute(
+      "download",
+      `customer_inquiries_${new Date().toISOString().slice(0, 10)}.csv`,
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -242,9 +245,7 @@ export default function Messages() {
             <div className="space-y-0.5">
               <div className="font-medium text-foreground">{m.name}</div>
               <div className="text-xs text-muted-foreground">{m.email}</div>
-              {m.phone && (
-                <div className="text-xs text-muted-foreground">{m.phone}</div>
-              )}
+              {m.phone && <div className="text-xs text-muted-foreground">{m.phone}</div>}
             </div>
           );
         },
@@ -277,22 +278,22 @@ export default function Messages() {
             st === "NEW"
               ? "warning"
               : st === "IN_REVIEW" || st === "READ"
-              ? "info"
-              : st === "ARCHIVED"
-              ? "neutral"
-              : "success";
+                ? "info"
+                : st === "ARCHIVED"
+                  ? "neutral"
+                  : "success";
           const label =
             st === "NEW"
               ? "New"
               : st === "READ"
-              ? "Read"
-              : st === "IN_REVIEW"
-              ? "In Review"
-              : st === "REPLIED"
-              ? "Replied"
-              : st === "ARCHIVED"
-              ? "Archived"
-              : "Resolved";
+                ? "Read"
+                : st === "IN_REVIEW"
+                  ? "In Review"
+                  : st === "REPLIED"
+                    ? "Replied"
+                    : st === "ARCHIVED"
+                      ? "Archived"
+                      : "Resolved";
           return <StatusBadge tone={tone} label={label} />;
         },
       },
@@ -350,7 +351,7 @@ export default function Messages() {
         },
       },
     ],
-    [handleDelete, handleStatusChange, updatingId]
+    [handleDelete, handleStatusChange, updatingId],
   );
 
   return (
@@ -367,7 +368,10 @@ export default function Messages() {
               onClick={loadMessages}
               title="Refresh Inquiries"
             >
-              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              <RefreshCw
+                className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
               Refresh
             </Button>
             <Button
@@ -471,11 +475,7 @@ export default function Messages() {
       />
 
       {error && (
-        <ErrorState
-          title="Error Loading Messages"
-          message={error}
-          onRetry={loadMessages}
-        />
+        <ErrorState title="Error Loading Messages" message={error} onRetry={loadMessages} />
       )}
 
       {/* Messages Table */}
@@ -508,10 +508,7 @@ export default function Messages() {
       />
 
       {/* Message Inspection & Response Dialog */}
-      <Dialog
-        open={Boolean(selectedMsg)}
-        onOpenChange={(open) => !open && setSelectedMsg(null)}
-      >
+      <Dialog open={Boolean(selectedMsg)} onOpenChange={(open) => !open && setSelectedMsg(null)}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           {selectedMsg && (
             <>
@@ -541,9 +538,7 @@ export default function Messages() {
                   </div>
                   <div>
                     <span className="text-xs text-muted-foreground">Phone Number</span>
-                    <div className="text-foreground">
-                      {selectedMsg.phone || "Not provided"}
-                    </div>
+                    <div className="text-foreground">{selectedMsg.phone || "Not provided"}</div>
                   </div>
                   <div>
                     <span className="text-xs text-muted-foreground">Date Submitted</span>
@@ -559,10 +554,10 @@ export default function Messages() {
                           selectedMsg.status === "NEW"
                             ? "warning"
                             : selectedMsg.status === "IN_REVIEW" || selectedMsg.status === "READ"
-                            ? "info"
-                            : selectedMsg.status === "ARCHIVED"
-                            ? "neutral"
-                            : "success"
+                              ? "info"
+                              : selectedMsg.status === "ARCHIVED"
+                                ? "neutral"
+                                : "success"
                         }
                         label={selectedMsg.status}
                       />
@@ -602,7 +597,11 @@ export default function Messages() {
                   </div>
                 )}
 
-                <form onSubmit={handleSendReply} noValidate className="space-y-3 border-t border-border pt-4">
+                <form
+                  onSubmit={handleSendReply}
+                  noValidate
+                  className="space-y-3 border-t border-border pt-4"
+                >
                   {replyValidationError && (
                     <div
                       role="alert"
@@ -639,10 +638,7 @@ export default function Messages() {
                     >
                       Cancel
                     </Button>
-                    <Button
-                      type="submit"
-                      disabled={submittingReply || !replyText.trim()}
-                    >
+                    <Button type="submit" disabled={submittingReply || !replyText.trim()}>
                       {submittingReply ? "Saving..." : "Record Reply & Resolve"}
                     </Button>
                   </DialogFooter>

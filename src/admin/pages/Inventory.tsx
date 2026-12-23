@@ -45,29 +45,17 @@ import { formatINR, getStockBadge } from "../utils/formatters";
 // Price Display Helper - Renders real price or 'Needs Pricing' status badge
 const renderPrice = (price: any) => {
   const num = Number(price);
-  if (
-    price === null ||
-    price === undefined ||
-    price === "" ||
-    isNaN(num) ||
-    num <= 0
-  ) {
+  if (price === null || price === undefined || price === "" || isNaN(num) || num <= 0) {
     return <StatusBadge tone="warning" label="Needs Pricing" />;
   }
-  return (
-    <span className="font-semibold tabular-nums text-foreground">
-      {formatINR(price)}
-    </span>
-  );
+  return <span className="font-semibold tabular-nums text-foreground">{formatINR(price)}</span>;
 };
 
 export interface AdminInventoryProps {
   initialStatusFilter?: string;
 }
 
-export default function AdminInventory({
-  initialStatusFilter,
-}: AdminInventoryProps = {}) {
+export default function AdminInventory({ initialStatusFilter }: AdminInventoryProps = {}) {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,9 +63,7 @@ export default function AdminInventory({
 
   // Search, Filter, and Sort States
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState(
-    () => initialStatusFilter || "all",
-  );
+  const [statusFilter, setStatusFilter] = useState(() => initialStatusFilter || "all");
   const [sortOrder, setSortOrder] = useState("sku_asc");
 
   // Pagination State
@@ -95,21 +81,15 @@ export default function AdminInventory({
   // Stock Adjustment Dialog
   const [adjustingItem, setAdjustingItem] = useState<any>(null);
   const [adjustQuantity, setAdjustQuantity] = useState("");
-  const [adjustReason, setAdjustReason] = useState(
-    "Routine warehouse inventory audit",
-  );
+  const [adjustReason, setAdjustReason] = useState("Routine warehouse inventory audit");
   const [adjustSubmitting, setAdjustSubmitting] = useState(false);
   const [adjustMessage, setAdjustMessage] = useState<any>(null);
 
   // Dynamic Low-Stock Threshold
-  const [lowStockThreshold, setLowStockThreshold] = useState<number>(() =>
-    getLowStockThreshold(),
-  );
+  const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => getLowStockThreshold());
 
   // Inventory vs Movement History View Mode
-  const [activeTab, setActiveTab] = useState<"inventory" | "movements">(
-    "inventory",
-  );
+  const [activeTab, setActiveTab] = useState<"inventory" | "movements">("inventory");
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [movementsLoading, setMovementsLoading] = useState(false);
   const [movementSearch, setMovementSearch] = useState("");
@@ -200,18 +180,13 @@ export default function AdminInventory({
           // 2. Status Filter
           const qty = Number(v.stockQuantity) || 0;
           if (statusFilter === "in_stock" && qty <= 0) return false;
-          if (
-            statusFilter === "low_stock" &&
-            (qty <= 0 || qty > lowStockThreshold)
-          )
-            return false;
+          if (statusFilter === "low_stock" && (qty <= 0 || qty > lowStockThreshold)) return false;
           if (statusFilter === "out_of_stock" && qty > 0) return false;
 
           return true;
         })
         .sort((a, b) => {
-          if (sortOrder === "sku_asc")
-            return (a.sku || "").localeCompare(b.sku || "");
+          if (sortOrder === "sku_asc") return (a.sku || "").localeCompare(b.sku || "");
           const stockA = Number(a.stockQuantity) || 0;
           const stockB = Number(b.stockQuantity) || 0;
           if (sortOrder === "stock_asc") return stockA - stockB;
@@ -257,19 +232,13 @@ export default function AdminInventory({
     setCurrentPage(1);
   }, [searchQuery, statusFilter, sortOrder]);
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredVariants.length / pageSize),
-  );
+  const totalPages = Math.max(1, Math.ceil(filteredVariants.length / pageSize));
   const paginatedVariants = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredVariants.slice(start, start + pageSize);
   }, [filteredVariants, currentPage, pageSize]);
 
-  const totalMovementPages = Math.max(
-    1,
-    Math.ceil(movements.length / movementPageSize),
-  );
+  const totalMovementPages = Math.max(1, Math.ceil(movements.length / movementPageSize));
   const paginatedMovements = useMemo(() => {
     const start = (movementPage - 1) * movementPageSize;
     return movements.slice(start, start + movementPageSize);
@@ -306,24 +275,18 @@ export default function AdminInventory({
         type: "success",
         text: `Stock for SKU ${adjustingItem.sku} updated to ${newStock} units.`,
       });
-      toast.success(
-        `Stock for SKU ${adjustingItem.sku} updated to ${newStock} units.`,
-      );
+      toast.success(`Stock for SKU ${adjustingItem.sku} updated to ${newStock} units.`);
 
       // Update local state with confirmed variant from server
       if (res?.variant) {
         setVariants((prev: any) =>
           prev.map((v: any) =>
-            v.id === adjustingItem.id
-              ? { ...v, stockQuantity: res.variant.stockQuantity }
-              : v,
+            v.id === adjustingItem.id ? { ...v, stockQuantity: res.variant.stockQuantity } : v,
           ),
         );
       } else {
         setVariants((prev: any) =>
-          prev.map((v: any) =>
-            v.id === adjustingItem.id ? { ...v, stockQuantity: newStock } : v,
-          ),
+          prev.map((v: any) => (v.id === adjustingItem.id ? { ...v, stockQuantity: newStock } : v)),
         );
       }
 
@@ -349,20 +312,13 @@ export default function AdminInventory({
   const parentProductCount = new Set(
     variants.map((v: any) => v.productId || v.productSlug || v.productName),
   ).size;
-  const totalStockUnits = variants.reduce(
-    (sum, v) => sum + (Number(v.stockQuantity) || 0),
-    0,
-  );
-  const inStockCount = variants.filter(
-    (v: any) => (Number(v.stockQuantity) || 0) > 0,
-  ).length;
+  const totalStockUnits = variants.reduce((sum, v) => sum + (Number(v.stockQuantity) || 0), 0);
+  const inStockCount = variants.filter((v: any) => (Number(v.stockQuantity) || 0) > 0).length;
   const lowStockCount = variants.filter((v: any) => {
     const q = Number(v.stockQuantity) || 0;
     return q > 0 && q <= lowStockThreshold;
   }).length;
-  const outOfStockCount = variants.filter(
-    (v: any) => (Number(v.stockQuantity) || 0) <= 0,
-  ).length;
+  const outOfStockCount = variants.filter((v: any) => (Number(v.stockQuantity) || 0) <= 0).length;
 
   const inventoryColumns = useMemo<AdminColumnDef<any>[]>(
     () => [
@@ -378,9 +334,7 @@ export default function AdminInventory({
                 {item.sku}
               </code>
               {item.partNumber && (
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  PN: {item.partNumber}
-                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">PN: {item.partNumber}</div>
               )}
             </div>
           );
@@ -394,9 +348,7 @@ export default function AdminInventory({
           const item = ctx.row.original;
           return (
             <div>
-              <div className="font-medium text-foreground">
-                {item.productName}
-              </div>
+              <div className="font-medium text-foreground">{item.productName}</div>
               <Badge variant="outline" className="mt-1 font-normal">
                 {item.categoryName}
               </Badge>
@@ -432,9 +384,7 @@ export default function AdminInventory({
           const item = ctx.row.original;
           return (
             <span className="tabular-nums">
-              <strong className="text-base font-bold text-foreground">
-                {item.stockQuantity}
-              </strong>{" "}
+              <strong className="text-base font-bold text-foreground">{item.stockQuantity}</strong>{" "}
               <span className="text-xs text-muted-foreground">units</span>
             </span>
           );
@@ -445,10 +395,7 @@ export default function AdminInventory({
         header: "Stock Status",
         accessorFn: (row) => Number(row.stockQuantity || 0),
         cell: (ctx) => {
-          const badge = getStockBadge(
-            ctx.row.original.stockQuantity,
-            lowStockThreshold,
-          );
+          const badge = getStockBadge(ctx.row.original.stockQuantity, lowStockThreshold);
           return (
             <div className="flex flex-wrap items-center gap-1.5">
               {badge.badges.map((b: any, idx: number) => {
@@ -520,9 +467,7 @@ export default function AdminInventory({
         header: "Product Name",
         accessorFn: (row) => row.productName,
         cell: (ctx) => (
-          <span className="font-medium text-foreground">
-            {ctx.row.original.productName}
-          </span>
+          <span className="font-medium text-foreground">{ctx.row.original.productName}</span>
         ),
       },
       {
@@ -557,16 +502,13 @@ export default function AdminInventory({
         header: "New Qty",
         accessorFn: (row) => row.newQuantity,
         cell: (ctx) => (
-          <strong className="tabular-nums text-foreground">
-            {ctx.row.original.newQuantity}
-          </strong>
+          <strong className="tabular-nums text-foreground">{ctx.row.original.newQuantity}</strong>
         ),
       },
       {
         id: "delta",
         header: "Delta",
-        accessorFn: (row) =>
-          (row.newQuantity ?? 0) - (row.previousQuantity ?? 0),
+        accessorFn: (row) => (row.newQuantity ?? 0) - (row.previousQuantity ?? 0),
         cell: (ctx) => {
           const m = ctx.row.original;
           const delta = (m.newQuantity ?? 0) - (m.previousQuantity ?? 0);
@@ -601,9 +543,7 @@ export default function AdminInventory({
         header: "Operator",
         accessorFn: (row) => row.operator || "Admin",
         cell: (ctx) => (
-          <span className="text-xs text-foreground">
-            {ctx.row.original.operator || "Admin"}
-          </span>
+          <span className="text-xs text-foreground">{ctx.row.original.operator || "Admin"}</span>
         ),
       },
     ],
@@ -611,9 +551,7 @@ export default function AdminInventory({
   );
 
   const hasMovementFilters = Boolean(
-    movementSearch ||
-      movementTypeFilter !== "all" ||
-      movementDateRange !== "all",
+    movementSearch || movementTypeFilter !== "all" || movementDateRange !== "all",
   );
 
   const handleClearMovementFilters = () => {
@@ -636,10 +574,7 @@ export default function AdminInventory({
             disabled={loading}
             title="Refresh inventory"
           >
-            <RefreshCw
-              className={cn("h-4 w-4", loading && "animate-spin")}
-              aria-hidden="true"
-            />
+            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
             <span>Refresh Inventory</span>
           </Button>
         }
@@ -679,15 +614,13 @@ export default function AdminInventory({
           >
             <ClipboardList className="h-4 w-4" aria-hidden="true" />
             <span>
-              Stock Movement History{" "}
-              {movements.length > 0 ? `(${movements.length})` : ""}
+              Stock Movement History {movements.length > 0 ? `(${movements.length})` : ""}
             </span>
           </Button>
         </div>
 
         <span className="text-xs text-muted-foreground">
-          Low-Stock Threshold:{" "}
-          <strong className="text-primary">{lowStockThreshold} units</strong>{" "}
+          Low-Stock Threshold: <strong className="text-primary">{lowStockThreshold} units</strong>{" "}
           (Configured in Settings)
         </span>
       </div>
@@ -745,18 +678,12 @@ export default function AdminInventory({
                   onChange={(e) => setStatusFilter(e.target.value)}
                   aria-label="Filter by stock status"
                 >
-                  <option value="all">
-                    All Inventory ({variants.length} SKUs)
-                  </option>
-                  <option value="in_stock">
-                    In Stock (&gt; 0) ({inStockCount})
-                  </option>
+                  <option value="all">All Inventory ({variants.length} SKUs)</option>
+                  <option value="in_stock">In Stock (&gt; 0) ({inStockCount})</option>
                   <option value="low_stock">
                     Low Stock (1–{lowStockThreshold}) ({lowStockCount})
                   </option>
-                  <option value="out_of_stock">
-                    Out of Stock ({outOfStockCount})
-                  </option>
+                  <option value="out_of_stock">Out of Stock ({outOfStockCount})</option>
                 </select>
 
                 <select
@@ -791,8 +718,8 @@ export default function AdminInventory({
                   <strong className="text-sm font-semibold text-foreground">
                     Catalog Stock List
                   </strong>{" "}
-                  — Displaying {filteredVariants.length} of {totalTrackedSkus}{" "}
-                  variant SKUs across {parentProductCount} products
+                  — Displaying {filteredVariants.length} of {totalTrackedSkus} variant SKUs across{" "}
+                  {parentProductCount} products
                 </div>
               ) : undefined
             }
@@ -802,9 +729,7 @@ export default function AdminInventory({
               ) : undefined
             }
             emptyTitle={
-              hasActiveFilters
-                ? "No Matching Inventory Items Found"
-                : "No Inventory Items Found"
+              hasActiveFilters ? "No Matching Inventory Items Found" : "No Inventory Items Found"
             }
             emptyDescription={
               hasActiveFilters
@@ -814,11 +739,7 @@ export default function AdminInventory({
             onClearFilters={hasActiveFilters ? handleClearFilters : undefined}
             emptyAction={
               !hasActiveFilters ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={loadInventory}
-                >
+                <Button type="button" variant="outline" onClick={loadInventory}>
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
                   <span>Refresh Inventory</span>
                 </Button>
@@ -900,10 +821,7 @@ export default function AdminInventory({
                 title="Refresh movement history"
               >
                 <RefreshCw
-                  className={cn(
-                    "h-3.5 w-3.5",
-                    movementsLoading && "animate-spin",
-                  )}
+                  className={cn("h-3.5 w-3.5", movementsLoading && "animate-spin")}
                   aria-hidden="true"
                 />
                 <span>Refresh</span>
@@ -920,9 +838,7 @@ export default function AdminInventory({
             ariaLabel="Stock movement history table"
             emptyTitle="No Stock Movements Recorded"
             emptyDescription="No inventory movement entries match your current search or date filters."
-            onClearFilters={
-              hasMovementFilters ? handleClearMovementFilters : undefined
-            }
+            onClearFilters={hasMovementFilters ? handleClearMovementFilters : undefined}
             pagination={{
               page: movementPage,
               limit: movementPageSize,
@@ -947,10 +863,7 @@ export default function AdminInventory({
           if (!open) setAdjustingItem(null);
         }}
       >
-        <DialogContent
-          className="max-w-lg"
-          aria-labelledby="adjust-stock-title"
-        >
+        <DialogContent className="max-w-lg" aria-labelledby="adjust-stock-title">
           {adjustingItem && (
             <>
               <DialogHeader>
@@ -998,9 +911,7 @@ export default function AdminInventory({
                     </code>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs text-muted-foreground">
-                      Current Level
-                    </div>
+                    <div className="text-xs text-muted-foreground">Current Level</div>
                     <span className="font-display text-lg font-bold tabular-nums text-primary">
                       {adjustingItem.stockQuantity} units
                     </span>
@@ -1010,9 +921,7 @@ export default function AdminInventory({
                 <div className="text-sm">
                   <div className="text-muted-foreground">
                     Product:{" "}
-                    <strong className="text-foreground">
-                      {adjustingItem.productName}
-                    </strong>
+                    <strong className="text-foreground">{adjustingItem.productName}</strong>
                   </div>
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     Category: {adjustingItem.categoryName} • Spec:{" "}
@@ -1021,9 +930,7 @@ export default function AdminInventory({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="new-stock-qty">
-                    New Stock Quantity (Units) *
-                  </Label>
+                  <Label htmlFor="new-stock-qty">New Stock Quantity (Units) *</Label>
                   <Input
                     id="new-stock-qty"
                     type="number"
@@ -1054,24 +961,16 @@ export default function AdminInventory({
                     <option value="Damaged/defective inventory write-off">
                       Damaged/defective inventory write-off
                     </option>
-                    <option value="Correction of discrepancy">
-                      Correction of discrepancy
-                    </option>
+                    <option value="Correction of discrepancy">Correction of discrepancy</option>
                   </select>
                 </div>
 
                 <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setAdjustingItem(null)}
-                  >
+                  <Button type="button" variant="outline" onClick={() => setAdjustingItem(null)}>
                     Cancel
                   </Button>
                   <Button type="submit" disabled={adjustSubmitting}>
-                    {adjustSubmitting
-                      ? "Updating..."
-                      : "Commit Stock Adjustment"}
+                    {adjustSubmitting ? "Updating..." : "Commit Stock Adjustment"}
                   </Button>
                 </DialogFooter>
               </form>

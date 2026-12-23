@@ -3,7 +3,9 @@ import type { TwoFactorChallenge } from "../../types";
 
 export async function createOtpChallenge(challenge: TwoFactorChallenge): Promise<void> {
   const expiresAtDate = new Date(challenge.expiresAt);
-  const resendAvailableDate = new Date(challenge.lastSentAt + challenge.resendCooldownSeconds * 1000);
+  const resendAvailableDate = new Date(
+    challenge.lastSentAt + challenge.resendCooldownSeconds * 1000,
+  );
 
   // If user_id exists in users table, set it; otherwise leave null
   let userIdVal: string | null = challenge.userId || null;
@@ -32,7 +34,7 @@ export async function createOtpChallenge(challenge: TwoFactorChallenge): Promise
       challenge.attemptsRemaining,
       expiresAtDate,
       resendAvailableDate,
-    ]
+    ],
   );
 }
 
@@ -42,7 +44,7 @@ export async function findOtpChallenge(challengeId: string): Promise<TwoFactorCh
      LEFT JOIN users u ON u.id = oc.user_id
      WHERE oc.id = $1
      LIMIT 1;`,
-    [challengeId]
+    [challengeId],
   );
 
   if (res.rowCount === 0 || !res.rows[0]) {
@@ -75,7 +77,7 @@ export async function decrementOtpAttempts(challengeId: string): Promise<number>
      SET attempts_remaining = GREATEST(0, attempts_remaining - 1)
      WHERE id = $1
      RETURNING attempts_remaining;`,
-    [challengeId]
+    [challengeId],
   );
 
   if (res.rowCount === 0 || !res.rows[0]) {
@@ -96,4 +98,3 @@ export async function cleanupExpiredChallenges(): Promise<number> {
   const res = await query("DELETE FROM otp_challenges WHERE expires_at < NOW();");
   return res.rowCount || 0;
 }
-

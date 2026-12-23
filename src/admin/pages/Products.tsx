@@ -74,7 +74,13 @@ import {
   openOrDownloadSpecFile,
 } from "../services/specFileStorage";
 import { formatINR, getStockBadge } from "../utils/formatters";
-import type { Product, ProductCategory, ProductVariant, CatalogCounts, PaginationInfo } from "../types";
+import type {
+  Product,
+  ProductCategory,
+  ProductVariant,
+  CatalogCounts,
+  PaginationInfo,
+} from "../types";
 import { useToast } from "../context/ToastContext";
 
 // Helper: Format file size in B, KB, or MB
@@ -89,7 +95,9 @@ const formatFileSize = (bytes: number | string) => {
 // Helper: Detect potential metric fastener dimensions from file name
 const extractFastenerDimensions = (fileName: string = "") => {
   if (!fileName) return null;
-  const metricMatch = fileName.match(/(?:^|[^a-zA-Z0-9])(M\d+(?:\.\d+)?)\s*[-xX_]\s*(\d+(?:\.\d+)?)(?:\s*mm)?/i);
+  const metricMatch = fileName.match(
+    /(?:^|[^a-zA-Z0-9])(M\d+(?:\.\d+)?)\s*[-xX_]\s*(\d+(?:\.\d+)?)(?:\s*mm)?/i,
+  );
   if (metricMatch && metricMatch[1] && metricMatch[2]) {
     return `${metricMatch[1].toUpperCase()} × ${metricMatch[2]}mm`;
   }
@@ -116,7 +124,6 @@ export interface ProductGalleryItem {
   isPrimary?: boolean;
 }
 
-
 // Helper: Calculate total stock quantity across all variants of a product
 const getProductTotalStock = (p: any) => {
   if (p?.variants && p.variants.length > 0) {
@@ -135,7 +142,12 @@ const getProductMinPrice = (p: any) => {
       return Math.min(...validPrices.map(Number));
     }
   }
-  if (p?.price !== null && p?.price !== undefined && !isNaN(Number(p.price)) && Number(p.price) > 0) {
+  if (
+    p?.price !== null &&
+    p?.price !== undefined &&
+    !isNaN(Number(p.price)) &&
+    Number(p.price) > 0
+  ) {
     return Number(p.price);
   }
   return null;
@@ -150,7 +162,12 @@ export default function AdminProducts() {
   const toast = useToast();
   const [products, setProducts] = useState<any[]>([]);
   const [pageSize, setPageSize] = useState<number>(10);
-  const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, limit: 10, totalItems: 0, totalPages: 1 });
+  const [pagination, setPagination] = useState<PaginationInfo>({
+    page: 1,
+    limit: 10,
+    totalItems: 0,
+    totalPages: 1,
+  });
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +176,9 @@ export default function AdminProducts() {
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
 
   // Interactive Column Sorting State
-  const [columnSortField, setColumnSortField] = useState<"name" | "price" | "stock" | "category" | null>(null);
+  const [columnSortField, setColumnSortField] = useState<
+    "name" | "price" | "stock" | "category" | null
+  >(null);
   const [columnSortDir, setColumnSortDir] = useState<"asc" | "desc">("asc");
 
   // Filters, Search & Scope
@@ -274,7 +293,6 @@ export default function AdminProducts() {
     stockQuantity: "50",
   });
 
-  
   // CSV Text Parser (RFC 4180 Compliant)
   const parseCsvContent = (text: string): { headers: string[]; rows: Record<string, string>[] } => {
     const lines: string[] = [];
@@ -292,8 +310,8 @@ export default function AdminProducts() {
         } else {
           insideQuotes = !insideQuotes;
         }
-      } else if ((char === '\r' || char === '\n') && !insideQuotes) {
-        if (char === '\r' && nextChar === '\n') {
+      } else if ((char === "\r" || char === "\n") && !insideQuotes) {
+        if (char === "\r" && nextChar === "\n") {
           i++;
         }
         if (currentLine.trim()) {
@@ -324,7 +342,7 @@ export default function AdminProducts() {
           } else {
             inQuotes = !inQuotes;
           }
-        } else if (c === ',' && !inQuotes) {
+        } else if (c === "," && !inQuotes) {
           cells.push(currentCell.trim());
           currentCell = "";
         } else {
@@ -336,7 +354,9 @@ export default function AdminProducts() {
     };
 
     const firstLine = lines[0] || "";
-    const rawHeaders = parseLine(firstLine).map((h) => h.replace(/^"|"$/g, "").trim().toLowerCase());
+    const rawHeaders = parseLine(firstLine).map((h) =>
+      h.replace(/^"|"$/g, "").trim().toLowerCase(),
+    );
     const parsedRows: Record<string, string>[] = [];
 
     for (let i = 1; i < lines.length; i++) {
@@ -570,9 +590,10 @@ export default function AdminProducts() {
       const link = document.createElement("a");
       link.href = url;
       const dateStr = new Date().toISOString().slice(0, 10);
-      link.download = scope === "filtered"
-        ? `vertex_catalog_filtered_${dateStr}.csv`
-        : `vertex_catalog_full_39_products_${dateStr}.csv`;
+      link.download =
+        scope === "filtered"
+          ? `vertex_catalog_filtered_${dateStr}.csv`
+          : `vertex_catalog_full_39_products_${dateStr}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -619,7 +640,15 @@ export default function AdminProducts() {
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedCategory, stockFilter, selectedSort, currentPage, catalogScope, pageSize]);
+  }, [
+    searchQuery,
+    selectedCategory,
+    stockFilter,
+    selectedSort,
+    currentPage,
+    catalogScope,
+    pageSize,
+  ]);
 
   useEffect(() => {
     loadProducts();
@@ -634,7 +663,11 @@ export default function AdminProducts() {
           const legacyFixtureCategoryIds = new Set(["cat-nuts", "cat-automation", "cat-tools"]);
           const officialCats = catRes.categories.filter((c: any) => {
             if (c.isOfficial === false) return false;
-            if (catRes.categories.some((cat: any) => cat.id === "cat-fasteners" || cat.id === "cat-electronics")) {
+            if (
+              catRes.categories.some(
+                (cat: any) => cat.id === "cat-fasteners" || cat.id === "cat-electronics",
+              )
+            ) {
               if (legacyFixtureCategoryIds.has(c.id)) return false;
             }
             return true;
@@ -676,7 +709,10 @@ export default function AdminProducts() {
     setNewProduct((prev: any) => ({
       ...prev,
       name,
-      slug: prev.slug === "" || prev.slug === prev.name.toLowerCase().replace(/\s+/g, "-") ? slug : prev.slug,
+      slug:
+        prev.slug === "" || prev.slug === prev.name.toLowerCase().replace(/\s+/g, "-")
+          ? slug
+          : prev.slug,
       sku: prev.sku === "" ? `VTX-${slug.slice(0, 8).toUpperCase()}` : prev.sku,
     }));
   };
@@ -695,7 +731,7 @@ export default function AdminProducts() {
       setSpecFile(null);
       setExtractedDimensions(null);
       setSpecFileError(
-        `Unsupported file format (${ext || "unknown"}). Allowed formats: PDF (.pdf), Excel (.xlsx, .xls), and CSV (.csv).`
+        `Unsupported file format (${ext || "unknown"}). Allowed formats: PDF (.pdf), Excel (.xlsx, .xls), and CSV (.csv).`,
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
@@ -706,7 +742,7 @@ export default function AdminProducts() {
       setSpecFile(null);
       setExtractedDimensions(null);
       setSpecFileError(
-        `File size exceeds 10 MB limit (${sizeMB} MB). Please attach a compressed technical datasheet.`
+        `File size exceeds 10 MB limit (${sizeMB} MB). Please attach a compressed technical datasheet.`,
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
@@ -734,7 +770,9 @@ export default function AdminProducts() {
     if (extractedDimensions) {
       setNewProduct((prev: any) => ({
         ...prev,
-        partNumber: prev.partNumber ? `${prev.partNumber} (${extractedDimensions})` : extractedDimensions,
+        partNumber: prev.partNumber
+          ? `${prev.partNumber} (${extractedDimensions})`
+          : extractedDimensions,
         description: prev.description
           ? `${prev.description}\nDimensions: ${extractedDimensions}`
           : `Dimensions: ${extractedDimensions}`,
@@ -769,7 +807,10 @@ export default function AdminProducts() {
   };
 
   // Multiple Product Images Selection and Validation Handler
-  const handleSelectProductImages = async (e: React.ChangeEvent<HTMLInputElement>, isEdit = false) => {
+  const handleSelectProductImages = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    isEdit = false,
+  ) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
@@ -837,7 +878,7 @@ export default function AdminProducts() {
           toast.success(
             newItems.length === 1
               ? `Added '${newItems[0]?.name}' to product gallery.`
-              : `Added ${newItems.length} images to product gallery.`
+              : `Added ${newItems.length} images to product gallery.`,
           );
         } else {
           setNewProductImages((prev) => {
@@ -853,7 +894,7 @@ export default function AdminProducts() {
           toast.success(
             newItems.length === 1
               ? `Added '${newItems[0]?.name}' to product gallery.`
-              : `Added ${newItems.length} images to product gallery.`
+              : `Added ${newItems.length} images to product gallery.`,
           );
         }
       } catch {
@@ -908,7 +949,10 @@ export default function AdminProducts() {
         if (index < 0 || index >= prev.length) return prev;
         const target = prev[index]!;
         const remaining = prev.filter((_, idx) => idx !== index);
-        const reordered = [{ ...target, isPrimary: true }, ...remaining.map((item) => ({ ...item, isPrimary: false }))];
+        const reordered = [
+          { ...target, isPrimary: true },
+          ...remaining.map((item) => ({ ...item, isPrimary: false })),
+        ];
         setEditForm((f: any) => ({ ...f, imageUrl: reordered[0]!.url }));
         return reordered;
       });
@@ -918,7 +962,10 @@ export default function AdminProducts() {
         if (index < 0 || index >= prev.length) return prev;
         const target = prev[index]!;
         const remaining = prev.filter((_, idx) => idx !== index);
-        const reordered = [{ ...target, isPrimary: true }, ...remaining.map((item) => ({ ...item, isPrimary: false }))];
+        const reordered = [
+          { ...target, isPrimary: true },
+          ...remaining.map((item) => ({ ...item, isPrimary: false })),
+        ];
         setNewProduct((p: any) => ({ ...p, imageUrl: reordered[0]!.url }));
         return reordered;
       });
@@ -1067,7 +1114,7 @@ export default function AdminProducts() {
       const res = await createAdminProduct({
         ...newProduct,
         imageUrl: primaryUrl,
-        imageGallery: galleryUrls.length > 0 ? galleryUrls : (primaryUrl ? [primaryUrl] : []),
+        imageGallery: galleryUrls.length > 0 ? galleryUrls : primaryUrl ? [primaryUrl] : [],
         price: parseFloat(newProduct.price),
         stockQuantity: parseInt(newProduct.stockQuantity, 10) || 0,
         specificationFileName: specFile ? specFile.name : null,
@@ -1078,7 +1125,10 @@ export default function AdminProducts() {
 
       if (specFile && (res?.product?.id || res?.product?.slug || newProduct.slug)) {
         try {
-          await saveSpecificationFile(res?.product?.id || res?.product?.slug || newProduct.slug, specFile);
+          await saveSpecificationFile(
+            res?.product?.id || res?.product?.slug || newProduct.slug,
+            specFile,
+          );
         } catch {
           // Fallback handled gracefully
         }
@@ -1132,20 +1182,21 @@ export default function AdminProducts() {
       product.subcategory?.id ||
       product.categoryId ||
       product.category?.id ||
-      (categories[0]?.id || "");
+      categories[0]?.id ||
+      "";
     const firstVariant = product.variants?.[0] || {};
     const effectivePrice =
       firstVariant.price !== undefined && firstVariant.price !== null
         ? String(firstVariant.price)
         : product.price !== undefined && product.price !== null
-        ? String(product.price)
-        : "";
+          ? String(product.price)
+          : "";
     const effectiveStock =
       firstVariant.stockQuantity !== undefined && firstVariant.stockQuantity !== null
         ? String(firstVariant.stockQuantity)
         : product.stockQuantity !== undefined && product.stockQuantity !== null
-        ? String(product.stockQuantity)
-        : "50";
+          ? String(product.stockQuantity)
+          : "50";
 
     setEditForm({
       name: product.name || "",
@@ -1162,11 +1213,20 @@ export default function AdminProducts() {
       isActive: product.isActive !== false,
     });
     let initialGallery: ProductGalleryItem[] = [];
-    if (product.imageGallery && Array.isArray(product.imageGallery) && product.imageGallery.length > 0) {
+    if (
+      product.imageGallery &&
+      Array.isArray(product.imageGallery) &&
+      product.imageGallery.length > 0
+    ) {
       initialGallery = product.imageGallery.map((url: string, idx: number) => ({
         id: `img-edit-${idx}-${Date.now()}`,
         url,
-        name: idx === 0 ? (product.name ? `${product.name} (Primary)` : "Primary Image") : `Gallery Image ${idx + 1}`,
+        name:
+          idx === 0
+            ? product.name
+              ? `${product.name} (Primary)`
+              : "Primary Image"
+            : `Gallery Image ${idx + 1}`,
         isPrimary: idx === 0,
       }));
     } else if (product.imageUrl) {
@@ -1189,14 +1249,14 @@ export default function AdminProducts() {
       dimensions: v.dimensions || "",
       packSize: v.packSize || "",
       price: v.price !== null && v.price !== undefined ? String(v.price) : "",
-      stockQuantity: v.stockQuantity !== null && v.stockQuantity !== undefined ? String(v.stockQuantity) : "50",
+      stockQuantity:
+        v.stockQuantity !== null && v.stockQuantity !== undefined ? String(v.stockQuantity) : "50",
       inStock: v.inStock !== false,
     }));
     setEditVariants(initialVariants);
     setRemovedVariantIds([]);
     setEditModalMessage(null);
   };
-
 
   const handleEditSpecFileSelect = async (e: any) => {
     const file = e.target.files?.[0];
@@ -1257,7 +1317,9 @@ export default function AdminProducts() {
   };
 
   const handleViewEditSpecFile = () => {
-    const record = getSpecificationFile(editingProduct?.id) || getSpecificationFile(editForm.specificationFileName);
+    const record =
+      getSpecificationFile(editingProduct?.id) ||
+      getSpecificationFile(editForm.specificationFileName);
     openOrDownloadSpecFile(editForm.specificationFileName, record?.dataUrl);
   };
 
@@ -1337,7 +1399,8 @@ export default function AdminProducts() {
         tag: editForm.tag.trim() || null,
         description: editForm.description.trim() || null,
         imageUrl: primaryEditImage,
-        imageGallery: editGalleryUrls.length > 0 ? editGalleryUrls : (primaryEditImage ? [primaryEditImage] : []),
+        imageGallery:
+          editGalleryUrls.length > 0 ? editGalleryUrls : primaryEditImage ? [primaryEditImage] : [],
         hsnCode: editForm.hsnCode.trim() || null,
         specificationFileName: editForm.specificationFileName.trim() || null,
         isActive: editForm.isActive,
@@ -1358,8 +1421,14 @@ export default function AdminProducts() {
           name: v.name?.trim() || v.sku?.trim() || `Variant ${idx + 1}`,
           dimensions: v.dimensions?.trim() || undefined,
           packSize: v.packSize?.trim() || undefined,
-          price: v.price !== "" && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : null,
-          stockQuantity: v.stockQuantity !== "" && v.stockQuantity !== null && !isNaN(Number(v.stockQuantity)) ? parseInt(v.stockQuantity, 10) : 0,
+          price:
+            v.price !== "" && v.price !== null && !isNaN(Number(v.price))
+              ? parseFloat(v.price)
+              : null,
+          stockQuantity:
+            v.stockQuantity !== "" && v.stockQuantity !== null && !isNaN(Number(v.stockQuantity))
+              ? parseInt(v.stockQuantity, 10)
+              : 0,
           inStock: Number(v.stockQuantity) > 0,
         }));
         updatePayload.variants = mappedVariants;
@@ -1375,7 +1444,9 @@ export default function AdminProducts() {
         ...updatePayload,
         categoryId: selectedCatObj.id,
         category: { id: selectedCatObj.id, name: selectedCatObj.name, slug: selectedCatObj.slug },
-        subcategory: selectedSubObj ? { id: selectedSubObj.id, name: selectedSubObj.name, slug: selectedSubObj.slug } : null,
+        subcategory: selectedSubObj
+          ? { id: selectedSubObj.id, name: selectedSubObj.name, slug: selectedSubObj.slug }
+          : null,
       };
 
       setProducts((prev: any) =>
@@ -1387,7 +1458,9 @@ export default function AdminProducts() {
               return {
                 ...v,
                 ...(editForm.price !== "" ? { price: parseFloat(editForm.price) } : {}),
-                ...(editForm.stockQuantity !== "" ? { stockQuantity: parseInt(editForm.stockQuantity, 10) } : {}),
+                ...(editForm.stockQuantity !== ""
+                  ? { stockQuantity: parseInt(editForm.stockQuantity, 10) }
+                  : {}),
               };
             }
             return v;
@@ -1397,14 +1470,26 @@ export default function AdminProducts() {
             ...updated,
             ...updatePayload,
             imageUrl: primaryEditImage,
-            imageGallery: editGalleryUrls.length > 0 ? editGalleryUrls : (primaryEditImage ? [primaryEditImage] : []),
+            imageGallery:
+              editGalleryUrls.length > 0
+                ? editGalleryUrls
+                : primaryEditImage
+                  ? [primaryEditImage]
+                  : [],
             price: editForm.price !== "" ? parseFloat(editForm.price) : p.price,
-            stockQuantity: editForm.stockQuantity !== "" ? parseInt(editForm.stockQuantity, 10) : p.stockQuantity,
-            variants: mappedVariants && mappedVariants.length > 0 ? mappedVariants : (updatedVariants.length > 0 ? updatedVariants : p.variants),
+            stockQuantity:
+              editForm.stockQuantity !== ""
+                ? parseInt(editForm.stockQuantity, 10)
+                : p.stockQuantity,
+            variants:
+              mappedVariants && mappedVariants.length > 0
+                ? mappedVariants
+                : updatedVariants.length > 0
+                  ? updatedVariants
+                  : p.variants,
           };
-        })
+        }),
       );
-
 
       if (inspectingProduct?.id === editingProduct.id) {
         setInspectingProduct((prev: any) => ({
@@ -1412,7 +1497,10 @@ export default function AdminProducts() {
           ...updated,
           ...updatePayload,
           price: editForm.price !== "" ? parseFloat(editForm.price) : prev.price,
-          stockQuantity: editForm.stockQuantity !== "" ? parseInt(editForm.stockQuantity, 10) : prev.stockQuantity,
+          stockQuantity:
+            editForm.stockQuantity !== ""
+              ? parseInt(editForm.stockQuantity, 10)
+              : prev.stockQuantity,
         }));
       }
 
@@ -1441,7 +1529,9 @@ export default function AdminProducts() {
   const handleStartEditPrice = (product: any) => {
     setPricingProduct(product);
     const currentPrice = getProductMinPrice(product);
-    setNewPriceValue(currentPrice !== null && currentPrice !== undefined ? String(currentPrice) : "");
+    setNewPriceValue(
+      currentPrice !== null && currentPrice !== undefined ? String(currentPrice) : "",
+    );
     setPriceModalMessage(null);
   };
 
@@ -1479,14 +1569,16 @@ export default function AdminProducts() {
             };
           }
           return p;
-        })
+        }),
       );
 
       setPriceModalMessage({
         type: "success",
         text: `Selling price for "${pricingProduct.name}" successfully updated to ${formatINR(parsedPrice)}.`,
       });
-      toast.success(`Selling price for "${pricingProduct.name}" updated to ${formatINR(parsedPrice)}.`);
+      toast.success(
+        `Selling price for "${pricingProduct.name}" updated to ${formatINR(parsedPrice)}.`,
+      );
 
       setTimeout(() => {
         setPricingProduct(null);
@@ -1515,7 +1607,7 @@ export default function AdminProducts() {
     setNewProduct({
       name: `${product.name} (Copy)`,
       slug: newSlug,
-      categoryId: product.categoryId || (categories[0]?.id || ""),
+      categoryId: product.categoryId || categories[0]?.id || "",
       brand: product.brand || "VERTEX",
       hsnCode: product.hsnCode || "8542",
       tag: product.tag || "",
@@ -1527,7 +1619,11 @@ export default function AdminProducts() {
       stockQuantity: String(totalStock),
     });
     let clonedGallery: ProductGalleryItem[] = [];
-    if (product.imageGallery && Array.isArray(product.imageGallery) && product.imageGallery.length > 0) {
+    if (
+      product.imageGallery &&
+      Array.isArray(product.imageGallery) &&
+      product.imageGallery.length > 0
+    ) {
       clonedGallery = product.imageGallery.map((url: string, idx: number) => ({
         id: `img-clone-${idx}-${Date.now()}`,
         url,
@@ -1553,7 +1649,11 @@ export default function AdminProducts() {
 
   // Safe Product Deletion Handler
   const handleDeleteProduct = async (product: any) => {
-    if (!window.confirm(`Are you sure you want to delete "${product.name}"? This removes the product from the current catalog.`)) {
+    if (
+      !window.confirm(
+        `Are you sure you want to delete "${product.name}"? This removes the product from the current catalog.`,
+      )
+    ) {
       return;
     }
     try {
@@ -1589,7 +1689,9 @@ export default function AdminProducts() {
       for (const id of selectedProductIds) {
         await updateAdminProduct(id, { isActive: newActiveStatus });
       }
-      toast.success(`Updated status to ${newActiveStatus ? "Active" : "Inactive"} for ${selectedProductIds.size} products.`);
+      toast.success(
+        `Updated status to ${newActiveStatus ? "Active" : "Inactive"} for ${selectedProductIds.size} products.`,
+      );
       setSelectedProductIds(new Set());
       await loadProducts();
     } catch (err: any) {
@@ -1633,10 +1735,7 @@ export default function AdminProducts() {
   }, [products, columnSortField, columnSortDir]);
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() ||
-    selectedCategory ||
-    stockFilter !== "all" ||
-    selectedSort !== "newest"
+    searchQuery.trim() || selectedCategory || stockFilter !== "all" || selectedSort !== "newest",
   );
 
   const handleClearFilters = () => {
@@ -1657,7 +1756,9 @@ export default function AdminProducts() {
     }
     return true;
   });
-  const activeCategoriesCount = officialCategoriesList.length || (products.length ? new Set(products.map((p: any) => p.category?.id || p.categoryId)).size : 0);
+  const activeCategoriesCount =
+    officialCategoriesList.length ||
+    (products.length ? new Set(products.map((p: any) => p.category?.id || p.categoryId)).size : 0);
   const totalVariantsCount = products.reduce((acc, p) => acc + (p.variants?.length || 1), 0);
   const totalStockUnits = products.reduce((acc, p) => acc + getProductTotalStock(p), 0);
 
@@ -1673,7 +1774,14 @@ export default function AdminProducts() {
 
     return (
       <div className="adm-form-group" style={{ margin: "16px 0" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 4,
+          }}
+        >
           <label className="adm-label" htmlFor={fileInputId} style={{ marginBottom: 0 }}>
             Product Images &amp; Media Gallery
           </label>
@@ -1682,7 +1790,8 @@ export default function AdminProducts() {
           </span>
         </div>
         <div style={{ fontSize: "0.78rem", color: "var(--adm-text-secondary)", marginBottom: 10 }}>
-          Upload multiple product photographs, technical drawings, or packaging views. Supported formats: <strong>JPG, JPEG, PNG, WEBP</strong> (Max 5 MB per image).
+          Upload multiple product photographs, technical drawings, or packaging views. Supported
+          formats: <strong>JPG, JPEG, PNG, WEBP</strong> (Max 5 MB per image).
         </div>
 
         {/* Hidden Multiple-Image File Input */}
@@ -1755,7 +1864,10 @@ export default function AdminProducts() {
                 </span>
                 <span>&bull;</span>
                 <span style={{ fontSize: "0.78rem", color: "var(--adm-text-secondary)" }}>
-                  Primary: <strong style={{ color: "var(--adm-primary, #16A34A)" }}>{images[0]?.name || "Image 1"}</strong>
+                  Primary:{" "}
+                  <strong style={{ color: "var(--adm-primary, #16A34A)" }}>
+                    {images[0]?.name || "Image 1"}
+                  </strong>
                 </span>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -1807,14 +1919,8 @@ export default function AdminProducts() {
                           (e.target as any).style.display = "none";
                         }}
                       />
-                      {isPrimary && (
-                        <div className="adm-gallery-badge-primary">
-                          ★ Primary
-                        </div>
-                      )}
-                      <div className="adm-gallery-badge-pos">
-                        #{idx + 1}
-                      </div>
+                      {isPrimary && <div className="adm-gallery-badge-primary">★ Primary</div>}
+                      <div className="adm-gallery-badge-pos">#{idx + 1}</div>
                     </div>
 
                     {/* Metadata */}
@@ -1823,7 +1929,11 @@ export default function AdminProducts() {
                         {item.name}
                       </div>
                       <div className="adm-gallery-card-size">
-                        {item.size ? formatFileSize(item.size) : (isEdit && !item.file ? "Saved in catalog" : "Ready to save")}
+                        {item.size
+                          ? formatFileSize(item.size)
+                          : isEdit && !item.file
+                            ? "Saved in catalog"
+                            : "Ready to save"}
                         {isPrimary && " • Main View"}
                       </div>
                     </div>
@@ -1924,8 +2034,7 @@ export default function AdminProducts() {
           <div className="flex items-center justify-center">
             <Checkbox
               checked={
-                selectedProductIds.size === filteredProducts.length &&
-                filteredProducts.length > 0
+                selectedProductIds.size === filteredProducts.length && filteredProducts.length > 0
               }
               onCheckedChange={() => handleToggleSelectAll()}
               aria-label="Select all products"
@@ -1979,16 +2088,9 @@ export default function AdminProducts() {
               <div className="min-w-0">
                 <div className="font-medium text-foreground">{p.name}</div>
                 <div className="text-xs text-muted-foreground">
-                  <code className="font-mono">{p.slug}</code> •{" "}
-                  <span>{p.brand || "VERTEX"}</span>
+                  <code className="font-mono">{p.slug}</code> • <span>{p.brand || "VERTEX"}</span>
                 </div>
-                {p.isCustom && (
-                  <StatusBadge
-                    tone="info"
-                    label="CUSTOM ITEM"
-                    className="mt-1"
-                  />
-                )}
+                {p.isCustom && <StatusBadge tone="info" label="CUSTOM ITEM" className="mt-1" />}
               </div>
             </div>
           );
@@ -2026,9 +2128,7 @@ export default function AdminProducts() {
                 {p.category?.name || "Uncategorized"}
               </Badge>
               {p.subcategory?.name && (
-                <div className="text-xs text-muted-foreground">
-                  {p.subcategory.name}
-                </div>
+                <div className="text-xs text-muted-foreground">{p.subcategory.name}</div>
               )}
             </div>
           );
@@ -2042,12 +2142,8 @@ export default function AdminProducts() {
           const p = ctx.row.original;
           return (
             <div>
-              <div className="text-xs font-medium text-foreground">
-                HSN: {p.hsnCode || "8542"}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {p.unit || "Unit"}
-              </div>
+              <div className="text-xs font-medium text-foreground">HSN: {p.hsnCode || "8542"}</div>
+              <div className="text-xs text-muted-foreground">{p.unit || "Unit"}</div>
             </div>
           );
         },
@@ -2061,9 +2157,7 @@ export default function AdminProducts() {
           return minPrice !== null ? (
             <span className="whitespace-nowrap font-semibold tabular-nums text-primary">
               {formatINR(minPrice)}{" "}
-              <span className="text-xs font-normal text-muted-foreground">
-                / piece
-              </span>
+              <span className="text-xs font-normal text-muted-foreground">/ piece</span>
             </span>
           ) : (
             <StatusBadge tone="warning" label="Needs Pricing" />
@@ -2089,9 +2183,7 @@ export default function AdminProducts() {
                     : b.className.includes("warning")
                       ? "warning"
                       : "success";
-                  return (
-                    <StatusBadge key={idx} tone={tone} label={b.label} />
-                  );
+                  return <StatusBadge key={idx} tone={tone} label={b.label} />;
                 })}
               </div>
             </div>
@@ -2214,10 +2306,7 @@ export default function AdminProducts() {
               disabled={loading}
               title="Refresh products from database"
             >
-              <RefreshCw
-                className={cn("h-4 w-4", loading && "animate-spin")}
-                aria-hidden="true"
-              />
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
               <span>Refresh Catalog</span>
             </Button>
 
@@ -2312,9 +2401,9 @@ export default function AdminProducts() {
         <StatCard
           testId="kpi-catalog-stock"
           label="Total Inventory Units"
-          value={(
-            (catalogCounts as any).totalStockUnits || totalStockUnits
-          ).toLocaleString("en-IN")}
+          value={((catalogCounts as any).totalStockUnits || totalStockUnits).toLocaleString(
+            "en-IN",
+          )}
           hint="Units Across All Variant SKUs"
           icon={BarChart3}
         />
@@ -2411,9 +2500,7 @@ export default function AdminProducts() {
             >
               <option value="all">All Stock Levels</option>
               <option value="in_stock">In Stock (&gt;0 units)</option>
-              <option value="low_stock">
-                Low Stock (1–{lowStockThreshold} units)
-              </option>
+              <option value="low_stock">Low Stock (1–{lowStockThreshold} units)</option>
               <option value="out_of_stock">Out of Stock (0 units)</option>
             </select>
 
@@ -2479,11 +2566,7 @@ export default function AdminProducts() {
         skeletonRows={8}
         stickyHeader
         ariaLabel="Product catalog table"
-        emptyTitle={
-          hasActiveFilters
-            ? "No Matching Products Found"
-            : "No Products Found"
-        }
+        emptyTitle={hasActiveFilters ? "No Matching Products Found" : "No Products Found"}
         emptyDescription={
           hasActiveFilters
             ? "No products matched your active search query, category, or stock filter. Clear the filters to view the full catalog."
@@ -2547,10 +2630,7 @@ export default function AdminProducts() {
                         className="h-full w-full object-contain p-1"
                       />
                     ) : (
-                      <Package
-                        className="h-6 w-6 text-muted-foreground"
-                        aria-hidden="true"
-                      />
+                      <Package className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
@@ -2571,16 +2651,8 @@ export default function AdminProducts() {
                         {inspectingProduct.brand || "VERTEX"}
                       </Badge>
                       <StatusBadge
-                        tone={
-                          inspectingProduct.isActive === false
-                            ? "neutral"
-                            : "success"
-                        }
-                        label={
-                          inspectingProduct.isActive === false
-                            ? "Inactive"
-                            : "Active"
-                        }
+                        tone={inspectingProduct.isActive === false ? "neutral" : "success"}
+                        label={inspectingProduct.isActive === false ? "Inactive" : "Active"}
                       />
                       {(() => {
                         const badge = getStockBadge(
@@ -2593,13 +2665,7 @@ export default function AdminProducts() {
                             : b.className.includes("warning")
                               ? "warning"
                               : "success";
-                          return (
-                            <StatusBadge
-                              key={idx}
-                              tone={tone}
-                              label={b.label}
-                            />
-                          );
+                          return <StatusBadge key={idx} tone={tone} label={b.label} />;
                         });
                       })()}
                     </div>
@@ -2611,8 +2677,7 @@ export default function AdminProducts() {
                   const inspectPrice = getProductMinPrice(inspectingProduct);
                   const inspectStock = getProductTotalStock(inspectingProduct);
                   const inspectPrimarySku =
-                    inspectingProduct.variants?.[0]?.sku ||
-                    inspectingProduct.sku;
+                    inspectingProduct.variants?.[0]?.sku || inspectingProduct.sku;
                   const isComplete =
                     inspectPrice !== null &&
                     Boolean(inspectPrimarySku) &&
@@ -2623,19 +2688,12 @@ export default function AdminProducts() {
                     <section className="space-y-3 rounded-lg border border-border bg-card p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                          <BarChart3
-                            className="h-4 w-4 text-primary"
-                            aria-hidden="true"
-                          />
+                          <BarChart3 className="h-4 w-4 text-primary" aria-hidden="true" />
                           <span>Catalog Readiness &amp; Quality Audit</span>
                         </h3>
                         <StatusBadge
                           tone={isComplete ? "success" : "warning"}
-                          label={
-                            isComplete
-                              ? "All Data Verified"
-                              : "Needs Completion"
-                          }
+                          label={isComplete ? "All Data Verified" : "Needs Completion"}
                         />
                       </div>
 
@@ -2653,9 +2711,7 @@ export default function AdminProducts() {
                             />
                           )}
                           <div>
-                            <div className="font-semibold text-foreground">
-                              Pricing
-                            </div>
+                            <div className="font-semibold text-foreground">Pricing</div>
                             <div className="text-xs text-muted-foreground">
                               {inspectPrice !== null
                                 ? `${formatINR(inspectPrice)} / piece`
@@ -2677,13 +2733,9 @@ export default function AdminProducts() {
                             />
                           )}
                           <div>
-                            <div className="font-semibold text-foreground">
-                              SKU Code
-                            </div>
+                            <div className="font-semibold text-foreground">SKU Code</div>
                             <div className="text-xs text-muted-foreground">
-                              {inspectPrimarySku
-                                ? "SKU Configured & Verified"
-                                : "No SKU Assigned"}
+                              {inspectPrimarySku ? "SKU Configured & Verified" : "No SKU Assigned"}
                             </div>
                           </div>
                         </div>
@@ -2701,9 +2753,7 @@ export default function AdminProducts() {
                             />
                           )}
                           <div>
-                            <div className="font-semibold text-foreground">
-                              Spec Drawing
-                            </div>
+                            <div className="font-semibold text-foreground">Spec Drawing</div>
                             <div className="text-xs text-muted-foreground">
                               {inspectingProduct.specificationFileName
                                 ? "PDF/Drawing Attached"
@@ -2725,9 +2775,7 @@ export default function AdminProducts() {
                             />
                           )}
                           <div>
-                            <div className="font-semibold text-foreground">
-                              Stock Level
-                            </div>
+                            <div className="font-semibold text-foreground">Stock Level</div>
                             <div className="text-xs text-muted-foreground">
                               {inspectStock > 0
                                 ? `${inspectStock} pcs available`
@@ -2743,50 +2791,38 @@ export default function AdminProducts() {
                 {/* Technical Specifications */}
                 <section className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-4 text-sm sm:grid-cols-2">
                   <div>
-                    <div className="text-xs text-muted-foreground">
-                      Product ID (UUID)
-                    </div>
+                    <div className="text-xs text-muted-foreground">Product ID (UUID)</div>
                     <code className="mt-0.5 block break-all font-mono text-xs text-foreground">
                       {inspectingProduct.id}
                     </code>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">
-                      URL Slug
-                    </div>
+                    <div className="text-xs text-muted-foreground">URL Slug</div>
                     <code className="mt-0.5 block font-mono text-xs text-foreground">
                       {inspectingProduct.slug}
                     </code>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">
-                      Category &amp; Tag
-                    </div>
+                    <div className="text-xs text-muted-foreground">Category &amp; Tag</div>
                     <div className="mt-0.5 font-semibold text-foreground">
                       {inspectingProduct.category?.name || "General"}{" "}
                       {inspectingProduct.tag && `(${inspectingProduct.tag})`}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">
-                      Brand &amp; Manufacturer
-                    </div>
+                    <div className="text-xs text-muted-foreground">Brand &amp; Manufacturer</div>
                     <div className="mt-0.5 font-semibold text-foreground">
                       {inspectingProduct.brand || "VERTEX"}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">
-                      HSN Classification
-                    </div>
+                    <div className="text-xs text-muted-foreground">HSN Classification</div>
                     <div className="mt-0.5 font-semibold text-foreground">
                       HSN: {inspectingProduct.hsnCode || "8542"}
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">
-                      Starting Price
-                    </div>
+                    <div className="text-xs text-muted-foreground">Starting Price</div>
                     <div className="mt-0.5 font-semibold tabular-nums text-primary">
                       {getProductMinPrice(inspectingProduct) !== null
                         ? `${formatINR(getProductMinPrice(inspectingProduct))} / piece`
@@ -2812,13 +2848,8 @@ export default function AdminProducts() {
                       Technical Specification Sheet
                     </div>
                     <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted/40 px-3.5 py-2.5">
-                      {inspectingProduct.specificationFileName.endsWith(
-                        ".pdf",
-                      ) ? (
-                        <FileText
-                          className="h-5 w-5 shrink-0 text-primary"
-                          aria-hidden="true"
-                        />
+                      {inspectingProduct.specificationFileName.endsWith(".pdf") ? (
+                        <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                       ) : (
                         <FileSpreadsheet
                           className="h-5 w-5 shrink-0 text-primary"
@@ -2831,10 +2862,7 @@ export default function AdminProducts() {
                         </strong>
                         {inspectingProduct.specificationFileSize && (
                           <span className="text-xs text-muted-foreground">
-                            Size:{" "}
-                            {formatFileSize(
-                              inspectingProduct.specificationFileSize,
-                            )}
+                            Size: {formatFileSize(inspectingProduct.specificationFileSize)}
                           </span>
                         )}
                       </div>
@@ -2845,9 +2873,7 @@ export default function AdminProducts() {
                         onClick={() => {
                           const record =
                             getSpecificationFile(inspectingProduct.id) ||
-                            getSpecificationFile(
-                              inspectingProduct.specificationFileName,
-                            );
+                            getSpecificationFile(inspectingProduct.specificationFileName);
                           openOrDownloadSpecFile(
                             inspectingProduct.specificationFileName,
                             record?.dataUrl,
@@ -2871,15 +2897,21 @@ export default function AdminProducts() {
                     <table className="w-full border-collapse text-left text-sm">
                       <thead className="border-b border-border bg-muted/60 text-xs uppercase text-muted-foreground">
                         <tr>
-                          <th scope="col" className="px-3 py-2 font-semibold">SKU</th>
+                          <th scope="col" className="px-3 py-2 font-semibold">
+                            SKU
+                          </th>
                           <th scope="col" className="px-3 py-2 font-semibold">
                             Variant Name / Pack
                           </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">Price</th>
+                          <th scope="col" className="px-3 py-2 font-semibold">
+                            Price
+                          </th>
                           <th scope="col" className="px-3 py-2 font-semibold">
                             Available Units
                           </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">Status</th>
+                          <th scope="col" className="px-3 py-2 font-semibold">
+                            Status
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
@@ -2892,9 +2924,7 @@ export default function AdminProducts() {
                               {v.name || v.packSize || "Standard"}
                               {v.dimensions && ` (${v.dimensions})`}
                             </td>
-                            <td className="px-3 py-2 tabular-nums">
-                              {formatINR(v.price)}
-                            </td>
+                            <td className="px-3 py-2 tabular-nums">{formatINR(v.price)}</td>
                             <td className="px-3 py-2 font-semibold tabular-nums">
                               {v.stockQuantity} pcs
                             </td>
@@ -2925,11 +2955,7 @@ export default function AdminProducts() {
               </div>
 
               <SheetFooter className="border-t border-border px-6 py-3 sm:justify-between">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setInspectingProduct(null)}
-                >
+                <Button type="button" variant="outline" onClick={() => setInspectingProduct(null)}>
                   Close
                 </Button>
                 <Button
@@ -2949,10 +2975,12 @@ export default function AdminProducts() {
         </SheetContent>
       </Sheet>
 
-      
       {/* CSV Import Modal */}
       {isImportModalOpen && (
-        <div className="adm-modal-backdrop" onClick={() => !isSubmittingImport && setIsImportModalOpen(false)}>
+        <div
+          className="adm-modal-backdrop"
+          onClick={() => !isSubmittingImport && setIsImportModalOpen(false)}
+        >
           <div
             className="adm-modal"
             style={{ maxWidth: 840, maxHeight: "90vh", display: "flex", flexDirection: "column" }}
@@ -2961,7 +2989,11 @@ export default function AdminProducts() {
             aria-labelledby="csv-import-modal-title"
           >
             <div className="adm-modal-header">
-              <h2 id="csv-import-modal-title" className="adm-modal-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <h2
+                id="csv-import-modal-title"
+                className="adm-modal-title"
+                style={{ display: "flex", alignItems: "center", gap: 8 }}
+              >
                 <Upload className="h-4 w-4 text-primary" aria-hidden="true" />
                 <span>Bulk Product Catalog CSV Import</span>
               </h2>
@@ -2982,7 +3014,9 @@ export default function AdminProducts() {
                 <div style={{ flex: 1 }}>
                   <strong>Bulk Catalog Import Specifications:</strong>
                   <div style={{ fontSize: "0.82rem", marginTop: 4 }}>
-                    Required columns: <code>name</code>, <code>sku</code>, <code>price</code>, <code>stock</code>. Optional: <code>category</code>, <code>subcategory</code>, <code>mrp</code>, <code>hsnCode</code>, <code>unit</code>.
+                    Required columns: <code>name</code>, <code>sku</code>, <code>price</code>,{" "}
+                    <code>stock</code>. Optional: <code>category</code>, <code>subcategory</code>,{" "}
+                    <code>mrp</code>, <code>hsnCode</code>, <code>unit</code>.
                   </div>
                 </div>
                 <button
@@ -2997,7 +3031,16 @@ export default function AdminProducts() {
               </div>
 
               {/* Upload Input */}
-              <div style={{ padding: "20px", border: "2px dashed var(--adm-border)", borderRadius: "8px", textAlign: "center", marginBottom: 20, background: "var(--adm-surface-alt)" }}>
+              <div
+                style={{
+                  padding: "20px",
+                  border: "2px dashed var(--adm-border)",
+                  borderRadius: "8px",
+                  textAlign: "center",
+                  marginBottom: 20,
+                  background: "var(--adm-surface-alt)",
+                }}
+              >
                 <input
                   type="file"
                   id="csv-file-input"
@@ -3009,14 +3052,23 @@ export default function AdminProducts() {
                 <label
                   htmlFor="csv-file-input"
                   className="adm-btn adm-btn-primary"
-                  style={{ cursor: isSubmittingImport ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}
+                  style={{
+                    cursor: isSubmittingImport ? "not-allowed" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
                 >
                   <Upload className="h-4 w-4" aria-hidden="true" />
                   <span>Select CSV File to Upload</span>
                 </label>
-                <div style={{ marginTop: 8, fontSize: "0.85rem", color: "var(--adm-text-secondary)" }}>
+                <div
+                  style={{ marginTop: 8, fontSize: "0.85rem", color: "var(--adm-text-secondary)" }}
+                >
                   {importFileName ? (
-                    <span>Selected: <strong>{importFileName}</strong></span>
+                    <span>
+                      Selected: <strong>{importFileName}</strong>
+                    </span>
                   ) : (
                     <span>or drag and drop your prepared CSV file here</span>
                   )}
@@ -3040,11 +3092,17 @@ export default function AdminProducts() {
 
               {/* Import Results if Executed */}
               {importResult && (
-                <div className={`adm-notice-banner ${importResult.success ? "adm-notice-success" : "adm-notice-danger"}`} style={{ marginBottom: 16 }}>
+                <div
+                  className={`adm-notice-banner ${importResult.success ? "adm-notice-success" : "adm-notice-danger"}`}
+                  style={{ marginBottom: 16 }}
+                >
                   {importResult.success ? (
                     <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+                    <AlertTriangle
+                      className="h-4 w-4 shrink-0 text-destructive"
+                      aria-hidden="true"
+                    />
                   )}
                   <div>
                     <strong>{importResult.message}</strong>
@@ -3072,7 +3130,10 @@ export default function AdminProducts() {
                     <div className="adm-customer-kpi-card">
                       <div className="adm-customer-kpi-info">
                         <span className="adm-customer-kpi-label">Valid Records</span>
-                        <span className="adm-customer-kpi-val" style={{ color: "var(--adm-success, #16a34a)" }}>
+                        <span
+                          className="adm-customer-kpi-val"
+                          style={{ color: "var(--adm-success, #16a34a)" }}
+                        >
                           {importValidation.validRows.length}
                         </span>
                       </div>
@@ -3080,7 +3141,10 @@ export default function AdminProducts() {
                     <div className="adm-customer-kpi-card">
                       <div className="adm-customer-kpi-info">
                         <span className="adm-customer-kpi-label">Existing SKU Matches</span>
-                        <span className="adm-customer-kpi-val" style={{ color: "var(--adm-warning, #ea580c)" }}>
+                        <span
+                          className="adm-customer-kpi-val"
+                          style={{ color: "var(--adm-warning, #ea580c)" }}
+                        >
                           {importValidation.duplicateSkuRows.length}
                         </span>
                       </div>
@@ -3088,7 +3152,10 @@ export default function AdminProducts() {
                     <div className="adm-customer-kpi-card">
                       <div className="adm-customer-kpi-info">
                         <span className="adm-customer-kpi-label">Invalid Rows</span>
-                        <span className="adm-customer-kpi-val" style={{ color: "var(--adm-danger, #ef4444)" }}>
+                        <span
+                          className="adm-customer-kpi-val"
+                          style={{ color: "var(--adm-danger, #ef4444)" }}
+                        >
                           {importValidation.invalidRows.length}
                         </span>
                       </div>
@@ -3097,13 +3164,49 @@ export default function AdminProducts() {
 
                   {/* Duplicate Handling Strategy */}
                   {importValidation.duplicateSkuRows.length > 0 && (
-                    <div style={{ padding: "14px", background: "var(--adm-surface-alt)", border: "1px solid var(--adm-border)", borderRadius: "6px", marginBottom: 16 }}>
-                      <strong style={{ fontSize: "0.88rem", display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-                        <span>{importValidation.duplicateSkuRows.length} SKU(s) match existing products in your catalog:</span>
+                    <div
+                      style={{
+                        padding: "14px",
+                        background: "var(--adm-surface-alt)",
+                        border: "1px solid var(--adm-border)",
+                        borderRadius: "6px",
+                        marginBottom: 16,
+                      }}
+                    >
+                      <strong
+                        style={{
+                          fontSize: "0.88rem",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                          marginBottom: 8,
+                        }}
+                      >
+                        <AlertTriangle
+                          className="h-4 w-4 shrink-0 text-amber-600"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {importValidation.duplicateSkuRows.length} SKU(s) match existing products
+                          in your catalog:
+                        </span>
                       </strong>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "0.85rem" }}>
-                        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                          fontSize: "0.85rem",
+                        }}
+                      >
+                        <label
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            cursor: "pointer",
+                          }}
+                        >
                           <input
                             type="radio"
                             name="import-strategy"
@@ -3111,9 +3214,19 @@ export default function AdminProducts() {
                             checked={importStrategy === "skip"}
                             onChange={() => setImportStrategy("skip")}
                           />
-                          <span><strong>Skip duplicate SKUs</strong> (Preserve current catalog records and variant pricing)</span>
+                          <span>
+                            <strong>Skip duplicate SKUs</strong> (Preserve current catalog records
+                            and variant pricing)
+                          </span>
                         </label>
-                        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                        <label
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            cursor: "pointer",
+                          }}
+                        >
                           <input
                             type="radio"
                             name="import-strategy"
@@ -3121,7 +3234,10 @@ export default function AdminProducts() {
                             checked={importStrategy === "update"}
                             onChange={() => setImportStrategy("update")}
                           />
-                          <span><strong>Update existing products</strong> (Update prices and stock quantities for matching SKUs)</span>
+                          <span>
+                            <strong>Update existing products</strong> (Update prices and stock
+                            quantities for matching SKUs)
+                          </span>
                         </label>
                       </div>
                     </div>
@@ -3147,7 +3263,10 @@ export default function AdminProducts() {
 
                   {/* Table View */}
                   {importActiveTab === "valid" ? (
-                    <div className="adm-table-container" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                    <div
+                      className="adm-table-container"
+                      style={{ maxHeight: "240px", overflowY: "auto" }}
+                    >
                       <table className="adm-table" aria-label="Valid import records">
                         <thead>
                           <tr>
@@ -3164,14 +3283,20 @@ export default function AdminProducts() {
                           {importValidation.validRows.map((r) => (
                             <tr key={r.rowNumber}>
                               <td>{r.rowNumber}</td>
-                              <td><strong>{r.data.name}</strong></td>
-                              <td><code>{r.data.sku}</code></td>
+                              <td>
+                                <strong>{r.data.name}</strong>
+                              </td>
+                              <td>
+                                <code>{r.data.sku}</code>
+                              </td>
                               <td>{r.data.category}</td>
                               <td>₹{r.data.price}</td>
                               <td>{r.data.stock} units</td>
                               <td>
                                 {r.isDuplicateSku ? (
-                                  <span className={`adm-badge ${importStrategy === "update" ? "adm-badge-warning" : "adm-badge-neutral"}`}>
+                                  <span
+                                    className={`adm-badge ${importStrategy === "update" ? "adm-badge-warning" : "adm-badge-neutral"}`}
+                                  >
                                     {importStrategy === "update" ? "Will Update" : "Will Skip"}
                                   </span>
                                 ) : (
@@ -3184,9 +3309,18 @@ export default function AdminProducts() {
                       </table>
                     </div>
                   ) : (
-                    <div className="adm-table-container" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                    <div
+                      className="adm-table-container"
+                      style={{ maxHeight: "240px", overflowY: "auto" }}
+                    >
                       {importValidation.invalidRows.length === 0 ? (
-                        <div style={{ padding: "20px", textAlign: "center", color: "var(--adm-text-muted)" }}>
+                        <div
+                          style={{
+                            padding: "20px",
+                            textAlign: "center",
+                            color: "var(--adm-text-muted)",
+                          }}
+                        >
                           Zero invalid rows found! All rows passed schema validation.
                         </div>
                       ) : (
@@ -3204,10 +3338,18 @@ export default function AdminProducts() {
                                 <td>{r.rowNumber}</td>
                                 <td>
                                   <strong>{r.data.name || "(missing name)"}</strong>
-                                  <div><code>{r.data.sku || "(missing sku)"}</code></div>
+                                  <div>
+                                    <code>{r.data.sku || "(missing sku)"}</code>
+                                  </div>
                                 </td>
                                 <td>
-                                  <ul style={{ margin: 0, paddingLeft: 16, color: "var(--adm-danger)" }}>
+                                  <ul
+                                    style={{
+                                      margin: 0,
+                                      paddingLeft: 16,
+                                      color: "var(--adm-danger)",
+                                    }}
+                                  >
                                     {r.errors.map((err, eIdx) => (
                                       <li key={eIdx}>{err}</li>
                                     ))}
@@ -3224,7 +3366,10 @@ export default function AdminProducts() {
               )}
             </div>
 
-            <div className="adm-modal-footer" style={{ display: "flex", justifyContent: "space-between", padding: "16px 20px" }}>
+            <div
+              className="adm-modal-footer"
+              style={{ display: "flex", justifyContent: "space-between", padding: "16px 20px" }}
+            >
               <button
                 type="button"
                 className="adm-btn adm-btn-secondary"
@@ -3239,9 +3384,7 @@ export default function AdminProducts() {
                 className="adm-btn adm-btn-primary"
                 onClick={handleExecuteImport}
                 disabled={
-                  isSubmittingImport ||
-                  !importValidation ||
-                  importValidation.validRows.length === 0
+                  isSubmittingImport || !importValidation || importValidation.validRows.length === 0
                 }
                 data-testid="confirm-csv-import-btn"
               >
@@ -3281,10 +3424,9 @@ export default function AdminProducts() {
               <div className="adm-modal-body">
                 {modalMessage && (
                   <div
-                    className={`adm-notice-banner ${modalMessage.type === "success"
-                        ? "adm-notice-info"
-                        : "adm-notice-warning"
-                      }`}
+                    className={`adm-notice-banner ${
+                      modalMessage.type === "success" ? "adm-notice-info" : "adm-notice-warning"
+                    }`}
                     role="alert"
                   >
                     <span className="adm-notice-icon">
@@ -3338,7 +3480,9 @@ export default function AdminProducts() {
                       className="adm-select"
                       style={{ width: "100%" }}
                       value={newProduct.categoryId}
-                      onChange={(e: any) => setNewProduct({ ...newProduct, categoryId: e.target.value })}
+                      onChange={(e: any) =>
+                        setNewProduct({ ...newProduct, categoryId: e.target.value })
+                      }
                       required
                     >
                       {categories.map((c) => (
@@ -3378,7 +3522,9 @@ export default function AdminProducts() {
                       className="adm-input"
                       placeholder="8542 / 7318"
                       value={newProduct.hsnCode}
-                      onChange={(e: any) => setNewProduct({ ...newProduct, hsnCode: e.target.value })}
+                      onChange={(e: any) =>
+                        setNewProduct({ ...newProduct, hsnCode: e.target.value })
+                      }
                     />
                   </div>
                 </div>
@@ -3393,7 +3539,9 @@ export default function AdminProducts() {
                     rows={2}
                     placeholder="Provide hardware specifications, pinout features, or bolt specs..."
                     value={newProduct.description}
-                    onChange={(e: any) => setNewProduct({ ...newProduct, description: e.target.value })}
+                    onChange={(e: any) =>
+                      setNewProduct({ ...newProduct, description: e.target.value })
+                    }
                   />
                 </div>
 
@@ -3405,23 +3553,42 @@ export default function AdminProducts() {
                   <label className="adm-label" htmlFor="prod-spec-file">
                     Product Specification File
                   </label>
-                  <div style={{ fontSize: "0.78rem", color: "var(--adm-text-secondary)", marginBottom: 8 }}>
-                    Attach technical datasheet, mechanical drawing (DIN/ISO), thread pitch chart, or Excel/CSV specifications table.
+                  <div
+                    style={{
+                      fontSize: "0.78rem",
+                      color: "var(--adm-text-secondary)",
+                      marginBottom: 8,
+                    }}
+                  >
+                    Attach technical datasheet, mechanical drawing (DIN/ISO), thread pitch chart, or
+                    Excel/CSV specifications table.
                   </div>
 
                   {/* Contextual Hint for Fasteners & Hardware Category */}
                   {Boolean(
-                    categories.find((c) => c.id === newProduct.categoryId)?.name?.toLowerCase().includes("fastener") ||
-                    categories.find((c) => c.id === newProduct.categoryId)?.name?.toLowerCase().includes("screw") ||
-                    categories.find((c) => c.id === newProduct.categoryId)?.slug?.toLowerCase().includes("fastener")
+                    categories
+                      .find((c) => c.id === newProduct.categoryId)
+                      ?.name?.toLowerCase()
+                      .includes("fastener") ||
+                    categories
+                      .find((c) => c.id === newProduct.categoryId)
+                      ?.name?.toLowerCase()
+                      .includes("screw") ||
+                    categories
+                      .find((c) => c.id === newProduct.categoryId)
+                      ?.slug?.toLowerCase()
+                      .includes("fastener"),
                   ) && (
-                      <div className="adm-fastener-hint-banner" role="status">
-                        <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                        <div>
-                          <strong>Recommended for Fasteners &amp; Hardware:</strong> Upload standard DIN/ISO drawings (e.g. DIN 933, ISO 4017), thread pitch schedules (M2–M20), tensile proof load charts (Grade 8.8/10.9), or dimensional inspection sheets.
-                        </div>
+                    <div className="adm-fastener-hint-banner" role="status">
+                      <Wrench className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                      <div>
+                        <strong>Recommended for Fasteners &amp; Hardware:</strong> Upload standard
+                        DIN/ISO drawings (e.g. DIN 933, ISO 4017), thread pitch schedules (M2–M20),
+                        tensile proof load charts (Grade 8.8/10.9), or dimensional inspection
+                        sheets.
                       </div>
-                    )}
+                    </div>
+                  )}
 
                   {/* Hidden File Input */}
                   <input
@@ -3450,12 +3617,27 @@ export default function AdminProducts() {
                       aria-label="Click to select specification file"
                     >
                       <div style={{ display: "flex", justifyContent: "center", marginBottom: 6 }}>
-                        <FileSpreadsheet className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
+                        <FileSpreadsheet
+                          className="h-7 w-7 text-muted-foreground"
+                          aria-hidden="true"
+                        />
                       </div>
-                      <div style={{ fontWeight: 600, fontSize: "0.9rem", color: "var(--adm-text-primary)" }}>
+                      <div
+                        style={{
+                          fontWeight: 600,
+                          fontSize: "0.9rem",
+                          color: "var(--adm-text-primary)",
+                        }}
+                      >
                         Choose Product Specification File
                       </div>
-                      <div style={{ fontSize: "0.76rem", color: "var(--adm-text-secondary)", marginTop: 4 }}>
+                      <div
+                        style={{
+                          fontSize: "0.76rem",
+                          color: "var(--adm-text-secondary)",
+                          marginTop: 4,
+                        }}
+                      >
                         Supported formats: <strong>PDF, XLSX, XLS, CSV</strong> (Max 10 MB)
                       </div>
                       <button
@@ -3479,7 +3661,10 @@ export default function AdminProducts() {
                             {specFile.name.endsWith(".pdf") ? (
                               <FileText className="h-6 w-6 text-primary" aria-hidden="true" />
                             ) : (
-                              <FileSpreadsheet className="h-6 w-6 text-primary" aria-hidden="true" />
+                              <FileSpreadsheet
+                                className="h-6 w-6 text-primary"
+                                aria-hidden="true"
+                              />
                             )}
                           </span>
                           <div>
@@ -3493,9 +3678,18 @@ export default function AdminProducts() {
                             >
                               {specFile.name}
                             </div>
-                            <div style={{ fontSize: "0.76rem", color: "var(--adm-text-secondary)", marginTop: 2 }}>
+                            <div
+                              style={{
+                                fontSize: "0.76rem",
+                                color: "var(--adm-text-secondary)",
+                                marginTop: 2,
+                              }}
+                            >
                               {formatFileSize(specFile.size)} &bull;{" "}
-                              <span className="adm-badge adm-badge-success" style={{ fontSize: "0.68rem", padding: "1px 6px" }}>
+                              <span
+                                className="adm-badge adm-badge-success"
+                                style={{ fontSize: "0.68rem", padding: "1px 6px" }}
+                              >
                                 Validated Specification
                               </span>
                             </div>
@@ -3524,9 +3718,17 @@ export default function AdminProducts() {
                       {extractedDimensions && (
                         <div className="adm-spec-suggestion-banner" role="status">
                           <div>
-                            <strong>Detected Fastener Dimension:</strong> <code>{extractedDimensions}</code>
-                            <div style={{ fontSize: "0.74rem", color: "var(--adm-text-secondary)", marginTop: 2 }}>
-                              Extracted from file name. Confirm to apply to primary part number/specifications.
+                            <strong>Detected Fastener Dimension:</strong>{" "}
+                            <code>{extractedDimensions}</code>
+                            <div
+                              style={{
+                                fontSize: "0.74rem",
+                                color: "var(--adm-text-secondary)",
+                                marginTop: 2,
+                              }}
+                            >
+                              Extracted from file name. Confirm to apply to primary part
+                              number/specifications.
                             </div>
                           </div>
                           <button
@@ -3546,7 +3748,9 @@ export default function AdminProducts() {
                       >
                         <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
                         <div>
-                          <strong>Storage Notice:</strong> Specification file validated in client memory. Persistent binary storage requires backend S3/Blob storage configuration. Metadata will be staged with product registration.
+                          <strong>Storage Notice:</strong> Specification file validated in client
+                          memory. Persistent binary storage requires backend S3/Blob storage
+                          configuration. Metadata will be staged with product registration.
                         </div>
                       </div>
                     </div>
@@ -3559,7 +3763,10 @@ export default function AdminProducts() {
                       style={{ marginTop: 10, padding: "8px 12px", fontSize: "0.82rem" }}
                       role="alert"
                     >
-                      <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+                      <AlertTriangle
+                        className="h-4 w-4 shrink-0 text-destructive"
+                        aria-hidden="true"
+                      />
                       <div style={{ flex: 1 }}>{specFileError}</div>
                       <button
                         type="button"
@@ -3572,7 +3779,13 @@ export default function AdminProducts() {
                   )}
                 </div>
 
-                <h4 style={{ margin: "16px 0 10px", fontSize: "0.95rem", color: "var(--adm-text-primary)" }}>
+                <h4
+                  style={{
+                    margin: "16px 0 10px",
+                    fontSize: "0.95rem",
+                    color: "var(--adm-text-primary)",
+                  }}
+                >
                   Primary Variant &amp; Inventory Specifications
                 </h4>
 
@@ -3601,7 +3814,9 @@ export default function AdminProducts() {
                       className="adm-input"
                       placeholder="ABX00053"
                       value={newProduct.partNumber}
-                      onChange={(e: any) => setNewProduct({ ...newProduct, partNumber: e.target.value })}
+                      onChange={(e: any) =>
+                        setNewProduct({ ...newProduct, partNumber: e.target.value })
+                      }
                     />
                   </div>
                 </div>
@@ -3633,7 +3848,9 @@ export default function AdminProducts() {
                       min="0"
                       className="adm-input"
                       value={newProduct.stockQuantity}
-                      onChange={(e: any) => setNewProduct({ ...newProduct, stockQuantity: e.target.value })}
+                      onChange={(e: any) =>
+                        setNewProduct({ ...newProduct, stockQuantity: e.target.value })
+                      }
                       required
                     />
                   </div>
@@ -3668,7 +3885,10 @@ export default function AdminProducts() {
 
       {/* Edit Product & Category Modal */}
       {editingProduct && (
-        <div className="adm-modal-backdrop" onClick={() => !editModalSubmitting && setEditingProduct(null)}>
+        <div
+          className="adm-modal-backdrop"
+          onClick={() => !editModalSubmitting && setEditingProduct(null)}
+        >
           <div
             className="adm-modal"
             style={{ maxWidth: 680, display: "flex", flexDirection: "column", maxHeight: "90vh" }}
@@ -3690,8 +3910,14 @@ export default function AdminProducts() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditProduct} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-              <div className="adm-modal-body" style={{ flex: 1, overflowY: "auto", padding: "16px 20px" }}>
+            <form
+              onSubmit={handleSaveEditProduct}
+              style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
+            >
+              <div
+                className="adm-modal-body"
+                style={{ flex: 1, overflowY: "auto", padding: "16px 20px" }}
+              >
                 {editModalMessage && (
                   <div
                     role="alert"
@@ -3751,7 +3977,9 @@ export default function AdminProducts() {
                       className="adm-select"
                       style={{ width: "100%" }}
                       value={editForm.categoryId}
-                      onChange={(e: any) => setEditForm({ ...editForm, categoryId: e.target.value })}
+                      onChange={(e: any) =>
+                        setEditForm({ ...editForm, categoryId: e.target.value })
+                      }
                       required
                       data-testid="edit-prod-category-select"
                     >
@@ -3805,7 +4033,9 @@ export default function AdminProducts() {
                       className="adm-select"
                       style={{ width: "100%" }}
                       value={editForm.isActive ? "true" : "false"}
-                      onChange={(e: any) => setEditForm({ ...editForm, isActive: e.target.value === "true" })}
+                      onChange={(e: any) =>
+                        setEditForm({ ...editForm, isActive: e.target.value === "true" })
+                      }
                     >
                       <option value="true">Active (Visible to Customers)</option>
                       <option value="false">Inactive (Hidden from Customer Catalog)</option>
@@ -3842,7 +4072,9 @@ export default function AdminProducts() {
                       min="0"
                       className="adm-input"
                       value={editForm.stockQuantity}
-                      onChange={(e: any) => setEditForm({ ...editForm, stockQuantity: e.target.value })}
+                      onChange={(e: any) =>
+                        setEditForm({ ...editForm, stockQuantity: e.target.value })
+                      }
                       placeholder="e.g. 500"
                       data-testid="edit-prod-stock-input"
                     />
@@ -3880,7 +4112,9 @@ export default function AdminProducts() {
                       className="adm-input"
                       placeholder="e.g. DIN912-Spec-Sheet.pdf"
                       value={editForm.specificationFileName}
-                      onChange={(e: any) => setEditForm({ ...editForm, specificationFileName: e.target.value })}
+                      onChange={(e: any) =>
+                        setEditForm({ ...editForm, specificationFileName: e.target.value })
+                      }
                     />
                     <input
                       type="file"
@@ -3904,12 +4138,22 @@ export default function AdminProducts() {
                           gap: 10,
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            overflow: "hidden",
+                          }}
+                        >
                           <span style={{ display: "inline-flex", alignItems: "center" }}>
                             {editForm.specificationFileName.endsWith(".pdf") ? (
                               <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
                             ) : (
-                              <FileSpreadsheet className="h-4 w-4 text-primary" aria-hidden="true" />
+                              <FileSpreadsheet
+                                className="h-4 w-4 text-primary"
+                                aria-hidden="true"
+                              />
                             )}
                           </span>
                           <span
@@ -3968,15 +4212,28 @@ export default function AdminProducts() {
                         <button
                           type="button"
                           className="adm-btn adm-btn-secondary"
-                          style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6 }}
+                          style={{
+                            fontSize: 12,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                          }}
                           onClick={() => editFileInputRef.current?.click()}
                           data-testid="upload-edit-spec-btn"
                         >
                           <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Upload PDF / Datasheet File</span>
                         </button>
-                        <small style={{ fontSize: 11, color: "var(--adm-text-muted, #64748b)", display: "block", marginTop: 4 }}>
-                          Supports PDF, Excel (.xlsx/.xls), and CSV (Max 10 MB). Stored persistently.
+                        <small
+                          style={{
+                            fontSize: 11,
+                            color: "var(--adm-text-muted, #64748b)",
+                            display: "block",
+                            marginTop: 4,
+                          }}
+                        >
+                          Supports PDF, Excel (.xlsx/.xls), and CSV (Max 10 MB). Stored
+                          persistently.
                         </small>
                       </div>
                     )}
@@ -3999,7 +4256,14 @@ export default function AdminProducts() {
 
                 {/* Product Variants & Dimensions Section */}
                 <div className="adm-form-group" style={{ marginTop: 16 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 8,
+                    }}
+                  >
                     <label className="adm-label" style={{ margin: 0 }}>
                       Product Variants, SKUs & Dimensions ({editVariants.length})
                     </label>
@@ -4050,18 +4314,39 @@ export default function AdminProducts() {
                     >
                       <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
                         <thead>
-                          <tr style={{ textAlign: "left", color: "var(--adm-text-muted, #64748b)", borderBottom: "1px solid var(--adm-border, #e2e8f0)" }}>
-                            <th scope="col" style={{ padding: "4px 6px" }}>SKU</th>
-                            <th scope="col" style={{ padding: "4px 6px" }}>Dimensions</th>
-                            <th scope="col" style={{ padding: "4px 6px" }}>Pack Size</th>
-                            <th scope="col" style={{ padding: "4px 6px", width: 70 }}>Price (₹)</th>
-                            <th scope="col" style={{ padding: "4px 6px", width: 65 }}>Stock</th>
-                            <th scope="col" style={{ padding: "4px 6px", width: 30 }}><span className="sr-only">Remove</span></th>
+                          <tr
+                            style={{
+                              textAlign: "left",
+                              color: "var(--adm-text-muted, #64748b)",
+                              borderBottom: "1px solid var(--adm-border, #e2e8f0)",
+                            }}
+                          >
+                            <th scope="col" style={{ padding: "4px 6px" }}>
+                              SKU
+                            </th>
+                            <th scope="col" style={{ padding: "4px 6px" }}>
+                              Dimensions
+                            </th>
+                            <th scope="col" style={{ padding: "4px 6px" }}>
+                              Pack Size
+                            </th>
+                            <th scope="col" style={{ padding: "4px 6px", width: 70 }}>
+                              Price (₹)
+                            </th>
+                            <th scope="col" style={{ padding: "4px 6px", width: 65 }}>
+                              Stock
+                            </th>
+                            <th scope="col" style={{ padding: "4px 6px", width: 30 }}>
+                              <span className="sr-only">Remove</span>
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
                           {editVariants.map((v, vIdx) => (
-                            <tr key={v.id || vIdx} style={{ borderBottom: "1px solid var(--adm-border, #f1f5f9)" }}>
+                            <tr
+                              key={v.id || vIdx}
+                              style={{ borderBottom: "1px solid var(--adm-border, #f1f5f9)" }}
+                            >
                               <td style={{ padding: "4px 6px" }}>
                                 <input
                                   type="text"
@@ -4140,7 +4425,10 @@ export default function AdminProducts() {
                                     type="button"
                                     onClick={() => {
                                       const removed = editVariants[vIdx];
-                                      if (removed?.id && !String(removed.id).startsWith("var-new-")) {
+                                      if (
+                                        removed?.id &&
+                                        !String(removed.id).startsWith("var-new-")
+                                      ) {
                                         setRemovedVariantIds((prev) =>
                                           prev.includes(removed.id) ? prev : [...prev, removed.id],
                                         );
@@ -4167,7 +4455,6 @@ export default function AdminProducts() {
                   )}
                 </div>
               </div>
-
 
               <div className="adm-modal-footer">
                 <button
@@ -4244,9 +4531,15 @@ export default function AdminProducts() {
                   >
                     <span>
                       {priceModalMessage.type === "error" ? (
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+                        <AlertTriangle
+                          className="h-4 w-4 shrink-0 text-destructive"
+                          aria-hidden="true"
+                        />
                       ) : (
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                        <CheckCircle2
+                          className="h-4 w-4 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
                       )}
                     </span>
                     <span>{priceModalMessage.text}</span>
@@ -4254,9 +4547,7 @@ export default function AdminProducts() {
                 )}
 
                 <div className="adm-price-product-card">
-                  <div className="adm-price-product-name">
-                    {pricingProduct.name}
-                  </div>
+                  <div className="adm-price-product-name">{pricingProduct.name}</div>
                   <div className="adm-price-product-meta">
                     <span className="adm-price-meta-item">
                       <strong className="adm-price-meta-label">SKU:</strong>
@@ -4286,9 +4577,7 @@ export default function AdminProducts() {
                         {formatINR(getProductMinPrice(pricingProduct))}
                       </strong>
                     ) : (
-                      <span className="adm-badge adm-badge-needs-pricing">
-                        Needs Pricing
-                      </span>
+                      <span className="adm-badge adm-badge-needs-pricing">Needs Pricing</span>
                     )}
                   </div>
                 </div>
@@ -4319,7 +4608,8 @@ export default function AdminProducts() {
                   <div className="adm-price-helper-box">
                     <Info className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span>
-                      Setting this price will immediately update the public storefront, product detail page, and enable Add-to-Cart. Historical orders are strictly preserved.
+                      Setting this price will immediately update the public storefront, product
+                      detail page, and enable Add-to-Cart. Historical orders are strictly preserved.
                     </span>
                   </div>
                 </div>
@@ -4363,4 +4653,3 @@ export default function AdminProducts() {
     </div>
   );
 }
-

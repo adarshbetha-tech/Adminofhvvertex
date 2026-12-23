@@ -7,13 +7,24 @@ import {
 } from "./middleware/authMiddleware";
 import * as orderRepo from "./db/repositories/orderRepository";
 import * as paymentRepo from "./db/repositories/paymentRepository";
+import {
+  isOnlineCashfreeMethod,
+  isOfflineSettlementMethod,
+} from "./db/repositories/paymentRepository";
 import * as refundRepo from "./db/repositories/refundRepository";
 import * as claimsRepo from "./db/repositories/claimsRepository";
 import * as auditLogRepo from "./db/repositories/auditLogRepository";
 import * as userRepo from "./db/repositories/userRepository";
-import { normalizeAdminPagination } from "./db";
-import { createCashfreeRefund } from "./payments/cashfreeClient";
+import { normalizeAdminPagination, withTransaction } from "./db";
+import {
+  createCashfreeRefund,
+  getCashfreeOrder,
+  getCashfreeOrderPayments,
+} from "./payments/cashfreeClient";
 import { readClaimEvidenceBuffer } from "./storage/objectStorage";
+import { safeDecodeURIComponent } from "../lib/urlSafety";
+
+const roundCurrency = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 async function resolveDbUserId(
   user?: { id?: string; email?: string } | null,
@@ -47,7 +58,9 @@ function sanitizeClaimEvidenceList(evidence: claimsRepo.StoredClaimEvidence[] | 
   }));
 }
 
-function sanitizeEnrichedClaim<T extends { evidence?: claimsRepo.StoredClaimEvidence[] }>(claim: T): T {
+function sanitizeEnrichedClaim<T extends { evidence?: claimsRepo.StoredClaimEvidence[] }>(
+  claim: T,
+): T {
   return {
     ...claim,
     evidence: sanitizeClaimEvidenceList(claim.evidence),
@@ -112,27 +125,483 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const cancelId = decodeURIComponent(approveCancelMatch[1]!);
-      const cancelReq = await claimsRepo.findCancellationById(cancelId);
-      if (!cancelReq) {
+      const cancelId = safeDecodeURIComponent(approveCancelMatch[1]!);
+      if (cancelId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid cancellation ID encoding." });
+      }
+      const preCancelReq = await claimsRepo.findCancellationById(cancelId);
+      if (!preCancelReq) {
         return jsonResponse(404, { success: false, error: "Cancellation request not found." });
       }
+      if (preCancelReq.status === "APPROVED" || preCancelReq.status === "REJECTED") {
+        return jsonResponse(409, {
+          success: false,
+          error: `Cancellation request is already ${preCancelReq.status}.`,
+        });
+      }
 
-      const dbOrder = await orderRepo.findOrderById(cancelReq.orderId);
-      const order = dbOrder?.order;
+      const preDbOrder = await orderRepo.findOrderById(preCancelReq.orderId);
+      const preOrder = preDbOrder?.order;
+      if (!preOrder) {
+        return jsonResponse(404, { success: false, error: "Linked order not found." });
+      }
+
+      const preOrderStatusUpper = String(
+        preOrder.orderStatus || preOrder.status || "PENDING",
+      ).toUpperCase();
+      if (preOrderStatusUpper === "SHIPPED" || preOrderStatusUpper === "DELIVERED") {
+        return jsonResponse(400, {
+          success: false,
+          error: `Order cannot be cancelled because current status is ${preOrderStatusUpper}.`,
+        });
+      }
 
       const validAdminId = await resolveDbUserId(auth.user);
+      const idempotencyKey = `ref_cancel_${preOrder.id}`;
 
-      await claimsRepo.updateCancellationStatus(cancelReq.id, {
-        status: "APPROVED",
-        reviewedBy: validAdminId,
-        adminNotes: "Approved by administrator.",
+      // Step 1 (Lock-First): Acquire orders -> cancellation_requests -> refunds FOR UPDATE BEFORE gateway call
+      const step1Result = await withTransaction(async (client) => {
+        const lockOrdRes = await client.query<any>(
+          "SELECT * FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+          [preOrder.id],
+        );
+        const lockedOrder = lockOrdRes.rows?.[0];
+        if (!lockedOrder) {
+          return { ok: false as const, status: 404, error: "Linked order not found." };
+        }
+
+        const lockedOrdStatus = String(
+          lockedOrder.order_status || preOrder.orderStatus || "PENDING",
+        ).toUpperCase();
+        if (lockedOrdStatus === "SHIPPED" || lockedOrdStatus === "DELIVERED") {
+          return {
+            ok: false as const,
+            status: 400,
+            error: `Order cannot be cancelled because current status is ${lockedOrdStatus}.`,
+          };
+        }
+
+        const lockCancelRes = await client.query<any>(
+          "SELECT * FROM cancellation_requests WHERE id = $1 LIMIT 1 FOR UPDATE;",
+          [cancelId],
+        );
+        const lockedCancelRow = lockCancelRes.rows?.[0];
+        const effectiveCancelStatus = String(
+          lockedCancelRow?.status || preCancelReq.status || "PENDING",
+        ).toUpperCase();
+        if (effectiveCancelStatus === "APPROVED" || effectiveCancelStatus === "REJECTED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `Cancellation request is already ${effectiveCancelStatus}.`,
+          };
+        }
+
+        const paymentRecord = await paymentRepo.getSuccessfulPaymentForOrder(preOrder.id, client);
+        const authoritativeMethod =
+          paymentRecord?.method || lockedOrder.payment_method || preOrder.paymentMethod;
+        const authoritativeGateway = paymentRecord?.gatewayName;
+        const lockedPayStatus = String(
+          lockedOrder.payment_status || preOrder.paymentStatus || "",
+        ).toUpperCase();
+        const isOnlinePaid =
+          lockedPayStatus === "PAID" &&
+          isOnlineCashfreeMethod(authoritativeMethod, authoritativeGateway);
+
+        if (!isOnlinePaid) {
+          const orderUpdate = await orderRepo.updateOrderStatusInDb(
+            preOrder.id,
+            {
+              orderStatus: "CANCELLED",
+              paymentStatus: lockedPayStatus === "PAID" ? lockedOrder.payment_status : "CANCELLED",
+              cancellationReason: preCancelReq.reason,
+              adminNotes: `Cancellation request approved by admin ${auth.user.email}.`,
+            },
+            client,
+          );
+          if (!orderUpdate.success) {
+            throw new Error(
+              orderUpdate.error || "Failed to update order status during cancellation approval.",
+            );
+          }
+
+          await claimsRepo.updateCancellationStatus(
+            preCancelReq.id,
+            {
+              status: "APPROVED",
+              reviewedBy: validAdminId,
+              adminNotes: `Approved by administrator ${auth.user.email}.`,
+              refundId: preCancelReq.refundId || null,
+            },
+            client,
+          );
+
+          return {
+            ok: true as const,
+            mode: "DIRECT_DONE" as const,
+            isOnlinePaid: false,
+            refundId: preCancelReq.refundId || null,
+            refundStatus: null as string | null,
+          };
+        }
+
+        // Concurrently captured online order while pre-read thought unpaid/COD -> fail closed cleanly
+        const preWasOnlinePaid =
+          String(preOrder.paymentStatus || "").toUpperCase() === "PAID" &&
+          isOnlineCashfreeMethod(preOrder.paymentMethod, authoritativeGateway);
+        if (!preWasOnlinePaid && !paymentRecord) {
+          throw new Error("Order was paid online concurrently without a captured payment record.");
+        }
+
+        // Lock all refund rows for this order while holding orders FOR UPDATE
+        await client.query("SELECT id, status FROM refunds WHERE order_id = $1 FOR UPDATE;", [
+          preOrder.id,
+        ]);
+
+        const totalPaid = roundCurrency(
+          await paymentRepo.getTotalPaidAmountForOrder(preOrder.id, client),
+        );
+        const totalRefunded = roundCurrency(
+          await refundRepo.getTotalRefundedAmountForOrder(preOrder.id, client),
+        );
+        const existingRefund = await refundRepo.findRefundByIdempotencyKey(idempotencyKey, client);
+
+        if (existingRefund && existingRefund.status === "SUCCESS") {
+          return {
+            ok: true as const,
+            mode: "FINALIZE_ONLY" as const,
+            isOnlinePaid: true,
+            refundId: existingRefund.id,
+            refundStatus: "SUCCESS" as string,
+            lockedPayStatus: lockedOrder.payment_status,
+            gatewayOrderId: paymentRecord?.cfOrderId || preOrder.id,
+            refundAmount: Number(existingRefund.amount),
+          };
+        }
+
+        if (
+          existingRefund &&
+          existingRefund.status === "PENDING" &&
+          Boolean(existingRefund.cfRefundId)
+        ) {
+          return {
+            ok: true as const,
+            mode: "FINALIZE_ONLY" as const,
+            isOnlinePaid: true,
+            refundId: existingRefund.id,
+            refundStatus: "PENDING" as string,
+            lockedPayStatus: lockedOrder.payment_status,
+            gatewayOrderId: paymentRecord?.cfOrderId || preOrder.id,
+            refundAmount: Number(existingRefund.amount),
+          };
+        }
+
+        if (
+          existingRefund &&
+          existingRefund.status === "PENDING" &&
+          existingRefund.gatewayResponse?.["inFlight"] === true &&
+          existingRefund.gatewayResponse?.["timedOut"] !== true
+        ) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: "A refund for this cancellation request is already in progress.",
+          };
+        }
+
+        const selfCommitted =
+          existingRefund &&
+          (existingRefund.status === "PENDING" || existingRefund.status === "REQUESTED")
+            ? Number(existingRefund.amount)
+            : 0;
+        const otherRefunded = Math.max(0, roundCurrency(totalRefunded - selfCommitted));
+        const remainingBalance = Math.max(0, roundCurrency(totalPaid - otherRefunded));
+        const requestedRefund = roundCurrency(
+          Number(
+            lockedOrder.total_amount || preOrder.totalAmount || preOrder.total || remainingBalance,
+          ),
+        );
+
+        if (!paymentRecord || remainingBalance <= 0) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: "No refundable paid balance remains on this order.",
+          };
+        }
+
+        const refundAmount = Math.min(requestedRefund, remainingBalance);
+        let activeRefundId = existingRefund?.id || null;
+        if (!activeRefundId) {
+          const createdRefund = await refundRepo.createRefundRecord(
+            {
+              id: `rfnd_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
+              orderId: preOrder.id,
+              paymentId: paymentRecord.id,
+              cfRefundId: null,
+              amount: refundAmount,
+              currency: "INR",
+              reason: `Admin approved cancellation refund: ${preCancelReq.reason}`,
+              status: "PENDING",
+              gatewayResponse: { idempotencyKey, inFlight: true, timedOut: false },
+              initiatedBy: validAdminId,
+              initiatedByRole: auth.user.role,
+            },
+            client,
+          );
+          activeRefundId = createdRefund.id;
+        } else {
+          await refundRepo.updateRefundStatus(
+            activeRefundId,
+            {
+              status: "PENDING",
+              gatewayResponse: {
+                ...(existingRefund?.gatewayResponse || {}),
+                idempotencyKey,
+                inFlight: true,
+                timedOut: false,
+              },
+            },
+            client,
+          );
+        }
+
+        return {
+          ok: true as const,
+          mode: "CALL_GATEWAY" as const,
+          isOnlinePaid: true,
+          refundId: activeRefundId,
+          refundAmount,
+          gatewayOrderId: paymentRecord.cfOrderId || preOrder.id,
+          lockedPayStatus: lockedOrder.payment_status,
+        };
       });
 
-      if (order) {
-        await orderRepo.updateOrderStatusInDb(order.id, {
-          orderStatus: "CANCELLED",
-          adminNotes: `Cancellation request approved by admin ${auth.user.email}.`,
+      if (!step1Result.ok) {
+        return jsonResponse(step1Result.status, { success: false, error: step1Result.error });
+      }
+
+      if (step1Result.mode === "DIRECT_DONE") {
+        await auditLogRepo
+          .recordAuditLog({
+            action: "CANCELLATION_APPROVED_BY_ADMIN",
+            entityType: "CANCELLATION_REQUEST",
+            entityId: preCancelReq.id,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: {
+              orderId: preCancelReq.orderId,
+              refundInitiated: false,
+              refundId: step1Result.refundId,
+              refundStatus: null,
+            },
+          })
+          .catch(() => {});
+
+        return jsonResponse(200, {
+          success: true,
+          message: "Cancellation approved.",
+          refundInitiated: false,
+          refundId: step1Result.refundId,
+        });
+      }
+
+      const refundId: string | null = step1Result.refundId;
+      let refundStatusResult: string | null =
+        step1Result.mode === "FINALIZE_ONLY" ? step1Result.refundStatus : null;
+
+      if (step1Result.mode === "CALL_GATEWAY") {
+        const cfRefund = await createCashfreeRefund({
+          orderId: step1Result.gatewayOrderId,
+          refundId: idempotencyKey,
+          refundAmount: step1Result.refundAmount,
+          refundNote: `Cancellation refund (${preCancelReq.id})`,
+        });
+
+        const rawCfStatus = String(cfRefund.data?.refundStatus || "").toUpperCase();
+        const isGatewayFailure =
+          !cfRefund.success ||
+          !cfRefund.data ||
+          rawCfStatus === "FAILED" ||
+          rawCfStatus === "CANCELLED";
+
+        if (isGatewayFailure) {
+          const errMsg =
+            cfRefund.error || `Cashfree returned refund status ${rawCfStatus || "FAILED"}.`;
+
+          await withTransaction(async (client) => {
+            await client.query(
+              "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+              [preOrder.id],
+            );
+            if (cfRefund.timedOut) {
+              await refundRepo.updateRefundStatus(
+                refundId!,
+                {
+                  status: "PENDING",
+                  cfRefundId: cfRefund.data?.cfRefundId || null,
+                  failureReason: errMsg,
+                  gatewayResponse: {
+                    ...(cfRefund.data?.rawResponse || {}),
+                    idempotencyKey,
+                    inFlight: false,
+                    timedOut: true,
+                    error: errMsg,
+                  },
+                },
+                client,
+              );
+              await client.query(
+                `UPDATE cancellation_requests
+                 SET refund_id = COALESCE($2, refund_id),
+                     admin_notes = $3,
+                     updated_at = NOW()
+                 WHERE id = $1 AND status NOT IN ('APPROVED', 'REJECTED');`,
+                [
+                  preCancelReq.id,
+                  refundId,
+                  `Refund request timed out awaiting gateway settlement (${errMsg}).`,
+                ],
+              );
+            } else {
+              await refundRepo.updateRefundStatus(
+                refundId!,
+                {
+                  status: rawCfStatus === "CANCELLED" ? "CANCELLED" : "FAILED",
+                  cfRefundId: cfRefund.data?.cfRefundId || null,
+                  failureReason: errMsg,
+                  gatewayResponse: {
+                    ...(cfRefund.data?.rawResponse || {}),
+                    idempotencyKey,
+                    error: errMsg,
+                  },
+                },
+                client,
+              );
+            }
+          });
+
+          return jsonResponse(cfRefund.timedOut ? 504 : 502, {
+            success: false,
+            timedOut: Boolean(cfRefund.timedOut),
+            refundFailed: !cfRefund.timedOut,
+            refundId,
+            error: errMsg,
+          });
+        }
+
+        const confirmedCf = cfRefund.data!;
+        refundStatusResult = confirmedCf.refundStatus;
+
+        const step3Res = await withTransaction(async (client) => {
+          const lockOrdRes = await client.query<any>(
+            "SELECT id, order_status, payment_status FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+            [preOrder.id],
+          );
+          const curOrdStatus = String(
+            lockOrdRes.rows?.[0]?.order_status || "PENDING",
+          ).toUpperCase();
+
+          await refundRepo.updateRefundStatus(
+            refundId!,
+            {
+              status: confirmedCf.refundStatus,
+              cfRefundId: confirmedCf.cfRefundId || null,
+              gatewayReference: confirmedCf.refundArn || null,
+              gatewayResponse: {
+                ...(confirmedCf.rawResponse || {}),
+                idempotencyKey,
+              },
+            },
+            client,
+          );
+
+          if (curOrdStatus === "SHIPPED" || curOrdStatus === "DELIVERED") {
+            await client.query(
+              `UPDATE orders
+               SET payment_status = CASE WHEN $2 THEN 'REFUNDED' ELSE payment_status END,
+                   admin_notes = COALESCE(admin_notes, '') || $3,
+                   updated_at = NOW()
+               WHERE id = $1;`,
+              [
+                preOrder.id,
+                refundStatusResult === "SUCCESS",
+                `\n[REVIEW REQUIRED] Admin cancellation aborted in Step 3 because order transitioned to ${curOrdStatus} during Cashfree refund (refundId=${refundId}, refundStatus=${refundStatusResult}).`,
+              ],
+            );
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Order transitioned to ${curOrdStatus} while gateway refund was processing. Manual review required.`,
+            };
+          }
+
+          const orderUpdate = await orderRepo.updateOrderStatusInDb(
+            preOrder.id,
+            {
+              orderStatus: "CANCELLED",
+              paymentStatus:
+                refundStatusResult === "SUCCESS"
+                  ? "REFUNDED"
+                  : lockOrdRes.rows?.[0]?.payment_status || step1Result.lockedPayStatus,
+              cancellationReason: preCancelReq.reason,
+              adminNotes: `Cancellation request approved by admin ${auth.user.email}.`,
+            },
+            client,
+          );
+          if (!orderUpdate.success) {
+            throw new Error(
+              orderUpdate.error || "Failed to update order status during cancellation approval.",
+            );
+          }
+
+          await claimsRepo.updateCancellationStatus(
+            preCancelReq.id,
+            {
+              status: "APPROVED",
+              reviewedBy: validAdminId,
+              adminNotes: `Approved by admin ${auth.user.email} with Cashfree refund (${refundStatusResult || "PENDING"}).`,
+              refundId,
+            },
+            client,
+          );
+          return { ok: true as const };
+        });
+
+        if (!step3Res.ok) {
+          return jsonResponse(step3Res.status, { success: false, error: step3Res.error, refundId });
+        }
+      } else {
+        // FINALIZE_ONLY: existing SUCCESS or submitted PENDING refund
+        await withTransaction(async (client) => {
+          const orderUpdate = await orderRepo.updateOrderStatusInDb(
+            preOrder.id,
+            {
+              orderStatus: "CANCELLED",
+              paymentStatus:
+                refundStatusResult === "SUCCESS" ? "REFUNDED" : step1Result.lockedPayStatus,
+              cancellationReason: preCancelReq.reason,
+              adminNotes: `Cancellation request approved by admin ${auth.user.email}.`,
+            },
+            client,
+          );
+          if (!orderUpdate.success) {
+            throw new Error(
+              orderUpdate.error || "Failed to update order status during cancellation approval.",
+            );
+          }
+
+          await claimsRepo.updateCancellationStatus(
+            preCancelReq.id,
+            {
+              status: "APPROVED",
+              reviewedBy: validAdminId,
+              adminNotes: `Approved by admin ${auth.user.email} with Cashfree refund (${refundStatusResult || "PENDING"}).`,
+              refundId,
+            },
+            client,
+          );
         });
       }
 
@@ -140,15 +609,25 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         .recordAuditLog({
           action: "CANCELLATION_APPROVED_BY_ADMIN",
           entityType: "CANCELLATION_REQUEST",
-          entityId: cancelReq.id,
+          entityId: preCancelReq.id,
           actorId: auth.user.id,
           actorEmail: auth.user.email,
           actorRole: auth.user.role,
-          details: { orderId: cancelReq.orderId },
+          details: {
+            orderId: preCancelReq.orderId,
+            refundInitiated: true,
+            refundId,
+            refundStatus: refundStatusResult,
+          },
         })
-        .catch(() => { });
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, message: "Cancellation approved." });
+      return jsonResponse(200, {
+        success: true,
+        message: "Cancellation approved and Cashfree refund initiated.",
+        refundInitiated: true,
+        refundId,
+      });
     } catch (err: unknown) {
       return jsonResponse(500, {
         success: false,
@@ -169,7 +648,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const cancelId = decodeURIComponent(rejectCancelMatch[1]!);
+      const cancelId = safeDecodeURIComponent(rejectCancelMatch[1]!);
+      if (cancelId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid cancellation ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
       const adminNotes = String(body.notes || body.reason || "Rejected by administrator").trim();
 
@@ -196,7 +678,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
           actorRole: auth.user.role,
           details: { notes: adminNotes },
         })
-        .catch(() => { });
+        .catch(() => {});
 
       return jsonResponse(200, { success: true, message: "Cancellation request rejected." });
     } catch (err: unknown) {
@@ -302,7 +784,11 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       return createAuthErrorResponse(auth, request);
     }
 
-    const claimId = decodeURIComponent(patchClaimMatch[1] || "").trim();
+    const decodedClaimId = safeDecodeURIComponent(patchClaimMatch[1] || "");
+    if (decodedClaimId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid claim ID encoding." });
+    }
+    const claimId = decodedClaimId.trim();
     if (!claimId) {
       return jsonResponse(400, { success: false, error: "Damage claim ID is required." });
     }
@@ -345,8 +831,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       if (!claimsRepo.isValidResolutionType(rawResolutionType)) {
         return jsonResponse(400, {
           success: false,
-          error:
-            "Invalid resolutionType. Allowed values: REPLACEMENT, REFUND_EXCEPTION, REJECTED.",
+          error: "Invalid resolutionType. Allowed values: REPLACEMENT, REFUND_EXCEPTION, REJECTED.",
         });
       }
       normalizedResolution = rawResolutionType
@@ -388,7 +873,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
           ? "REPLACEMENT"
           : nextStatus === "REJECTED"
             ? "REJECTED"
-            : claim.resolutionType ?? undefined);
+            : (claim.resolutionType ?? undefined));
 
       const validAdminId = await resolveDbUserId(auth.user);
 
@@ -415,7 +900,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       const updatedClaim = await claimsRepo.updateDamageClaimStatus(claim.id, {
         status: nextStatus,
         resolutionType: nextResolution ?? null,
-        adminNotes: normalizedNotes !== undefined ? normalizedNotes : claim.adminNotes ?? null,
+        adminNotes: normalizedNotes !== undefined ? normalizedNotes : (claim.adminNotes ?? null),
         reviewedBy: validAdminId,
       });
 
@@ -464,7 +949,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const claimId = decodeURIComponent(approveClaimMatch[1]!);
+      const claimId = safeDecodeURIComponent(approveClaimMatch[1]!);
+      if (claimId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid claim ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
       const resolutionType = (body.resolutionType || "REPLACEMENT").toUpperCase();
       const adminNotes = String(body.notes || "").trim();
@@ -507,7 +995,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
             actorRole: auth.user.role,
             details: { replacementId: replacement.id },
           })
-          .catch(() => { });
+          .catch(() => {});
 
         return jsonResponse(200, {
           success: true,
@@ -525,100 +1013,314 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
           return jsonResponse(404, { success: false, error: "Order not found." });
         }
 
-        // Check remaining refundable balance
-        const totalPaid = await paymentRepo.getTotalPaidAmountForOrder(order.id);
-        const totalRefunded = await refundRepo.getTotalRefundedAmountForOrder(order.id);
-        const remainingBalance = Math.max(0, totalPaid - totalRefunded);
-
         const targetItem = (order.items || []).find((it) => it.id === claim.orderItemId);
         const itemUnitPrice = Number(targetItem?.unitPrice || targetItem?.price || 0);
         const hasExplicitRefundAmount =
           body.refundAmount !== undefined &&
           body.refundAmount !== null &&
           String(body.refundAmount).trim() !== "";
-        const refundAmount = hasExplicitRefundAmount
-          ? Number(body.refundAmount)
-          : Number(itemUnitPrice * claim.quantity || remainingBalance);
-
-        if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > remainingBalance) {
-          return jsonResponse(400, {
-            success: false,
-            error: `Refund amount must be a valid positive number up to the remaining refundable balance (₹${remainingBalance}).`,
-          });
-        }
-
-        // Deterministic idempotency key for claim exception; cf_refund_id is populated only by Cashfree
         const idempotencyKey = `ref_claim_${claim.id}`;
 
-        // Check if refund already exists for this claim (idempotency check against repeated API requests)
-        const existingRefund = await refundRepo.findRefundByIdempotencyKey(idempotencyKey);
-        let refundRecord: refundRepo.StoredRefundRecord | null = existingRefund;
-
-        if (!existingRefund) {
-          refundRecord = await refundRepo.createRefundRecord({
-            id: `rfnd_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
-            orderId: order.id,
-            cfRefundId: null,
-            amount: refundAmount,
-            currency: "INR",
-            reason: `Damage claim refund exception: ${adminNotes || "Replacement unavailable"}`,
-            status: "PENDING",
-            gatewayResponse: { idempotencyKey },
-            initiatedBy: validAdminId,
-            initiatedByRole: auth.user.role,
-          });
-
-          const payMethodUpper = (order.paymentMethod || "").toUpperCase();
-          if (payMethodUpper === "CASHFREE" || payMethodUpper === "UPI_QR") {
-            const paymentRecord = await paymentRepo.getSuccessfulPaymentForOrder(order.id);
-            const gatewayOrderId = paymentRecord?.cfOrderId || order.id;
-            const cfRes = await createCashfreeRefund({
-              orderId: gatewayOrderId,
-              refundId: idempotencyKey,
-              refundAmount,
-              refundNote: `Damage claim refund exception (${claim.id})`,
-            });
-
-            if (!cfRes.success || !cfRes.data) {
-              await refundRepo.updateRefundStatus(refundRecord.id, {
-                status: "FAILED",
-                gatewayResponse: {
-                  idempotencyKey,
-                  error: cfRes.error || "Gateway refund request failed",
-                },
-              });
-              return jsonResponse(502, {
-                success: false,
-                error: cfRes.error || "Cashfree refund failed. Claim was not marked refunded.",
-                refund: { ...refundRecord, status: "FAILED" },
-              });
-            }
-
-            await refundRepo.updateRefundStatus(refundRecord.id, {
-              status: cfRes.data.refundStatus,
-              cfRefundId: cfRes.data.cfRefundId || null,
-              gatewayReference: cfRes.data.refundArn || null,
-              gatewayResponse: {
-                ...(cfRes.data.rawResponse || {}),
-                idempotencyKey,
-              },
-            });
-          } else {
-            // COD refund exception recorded for offline merchant settlement
-            await refundRepo.updateRefundStatus(refundRecord.id, {
-              status: "SUCCESS",
-              gatewayReference: `OFFLINE-COD-CLAIM-${Date.now()}`,
-              gatewayResponse: { idempotencyKey },
-            });
+        // Step 1 (Lock-First): Acquire orders -> damage_claims -> refunds FOR UPDATE before Cashfree call
+        const claimReserve = await withTransaction(async (client) => {
+          await client.query(
+            "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+            [order.id],
+          );
+          const lockedClaimRes = await client.query<any>(
+            "SELECT id, status FROM damage_claims WHERE id = $1 LIMIT 1 FOR UPDATE;",
+            [claim.id],
+          );
+          const lockedClaimStatus = String(
+            lockedClaimRes.rows?.[0]?.status || claim.status || "PENDING",
+          ).toUpperCase();
+          if (
+            lockedClaimStatus === "REFUNDED" ||
+            lockedClaimStatus === "REPLACED" ||
+            lockedClaimStatus === "REJECTED"
+          ) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Damage claim is already ${lockedClaimStatus}.`,
+            };
           }
+
+          await client.query("SELECT id, status FROM refunds WHERE order_id = $1 FOR UPDATE;", [
+            order.id,
+          ]);
+
+          const existingRefund = await refundRepo.findRefundByIdempotencyKey(
+            idempotencyKey,
+            client,
+          );
+          const totalPaid = roundCurrency(
+            await paymentRepo.getTotalPaidAmountForOrder(order.id, client),
+          );
+          const totalRefunded = roundCurrency(
+            await refundRepo.getTotalRefundedAmountForOrder(order.id, client),
+          );
+          const selfCommitted =
+            existingRefund &&
+            (existingRefund.status === "PENDING" || existingRefund.status === "REQUESTED")
+              ? Number(existingRefund.amount)
+              : 0;
+          const otherRefunded = Math.max(0, roundCurrency(totalRefunded - selfCommitted));
+          const remainingBalance = Math.max(0, roundCurrency(totalPaid - otherRefunded));
+
+          const refundAmount = hasExplicitRefundAmount
+            ? Number(body.refundAmount)
+            : Number(itemUnitPrice * claim.quantity || remainingBalance);
+
+          if (existingRefund && existingRefund.status === "SUCCESS") {
+            return {
+              ok: true as const,
+              mode: "ALREADY_SETTLED" as const,
+              refundRecord: existingRefund,
+              refundAmount: Number(existingRefund.amount),
+            };
+          }
+
+          if (
+            existingRefund &&
+            existingRefund.status === "PENDING" &&
+            Boolean(existingRefund.cfRefundId)
+          ) {
+            return {
+              ok: true as const,
+              mode: "ALREADY_SETTLED" as const,
+              refundRecord: existingRefund,
+              refundAmount: Number(existingRefund.amount),
+            };
+          }
+
+          if (
+            existingRefund &&
+            existingRefund.status === "PENDING" &&
+            existingRefund.gatewayResponse?.["inFlight"] === true &&
+            existingRefund.gatewayResponse?.["timedOut"] !== true
+          ) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: "A refund for this damage claim is already in progress.",
+            };
+          }
+
+          if (
+            !Number.isFinite(refundAmount) ||
+            refundAmount <= 0 ||
+            refundAmount > remainingBalance
+          ) {
+            return {
+              ok: false as const,
+              status: 400,
+              error: `Refund amount must be a valid positive number up to the remaining refundable balance (₹${remainingBalance}).`,
+            };
+          }
+
+          const paymentRecord = await paymentRepo.getSuccessfulPaymentForOrder(order.id, client);
+          const authoritativeMethod = paymentRecord?.method || order.paymentMethod;
+          const authoritativeGateway = paymentRecord?.gatewayName;
+          const isOnlineGateway = isOnlineCashfreeMethod(authoritativeMethod, authoritativeGateway);
+          const isOfflineProvider =
+            !isOnlineGateway &&
+            isOfflineSettlementMethod(authoritativeMethod, authoritativeGateway);
+
+          if (!isOnlineGateway && !isOfflineProvider) {
+            return {
+              ok: false as const,
+              status: 400,
+              error: `Unsupported original payment provider (${authoritativeMethod || "UNKNOWN"}) for automated refund. Process via authorized manual finance workflow.`,
+            };
+          }
+
+          if (isOnlineGateway && !paymentRecord) {
+            return {
+              ok: false as const,
+              status: 400,
+              error:
+                "Cannot issue online refund: no paid Cashfree payment record found for this order.",
+            };
+          }
+
+          let refundRecord = existingRefund;
+          if (!refundRecord) {
+            refundRecord = await refundRepo.createRefundRecord(
+              {
+                id: `rfnd_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
+                orderId: order.id,
+                paymentId: paymentRecord?.id || null,
+                cfRefundId: null,
+                amount: refundAmount,
+                currency: "INR",
+                reason: `Damage claim refund exception: ${adminNotes || "Replacement unavailable"}`,
+                status: isOnlineGateway ? "PENDING" : "SUCCESS",
+                gatewayReference: isOnlineGateway ? null : `OFFLINE-COD-CLAIM-${Date.now()}`,
+                gatewayResponse: isOnlineGateway
+                  ? { idempotencyKey, inFlight: true, timedOut: false }
+                  : { idempotencyKey },
+                initiatedBy: validAdminId,
+                initiatedByRole: auth.user.role,
+              },
+              client,
+            );
+          } else {
+            refundRecord =
+              (await refundRepo.updateRefundStatus(
+                refundRecord.id,
+                {
+                  status: isOnlineGateway ? "PENDING" : "SUCCESS",
+                  gatewayResponse: {
+                    ...(refundRecord.gatewayResponse || {}),
+                    idempotencyKey,
+                    ...(isOnlineGateway ? { inFlight: true, timedOut: false } : {}),
+                  },
+                },
+                client,
+              )) || refundRecord;
+          }
+
+          if (!isOnlineGateway) {
+            await claimsRepo.updateDamageClaimStatus(
+              claim.id,
+              {
+                status: "REFUNDED",
+                resolutionType: "REFUND_EXCEPTION",
+                adminNotes: `Refund exception approved (₹${refundAmount}): ${adminNotes}`,
+                reviewedBy: validAdminId,
+              },
+              client,
+            );
+            return {
+              ok: true as const,
+              mode: "ALREADY_SETTLED" as const,
+              refundRecord,
+              refundAmount,
+            };
+          }
+
+          return {
+            ok: true as const,
+            mode: "CALL_GATEWAY" as const,
+            refundRecord,
+            refundAmount,
+            gatewayOrderId: paymentRecord?.cfOrderId || order.id,
+          };
+        });
+
+        if (!claimReserve.ok) {
+          return jsonResponse(claimReserve.status, {
+            success: false,
+            error: claimReserve.error,
+          });
         }
 
-        await claimsRepo.updateDamageClaimStatus(claim.id, {
-          status: "REFUNDED",
-          resolutionType: "REFUND_EXCEPTION",
-          adminNotes: `Refund exception approved (₹${refundAmount}): ${adminNotes}`,
-          reviewedBy: validAdminId,
-        });
+        let refundRecord: refundRepo.StoredRefundRecord = claimReserve.refundRecord;
+        const refundAmount = claimReserve.refundAmount;
+
+        if (claimReserve.mode === "CALL_GATEWAY") {
+          const cfRes = await createCashfreeRefund({
+            orderId: claimReserve.gatewayOrderId,
+            refundId: idempotencyKey,
+            refundAmount,
+            refundNote: `Damage claim refund exception (${claim.id})`,
+          });
+
+          const rawCfStatus = String(cfRes.data?.refundStatus || "").toUpperCase();
+          if (
+            !cfRes.success ||
+            !cfRes.data ||
+            rawCfStatus === "FAILED" ||
+            rawCfStatus === "CANCELLED"
+          ) {
+            const errMsg =
+              cfRes.error || `Cashfree returned refund status ${rawCfStatus || "FAILED"}.`;
+            const nextStatus: refundRepo.StoredRefundRecord["status"] = cfRes.timedOut
+              ? "PENDING"
+              : rawCfStatus === "CANCELLED"
+                ? "CANCELLED"
+                : "FAILED";
+
+            const savedFailed = await withTransaction(async (client) => {
+              await client.query(
+                "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+                [order.id],
+              );
+              return refundRepo.updateRefundStatus(
+                refundRecord.id,
+                {
+                  status: nextStatus,
+                  cfRefundId: cfRes.data?.cfRefundId || null,
+                  failureReason: errMsg,
+                  gatewayResponse: {
+                    ...(cfRes.data?.rawResponse || {}),
+                    idempotencyKey,
+                    inFlight: false,
+                    timedOut: Boolean(cfRes.timedOut),
+                    error: errMsg,
+                  },
+                },
+                client,
+              );
+            });
+
+            return jsonResponse(cfRes.timedOut ? 504 : 502, {
+              success: false,
+              timedOut: Boolean(cfRes.timedOut),
+              refundFailed: !cfRes.timedOut,
+              error: errMsg || "Cashfree refund failed. Claim was not marked refunded.",
+              refund: savedFailed || { ...refundRecord, status: nextStatus },
+            });
+          }
+
+          const confirmedCfData = cfRes.data!;
+          const finalized = await withTransaction(async (client) => {
+            await client.query(
+              "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+              [order.id],
+            );
+            const updatedRef = await refundRepo.updateRefundStatus(
+              refundRecord.id,
+              {
+                status: confirmedCfData.refundStatus,
+                cfRefundId: confirmedCfData.cfRefundId || null,
+                gatewayReference: confirmedCfData.refundArn || null,
+                gatewayResponse: {
+                  ...(confirmedCfData.rawResponse || {}),
+                  idempotencyKey,
+                },
+              },
+              client,
+            );
+            await claimsRepo.updateDamageClaimStatus(
+              claim.id,
+              {
+                status: "REFUNDED",
+                resolutionType: "REFUND_EXCEPTION",
+                adminNotes: `Refund exception approved (₹${refundAmount}): ${adminNotes}`,
+                reviewedBy: validAdminId,
+              },
+              client,
+            );
+            return updatedRef;
+          });
+          if (finalized) refundRecord = finalized;
+        } else {
+          // ALREADY_SETTLED (offline or pre-existing idempotent refund)
+          await withTransaction(async (client) => {
+            await claimsRepo.updateDamageClaimStatus(
+              claim.id,
+              {
+                status: "REFUNDED",
+                resolutionType: "REFUND_EXCEPTION",
+                adminNotes: `Refund exception approved (₹${refundAmount}): ${adminNotes}`,
+                reviewedBy: validAdminId,
+              },
+              client,
+            );
+          });
+        }
 
         await auditLogRepo
           .recordAuditLog({
@@ -630,7 +1332,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
             actorRole: auth.user.role,
             details: { refundAmount, refundId: refundRecord?.id || null },
           })
-          .catch(() => { });
+          .catch(() => {});
 
         return jsonResponse(200, {
           success: true,
@@ -664,7 +1366,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const claimId = decodeURIComponent(rejectClaimMatch[1]!);
+      const claimId = safeDecodeURIComponent(rejectClaimMatch[1]!);
+      if (claimId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid claim ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
       const adminNotes = String(
         body.notes || body.reason || "Rejected by administrator upon inspection",
@@ -693,7 +1398,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
           actorRole: auth.user.role,
           details: { notes: adminNotes },
         })
-        .catch(() => { });
+        .catch(() => {});
 
       return jsonResponse(200, { success: true, message: "Damage claim rejected." });
     } catch (err: unknown) {
@@ -715,7 +1420,11 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       return createAuthErrorResponse(auth, request);
     }
 
-    const replacementId = decodeURIComponent(dispatchMatch[1] || "").trim();
+    const decodedRepId = safeDecodeURIComponent(dispatchMatch[1] || "");
+    if (decodedRepId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid replacement ID encoding." });
+    }
+    const replacementId = decodedRepId.trim();
     if (!replacementId) {
       return jsonResponse(400, { success: false, error: "Replacement ID is required." });
     }
@@ -832,61 +1541,245 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const refundId = decodeURIComponent(approveRefundMatch[1]!);
-      const refund = await refundRepo.findRefundById(refundId);
-      if (!refund) {
+      const refundId = safeDecodeURIComponent(approveRefundMatch[1]!);
+      if (refundId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid refund ID encoding." });
+      }
+      const preRefund = await refundRepo.findRefundById(refundId);
+      if (!preRefund) {
         return jsonResponse(404, { success: false, error: "Refund record not found." });
       }
 
-      if (refund.status === "SUCCESS") {
-        return jsonResponse(409, { success: false, error: "Refund is already completed." });
-      }
-
-      if (!Number.isFinite(Number(refund.amount)) || Number(refund.amount) <= 0) {
-        return jsonResponse(400, { success: false, error: "Refund amount must be greater than zero." });
-      }
-
-      const paymentRecord = await paymentRepo.getSuccessfulPaymentForOrder(refund.orderId);
-      const gatewayOrderId = paymentRecord?.cfOrderId || refund.orderId;
-
       const idempotencyKey =
-        (typeof refund.gatewayResponse?.["idempotencyKey"] === "string" &&
-          refund.gatewayResponse["idempotencyKey"].trim()) ||
-        `ref_${refund.id}`;
+        (typeof preRefund.gatewayResponse?.["idempotencyKey"] === "string" &&
+          preRefund.gatewayResponse["idempotencyKey"].trim()) ||
+        `ref_${preRefund.id}`;
+
+      // Step 1 (Lock-First): Acquire orders -> refunds FOR UPDATE before gateway call
+      const reserveRes = await withTransaction(async (client) => {
+        await client.query(
+          "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+          [preRefund.orderId],
+        );
+        await client.query("SELECT id, status FROM refunds WHERE order_id = $1 FOR UPDATE;", [
+          preRefund.orderId,
+        ]);
+
+        const lockedRefund = (await refundRepo.findRefundById(refundId, client)) || preRefund;
+        if (lockedRefund.status === "SUCCESS" || lockedRefund.status === "CANCELLED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `Refund is already ${lockedRefund.status}.`,
+          };
+        }
+
+        if (lockedRefund.status === "PENDING" && lockedRefund.cfRefundId) {
+          return {
+            ok: false as const,
+            status: 409,
+            error:
+              "Refund has already been submitted to Cashfree and is awaiting gateway settlement.",
+          };
+        }
+
+        if (
+          lockedRefund.status === "PENDING" &&
+          lockedRefund.gatewayResponse?.["inFlight"] === true &&
+          lockedRefund.gatewayResponse?.["timedOut"] !== true
+        ) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: "Refund submission is already in progress with Cashfree.",
+          };
+        }
+
+        const requestedAmount = roundCurrency(Number(lockedRefund.amount));
+        if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: "Refund amount must be greater than zero.",
+          };
+        }
+
+        const paymentRecord = await paymentRepo.getSuccessfulPaymentForOrder(
+          lockedRefund.orderId,
+          client,
+        );
+        const totalPaid = roundCurrency(
+          await paymentRepo.getTotalPaidAmountForOrder(lockedRefund.orderId, client),
+        );
+        if (!paymentRecord || totalPaid <= 0) {
+          return {
+            ok: false as const,
+            status: 400,
+            error:
+              "Cannot process Cashfree refund: no successfully paid payment exists for this order.",
+          };
+        }
+
+        const totalCommitted = roundCurrency(
+          await refundRepo.getTotalRefundedAmountForOrder(lockedRefund.orderId, client),
+        );
+        const selfCommitted =
+          lockedRefund.status === "PENDING" || lockedRefund.status === "REQUESTED"
+            ? requestedAmount
+            : 0;
+        const otherCommitted = Math.max(0, roundCurrency(totalCommitted - selfCommitted));
+        const remainingBalance = Math.max(0, roundCurrency(totalPaid - otherCommitted));
+
+        if (requestedAmount > remainingBalance + 0.01) {
+          return {
+            ok: false as const,
+            status: 400,
+            error: `Requested refund (₹${requestedAmount}) exceeds remaining refundable balance (₹${remainingBalance}).`,
+          };
+        }
+
+        if (
+          lockedRefund.status !== "PENDING" ||
+          lockedRefund.gatewayResponse?.["timedOut"] === true
+        ) {
+          await refundRepo.updateRefundStatus(
+            lockedRefund.id,
+            {
+              status: "PENDING",
+              gatewayResponse: {
+                ...(lockedRefund.gatewayResponse || {}),
+                idempotencyKey,
+                inFlight: true,
+                timedOut: false,
+              },
+            },
+            client,
+          );
+        }
+
+        return {
+          ok: true as const,
+          refund: lockedRefund,
+          requestedAmount,
+          totalPaid,
+          otherCommitted,
+          gatewayOrderId: paymentRecord.cfOrderId || lockedRefund.orderId,
+        };
+      });
+
+      if (!reserveRes.ok) {
+        return jsonResponse(reserveRes.status, { success: false, error: reserveRes.error });
+      }
+
+      const { refund, requestedAmount, totalPaid, otherCommitted, gatewayOrderId } = reserveRes;
 
       const cfRes = await createCashfreeRefund({
         orderId: gatewayOrderId,
         refundId: idempotencyKey,
-        refundAmount: refund.amount,
+        refundAmount: requestedAmount,
         refundNote: refund.reason,
       });
 
       if (!cfRes.success || !cfRes.data) {
-        const failed = await refundRepo.updateRefundStatus(refund.id, {
-          status: "FAILED",
-          gatewayResponse: {
-            idempotencyKey,
-            error: cfRes.error || "Cashfree refund failed",
-          },
+        const nextFailureStatus: refundRepo.StoredRefundRecord["status"] = cfRes.timedOut
+          ? "PENDING"
+          : "FAILED";
+        const saved = await withTransaction(async (client) => {
+          await client.query(
+            "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+            [refund.orderId],
+          );
+          return refundRepo.updateRefundStatus(
+            refund.id,
+            {
+              status: nextFailureStatus,
+              failureReason: cfRes.error || "Cashfree refund gateway error.",
+              gatewayResponse: {
+                ...(refund.gatewayResponse || {}),
+                idempotencyKey,
+                inFlight: false,
+                timedOut: Boolean(cfRes.timedOut),
+                error: cfRes.error || "Cashfree refund failed",
+              },
+            },
+            client,
+          );
         });
-        return jsonResponse(502, {
+        return jsonResponse(cfRes.timedOut ? 504 : 502, {
           success: false,
+          timedOut: Boolean(cfRes.timedOut),
+          refundFailed: !cfRes.timedOut,
           error: cfRes.error || "Cashfree refund gateway error.",
-          refund: failed,
+          refund: saved,
         });
       }
 
-      const finalStatus =
-        cfRes.data.refundStatus === "SUCCESS" ? "SUCCESS" : "PENDING";
-      const updated = await refundRepo.updateRefundStatus(refund.id, {
-        status: finalStatus,
-        cfRefundId: (cfRes.data.cfRefundId || refund.cfRefundId) ?? null,
-        gatewayReference: cfRes.data.refundArn || null,
-        gatewayResponse: {
-          ...(cfRes.data.rawResponse || {}),
-          idempotencyKey,
-        },
+      const rawGatewayStatus = String(cfRes.data.refundStatus || "PENDING").toUpperCase();
+      const finalStatus: "SUCCESS" | "PENDING" | "FAILED" | "CANCELLED" =
+        rawGatewayStatus === "SUCCESS"
+          ? "SUCCESS"
+          : rawGatewayStatus === "FAILED"
+            ? "FAILED"
+            : rawGatewayStatus === "CANCELLED"
+              ? "CANCELLED"
+              : "PENDING";
+
+      const isFullRefund =
+        finalStatus === "SUCCESS" && otherCommitted + requestedAmount + 0.01 >= totalPaid;
+
+      const updated = await withTransaction(async (client) => {
+        await client.query(
+          "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+          [refund.orderId],
+        );
+        const updRef = await refundRepo.updateRefundStatus(
+          refund.id,
+          {
+            status: finalStatus,
+            cfRefundId: (cfRes.data!.cfRefundId || refund.cfRefundId) ?? null,
+            gatewayReference: cfRes.data!.refundArn || null,
+            gatewayResponse: {
+              ...(cfRes.data!.rawResponse || {}),
+              idempotencyKey,
+            },
+            failureReason:
+              finalStatus === "FAILED" || finalStatus === "CANCELLED"
+                ? `Cashfree reported refund status ${finalStatus}.`
+                : null,
+          },
+          client,
+        );
+        if (isFullRefund) {
+          await orderRepo.updateOrderStatusInDb(
+            refund.orderId,
+            {
+              paymentStatus: "REFUNDED",
+              adminNotes: `Full refund completed via Cashfree (${refund.id}).`,
+            },
+            client,
+          );
+        }
+        return updRef;
       });
+
+      if (finalStatus === "FAILED" || finalStatus === "CANCELLED") {
+        await auditLogRepo
+          .recordAuditLog({
+            action: "REFUND_GATEWAY_REJECTED",
+            entityType: "REFUND",
+            entityId: refund.id,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: { orderId: refund.orderId, amount: requestedAmount, status: finalStatus },
+          })
+          .catch(() => {});
+        return jsonResponse(502, {
+          success: false,
+          error: `Cashfree refund was ${finalStatus.toLowerCase()}.`,
+          refund: updated,
+        });
+      }
 
       await auditLogRepo
         .recordAuditLog({
@@ -896,13 +1789,23 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
           actorId: auth.user.id,
           actorEmail: auth.user.email,
           actorRole: auth.user.role,
-          details: { orderId: refund.orderId, amount: refund.amount, status: finalStatus },
+          details: {
+            orderId: refund.orderId,
+            amount: requestedAmount,
+            status: finalStatus,
+            isFullRefund,
+          },
         })
-        .catch(() => { });
+        .catch(() => {});
 
       return jsonResponse(200, {
         success: true,
-        message: "Refund submitted to Cashfree.",
+        message:
+          finalStatus === "SUCCESS"
+            ? isFullRefund
+              ? "Full refund completed via Cashfree."
+              : "Partial refund completed via Cashfree."
+            : "Refund submitted to Cashfree and awaiting settlement.",
         refund: updated,
       });
     } catch (err: unknown) {
@@ -968,7 +1871,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const paymentId = decodeURIComponent(adminPaymentDetailMatch[1]!);
+      const paymentId = safeDecodeURIComponent(adminPaymentDetailMatch[1]!);
+      if (paymentId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid payment ID encoding." });
+      }
       const detail = await paymentRepo.getAdminPaymentDetail(paymentId);
       if (!detail) {
         return jsonResponse(404, { success: false, error: "Payment transaction not found." });
@@ -995,7 +1901,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const paymentId = decodeURIComponent(adminPaymentReconcileMatch[1]!);
+      const paymentId = safeDecodeURIComponent(adminPaymentReconcileMatch[1]!);
+      if (paymentId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid payment ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
       const action = String(body.action || "VERIFY_OFFLINE_SETTLEMENT");
       const notes = String(body.notes || "").trim();
@@ -1008,81 +1917,304 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         return jsonResponse(404, { success: false, error: "Payment transaction not found." });
       }
 
-      let newStatus: "PAID" | "FAILED" | "PENDING";
-      if (action === "VERIFY_OFFLINE_SETTLEMENT") {
-        newStatus = "PAID";
-      } else if (action === "FLAG_UNRESOLVED") {
-        newStatus = "FAILED";
-      } else if (action === "RESET_PENDING") {
-        newStatus = "PENDING";
-      } else if (action === "RETRY_RECONCILIATION") {
-        newStatus = detail.paymentStatus === "PAID" ? "PAID" : "PENDING";
-      } else {
+      const supportedActions = new Set([
+        "VERIFY_OFFLINE_SETTLEMENT",
+        "FLAG_UNRESOLVED",
+        "RESET_PENDING",
+        "RETRY_RECONCILIATION",
+        "VERIFY_GATEWAY",
+      ]);
+      if (!supportedActions.has(action)) {
         return jsonResponse(400, {
           success: false,
           error: `Unsupported reconciliation action: ${action}`,
         });
       }
 
-      const effectiveRef = settlementRef || detail.transactionRef || detail.paymentId;
+      const isCashfreeOnline = isOnlineCashfreeMethod(detail.paymentMethod, detail.gateway);
       const isSyntheticId = detail.id.startsWith("pay-") || paymentId.startsWith("pay-");
+      const effectiveRef = settlementRef || detail.transactionRef || detail.paymentId;
 
-      // Update payment record in PostgreSQL (upsert a real payments row for synthetic pay-* ids)
-      if (isSyntheticId) {
-        await paymentRepo.upsertPaymentForReconcile({
-          id: detail.id,
+      const writeReconcileAuditLog = async (params: {
+        paymentRecordId?: string | undefined;
+        settlementRefUsed?: string | null | undefined;
+        verifiedWithCashfree: boolean;
+        cfPaymentId?: string | null | undefined;
+        previousStatus?: string | undefined;
+        newStatus?: string | undefined;
+        outcome?: string | undefined;
+        error?: string | undefined;
+      }) => {
+        await auditLogRepo
+          .recordAuditLog({
+            action: "PAYMENT_RECONCILED",
+            entityType: "ORDER",
+            entityId: detail.orderId,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: {
+              paymentId: params.paymentRecordId || detail.id,
+              action,
+              notes,
+              settlementRef: params.settlementRefUsed || effectiveRef,
+              verifiedWithCashfree: params.verifiedWithCashfree,
+              cfPaymentId: params.cfPaymentId ?? null,
+              previousStatus: params.previousStatus ?? detail.paymentStatus,
+              newStatus: params.newStatus ?? detail.paymentStatus,
+              ...(params.outcome ? { outcome: params.outcome } : {}),
+              ...(params.error ? { error: params.error } : {}),
+            },
+          })
+          .catch(() => {});
+      };
+
+      const respondFromLockReconcile = async (
+        res: paymentRepo.ReconcilePaymentResult,
+        opts: { verifiedWithCashfree?: boolean; cfPaymentId?: string | null } = {},
+      ) => {
+        if (!res.success) {
+          if (res.notFound) {
+            return jsonResponse(404, {
+              success: false,
+              error: res.error || "Payment transaction not found.",
+            });
+          }
+          if (res.ineligibleOfflineMethod) {
+            return jsonResponse(400, {
+              success: false,
+              error:
+                res.error ||
+                "Offline settlement override cannot mark an online Cashfree or non-offline payment as PAID.",
+            });
+          }
+          await writeReconcileAuditLog({
+            paymentRecordId: res.paymentId,
+            verifiedWithCashfree: Boolean(opts.verifiedWithCashfree),
+            cfPaymentId: opts.cfPaymentId,
+            previousStatus: res.previousStatus,
+            newStatus: res.newStatus,
+            outcome: "REJECTED",
+            error: res.error,
+          });
+          return jsonResponse(409, {
+            success: false,
+            error: res.error || "Reconciliation transition rejected.",
+          });
+        }
+
+        if (res.alreadyPaid && res.newStatus === "PAID") {
+          return jsonResponse(200, {
+            success: true,
+            duplicate: true,
+            status: "PAID",
+            message: "Payment is already reconciled and verified as PAID.",
+          });
+        }
+
+        await writeReconcileAuditLog({
+          paymentRecordId: res.paymentId,
+          settlementRefUsed: res.paymentRecord?.transactionRef || effectiveRef,
+          verifiedWithCashfree: Boolean(opts.verifiedWithCashfree),
+          cfPaymentId: opts.cfPaymentId,
+          previousStatus: res.previousStatus,
+          newStatus: res.newStatus,
+        });
+
+        return jsonResponse(200, {
+          success: true,
+          status: res.newStatus || "PENDING",
+          message: "Payment reconciliation saved successfully.",
+        });
+      };
+
+      if (
+        action === "VERIFY_OFFLINE_SETTLEMENT" ||
+        action === "FLAG_UNRESOLVED" ||
+        action === "RESET_PENDING"
+      ) {
+        const lockRes = await paymentRepo.reconcilePaymentWithRowLock({
+          paymentId: detail.id,
           orderId: detail.orderId,
-          customerId:
-            detail.customer?.id && detail.customer.id !== "GUEST" ? detail.customer.id : null,
-          method: detail.paymentMethod || "COD",
-          amount: Number(detail.amount) || 0,
-          status: newStatus,
+          action,
+          isSynthetic: isSyntheticId,
           transactionRef: effectiveRef,
-          currency: detail.currency || "INR",
-          gatewayName:
-            (detail.paymentMethod || "").toUpperCase() === "COD" ? "OFFLINE_COD" : "CASHFREE",
           environment: detail.environment || "sandbox",
-          errorDetails: notes ? `Reconciliation Note: ${notes}` : null,
+          notes,
         });
-      } else {
-        await paymentRepo.updatePaymentStatus(detail.id, {
-          status: newStatus,
-          transactionRef: effectiveRef,
-          errorDetails: notes ? `Reconciliation Note: ${notes}` : null,
+        return respondFromLockReconcile(lockRes);
+      }
+
+      // RETRY_RECONCILIATION or VERIFY_GATEWAY
+      if (!isCashfreeOnline) {
+        const noopRes = await paymentRepo.reconcilePaymentWithRowLock({
+          paymentId: detail.id,
+          orderId: detail.orderId,
+          action: "NOOP_PENDING",
+          isSynthetic: isSyntheticId,
+          environment: detail.environment || "sandbox",
+          notes,
+        });
+        return respondFromLockReconcile(noopRes, { verifiedWithCashfree: false });
+      }
+
+      const gatewayOrderId = detail.cfOrderId || detail.orderId;
+      if (!gatewayOrderId) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Missing Cashfree order reference for gateway verification.",
         });
       }
 
-      // Update linked order payment status
-      if (detail.orderId) {
-        await orderRepo.updateOrderStatusInDb(detail.orderId, {
-          paymentStatus: newStatus,
-          transactionReference: effectiveRef,
+      const cfPayRes = await getCashfreeOrderPayments(gatewayOrderId);
+      if (!cfPayRes.success) {
+        return jsonResponse(cfPayRes.timedOut ? 504 : 502, {
+          success: false,
+          error: cfPayRes.error || "Unable to verify payment status with Cashfree.",
         });
       }
 
-      // Record immutable administrative audit log
-      await auditLogRepo
-        .recordAuditLog({
-          action: "PAYMENT_RECONCILED",
-          entityType: "ORDER",
-          entityId: detail.orderId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          actorRole: auth.user.role,
-          details: {
+      const gwPayments = cfPayRes.payments || [];
+      const matchedGwPay =
+        gwPayments.find((p) => p.paymentStatus === "SUCCESS") ||
+        (detail.cfPaymentId
+          ? gwPayments.find((p) => p.cfPaymentId === detail.cfPaymentId)
+          : undefined) ||
+        gwPayments[0];
+
+      if (!matchedGwPay) {
+        const cfOrdRes = await getCashfreeOrder(gatewayOrderId);
+        if (!cfOrdRes.success) {
+          return jsonResponse(cfOrdRes.timedOut ? 504 : 502, {
+            success: false,
+            error: cfOrdRes.error || "Unable to retrieve Cashfree order status.",
+          });
+        }
+        const ordSt = String(cfOrdRes.order?.orderStatus || "").toUpperCase();
+        if (ordSt === "EXPIRED" || ordSt === "TERMINATED") {
+          const failRes = await paymentRepo.reconcilePaymentWithRowLock({
             paymentId: detail.id,
-            action,
+            orderId: detail.orderId,
+            action: "GATEWAY_FAILURE",
+            isSynthetic: isSyntheticId,
+            gatewayResponse: cfOrdRes.order?.rawResponse || null,
+            environment: detail.environment || "sandbox",
             notes,
-            settlementRef: effectiveRef,
-            previousStatus: detail.paymentStatus,
-            newStatus,
-          },
-        })
-        .catch(() => { });
+            failureReason: `Cashfree order status is ${ordSt}`,
+          });
+          return respondFromLockReconcile(failRes, { verifiedWithCashfree: true });
+        }
 
-      return jsonResponse(200, {
-        success: true,
-        message: "Payment reconciliation saved successfully.",
+        const pendingRes = await paymentRepo.reconcilePaymentWithRowLock({
+          paymentId: detail.id,
+          orderId: detail.orderId,
+          action: "NOOP_PENDING",
+          isSynthetic: isSyntheticId,
+          environment: detail.environment || "sandbox",
+          notes,
+        });
+        return respondFromLockReconcile(pendingRes, { verifiedWithCashfree: true });
+      }
+
+      if (matchedGwPay.paymentStatus === "SUCCESS") {
+        const txnRefUsed = matchedGwPay.bankReference || matchedGwPay.cfPaymentId || effectiveRef;
+        const captureRes = await paymentRepo.capturePaymentWithRowLock({
+          paymentId: detail.id,
+          orderId: detail.orderId,
+          cfPaymentId: matchedGwPay.cfPaymentId,
+          gatewayOrderId: matchedGwPay.orderId,
+          expectedGatewayOrderId: gatewayOrderId,
+          gatewayCurrency: matchedGwPay.paymentCurrency,
+          gatewayAmount: matchedGwPay.paymentAmount,
+          requireStrictGatewayFields: true,
+          isSynthetic: isSyntheticId,
+          transactionRef: txnRefUsed,
+          gatewayResponse: matchedGwPay.rawResponse || null,
+          environment: detail.environment || "sandbox",
+          bankReference: matchedGwPay.bankReference || null,
+          paymentMethodType: matchedGwPay.paymentMethod || null,
+          paymentCompletionTime: matchedGwPay.paymentTime || null,
+          adminNotesNote: notes
+            ? `Verified via Cashfree PG reconciliation (Payment ID: ${matchedGwPay.cfPaymentId || "N/A"}): ${notes}`
+            : undefined,
+        });
+
+        if (!captureRes.success) {
+          if (captureRes.error === "Order not found" || captureRes.error === "Payment not found") {
+            return jsonResponse(404, {
+              success: false,
+              error: captureRes.error,
+            });
+          }
+          await writeReconcileAuditLog({
+            paymentRecordId: captureRes.paymentId,
+            settlementRefUsed: txnRefUsed,
+            verifiedWithCashfree: true,
+            cfPaymentId: matchedGwPay.cfPaymentId || null,
+            previousStatus: captureRes.previousStatus,
+            newStatus: captureRes.newStatus,
+            outcome: "REJECTED_FOR_REVIEW",
+            error: captureRes.error,
+          });
+          return jsonResponse(409, {
+            success: false,
+            error: captureRes.error || "Cashfree payment reconciliation rejected.",
+          });
+        }
+
+        if (captureRes.alreadyPaid) {
+          return jsonResponse(200, {
+            success: true,
+            duplicate: true,
+            status: "PAID",
+            message: "Payment is already reconciled and verified as PAID.",
+          });
+        }
+
+        await writeReconcileAuditLog({
+          paymentRecordId: captureRes.paymentId,
+          settlementRefUsed: txnRefUsed,
+          verifiedWithCashfree: true,
+          cfPaymentId: matchedGwPay.cfPaymentId || null,
+          previousStatus: captureRes.previousStatus,
+          newStatus: captureRes.newStatus || "PAID",
+        });
+
+        return jsonResponse(200, {
+          success: true,
+          status: captureRes.newStatus || "PAID",
+          message: "Payment reconciliation saved successfully.",
+        });
+      }
+
+      if (["FAILED", "CANCELLED", "EXPIRED", "USER_DROPPED"].includes(matchedGwPay.paymentStatus)) {
+        const failRes = await paymentRepo.reconcilePaymentWithRowLock({
+          paymentId: detail.id,
+          orderId: detail.orderId,
+          action: "GATEWAY_FAILURE",
+          isSynthetic: isSyntheticId,
+          gatewayResponse: matchedGwPay.rawResponse || null,
+          environment: detail.environment || "sandbox",
+          notes,
+          failureReason: `Cashfree payment status is ${matchedGwPay.paymentStatus}`,
+        });
+        return respondFromLockReconcile(failRes, {
+          verifiedWithCashfree: true,
+          cfPaymentId: matchedGwPay.cfPaymentId || null,
+        });
+      }
+
+      const pendingRes = await paymentRepo.reconcilePaymentWithRowLock({
+        paymentId: detail.id,
+        orderId: detail.orderId,
+        action: "NOOP_PENDING",
+        isSynthetic: isSyntheticId,
+        environment: detail.environment || "sandbox",
+        notes,
+      });
+      return respondFromLockReconcile(pendingRes, {
+        verifiedWithCashfree: true,
+        cfPaymentId: matchedGwPay.cfPaymentId || null,
       });
     } catch (err: any) {
       return jsonResponse(500, {
@@ -1102,7 +2234,10 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     if (!auth.authenticated) {
       return createAuthErrorResponse(auth, request);
     }
-    const evidenceId = decodeURIComponent(adminEvidenceMatch[1]!);
+    const evidenceId = safeDecodeURIComponent(adminEvidenceMatch[1]!);
+    if (evidenceId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid evidence ID encoding." });
+    }
     try {
       const ev = await claimsRepo.findEvidenceById(evidenceId);
       if (!ev) {

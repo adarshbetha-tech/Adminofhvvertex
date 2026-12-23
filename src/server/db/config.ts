@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PoolConfig } from "pg";
+import { safeDecodeURIComponent } from "../../lib/urlSafety";
 import { getCachedHostIp, isIPv4Address } from "./dnsResolver";
 import {
   parseAndValidatePemCa,
@@ -35,7 +36,10 @@ export function loadLocalEnv(): void {
         const trimmed = rawLine.trim();
         if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
         const eqIdx = trimmed.indexOf("=");
-        const key = trimmed.slice(0, eqIdx).trim().replace(/^export\s+/, "");
+        const key = trimmed
+          .slice(0, eqIdx)
+          .trim()
+          .replace(/^export\s+/, "");
         if (!key) continue;
         if (seenKeys.has(key)) {
           duplicateKeys.add(key);
@@ -172,7 +176,10 @@ export function resolveDatabaseUrl(explicitProvider?: DatabaseProvider): string 
       );
     }
     // Sanitize: strip whitespace and accidental surrounding quotes
-    supabaseUrl = supabaseUrl.trim().replace(/^["']|["']$/g, "").trim();
+    supabaseUrl = supabaseUrl
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .trim();
     return supabaseUrl;
   }
 
@@ -240,8 +247,10 @@ export function getDbConfig(explicitProvider?: DatabaseProvider): DbConfig {
     host = parsed.hostname || host;
     port = parsed.port ? parseInt(parsed.port, 10) : port;
     database = parsed.pathname ? parsed.pathname.replace(/^\//, "") : database;
-    user = parsed.username ? decodeURIComponent(parsed.username) : user;
-    password = parsed.password ? decodeURIComponent(parsed.password) : undefined;
+    user = parsed.username ? (safeDecodeURIComponent(parsed.username) ?? parsed.username) : user;
+    password = parsed.password
+      ? (safeDecodeURIComponent(parsed.password) ?? parsed.password)
+      : undefined;
     isPooler =
       parsed.port === "6543" || parsed.searchParams.has("pgbouncer") || host.includes("pooler");
   } catch {

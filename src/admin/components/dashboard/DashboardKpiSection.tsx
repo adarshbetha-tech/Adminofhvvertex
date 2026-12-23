@@ -122,11 +122,7 @@ export function DashboardKpiSection({
                 : `${revenueGrowthPct.toFixed(1)}%`
             }
             changeTone={
-              revenueGrowthPct > 0
-                ? "positive"
-                : revenueGrowthPct < 0
-                  ? "negative"
-                  : "neutral"
+              revenueGrowthPct > 0 ? "positive" : revenueGrowthPct < 0 ? "negative" : "neutral"
             }
             hint={`Prior: ${formatINR(priorRevenue)}`}
             icon={IndianRupee}
@@ -145,11 +141,7 @@ export function DashboardKpiSection({
                 : `${ordersGrowthPct.toFixed(1)}%`
             }
             changeTone={
-              ordersGrowthPct > 0
-                ? "positive"
-                : ordersGrowthPct < 0
-                  ? "negative"
-                  : "neutral"
+              ordersGrowthPct > 0 ? "positive" : ordersGrowthPct < 0 ? "negative" : "neutral"
             }
             hint={`${completedOrders} delivered (Prior: ${priorOrdersCount})`}
             icon={ShoppingBag}
@@ -162,11 +154,7 @@ export function DashboardKpiSection({
             testId="kpi-pending-payments"
             label="Pending Payments"
             value={Number(dashboardStats?.payments?.pending ?? 0).toLocaleString()}
-            changeTone={
-              Number(dashboardStats?.payments?.pending ?? 0) > 0
-                ? "negative"
-                : "neutral"
-            }
+            changeTone={Number(dashboardStats?.payments?.pending ?? 0) > 0 ? "negative" : "neutral"}
             hint="Awaiting gateway confirmation"
             icon={Clock}
             loading={statsFeed.status === "loading"}
@@ -187,16 +175,12 @@ export function DashboardKpiSection({
             testId="kpi-low-stock"
             label="Low Stock"
             value={lowStockProductsCount.toLocaleString()}
-            change={
-              lowStockVariantsCount > 0 ? `${lowStockVariantsCount} variants` : "Healthy"
-            }
+            change={lowStockVariantsCount > 0 ? `${lowStockVariantsCount} variants` : "Healthy"}
             changeTone={lowStockProductsCount > 0 ? "negative" : "positive"}
             hint={`Threshold ≤ ${lowStockThreshold} units`}
             icon={AlertTriangle}
             loading={catalogFeed.status === "loading"}
-            onClick={() =>
-              onNavigateSection("inventory", { statusFilter: "low_stock" })
-            }
+            onClick={() => onNavigateSection("inventory", { statusFilter: "low_stock" })}
           />
         </div>
 
@@ -244,9 +228,7 @@ export function DashboardKpiSection({
             hint={`${outOfStockVariantsCount} variants depleted (0 units)`}
             icon={AlertCircle}
             loading={catalogFeed.status === "loading"}
-            onClick={() =>
-              onNavigateSection("inventory", { statusFilter: "out_of_stock" })
-            }
+            onClick={() => onNavigateSection("inventory", { statusFilter: "out_of_stock" })}
           />
         </div>
       </div>

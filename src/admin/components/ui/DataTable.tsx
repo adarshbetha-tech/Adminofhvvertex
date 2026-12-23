@@ -185,9 +185,7 @@ export function DataTable<TData extends RowData>({
   );
 
   const visibleColumns = table.getVisibleLeafColumns();
-  const hideableColumns = table
-    .getAllLeafColumns()
-    .filter((col) => col.getCanHide());
+  const hideableColumns = table.getAllLeafColumns().filter((col) => col.getCanHide());
   const rows = table.getRowModel().rows;
 
   const cellPadding = activeDensity === "compact" ? "px-3 py-2" : "px-4 py-3";
@@ -224,9 +222,7 @@ export function DataTable<TData extends RowData>({
     >
       {showToolbar && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {toolbarLeft}
-          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">{toolbarLeft}</div>
           <div className="flex flex-wrap items-center gap-2">
             {toolbarRight}
             {enableDensityToggle && (
@@ -302,10 +298,7 @@ export function DataTable<TData extends RowData>({
             maxHeightClassName && cn("overflow-y-auto", maxHeightClassName),
           )}
         >
-          <table
-            className="w-full border-collapse text-left text-sm"
-            aria-label={ariaLabel}
-          >
+          <table className="w-full border-collapse text-left text-sm" aria-label={ariaLabel}>
             <thead
               className={cn(
                 "border-b border-border bg-muted/90 text-xs font-semibold uppercase tracking-wide text-muted-foreground",
@@ -340,10 +333,7 @@ export function DataTable<TData extends RowData>({
                             className="inline-flex items-center gap-1 rounded text-left font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span>
-                              {flexRender(
-                                header.column.columnDef.header,
-                                header.getContext(),
-                              )}
+                              {flexRender(header.column.columnDef.header, header.getContext())}
                             </span>
                             {sorted === "asc" ? (
                               <ArrowUp className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
@@ -377,7 +367,11 @@ export function DataTable<TData extends RowData>({
                         <Skeleton
                           className={cn(
                             "h-4",
-                            cIdx === 0 ? "w-3/4" : cIdx === visibleColumns.length - 1 ? "w-1/2" : "w-5/6",
+                            cIdx === 0
+                              ? "w-3/4"
+                              : cIdx === visibleColumns.length - 1
+                                ? "w-1/2"
+                                : "w-5/6",
                           )}
                         />
                       </td>
@@ -404,7 +398,8 @@ export function DataTable<TData extends RowData>({
                     }
                     className={cn(
                       "transition-colors duration-150 hover:bg-muted/50",
-                      onRowClick && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      onRowClick &&
+                        "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     )}
                   >
                     {row.getVisibleCells().map((cell) => (
@@ -438,10 +433,7 @@ export function DataTable<TData extends RowData>({
               <strong className="font-semibold text-foreground">
                 {Math.min(pagination.page * pagination.limit, pagination.totalItems)}
               </strong>{" "}
-              of{" "}
-              <strong className="font-semibold text-foreground">
-                {pagination.totalItems}
-              </strong>
+              of <strong className="font-semibold text-foreground">{pagination.totalItems}</strong>
             </span>
 
             {onPageSizeChange && (

@@ -71,7 +71,8 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
               padding: "32px",
               maxWidth: 580,
               width: "100%",
-              boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.03)",
+              boxShadow:
+                "0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.03)",
               textAlign: "center",
             }}
           >
@@ -113,8 +114,8 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
                 margin: "0 0 20px",
               }}
             >
-              An unexpected runtime error occurred while rendering the administration interface.
-              The application recovered safely without crashing the browser session.
+              An unexpected runtime error occurred while rendering the administration interface. The
+              application recovered safely without crashing the browser session.
             </p>
 
             {this.state.error && (

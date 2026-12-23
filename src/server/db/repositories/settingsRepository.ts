@@ -9,7 +9,9 @@ export interface StoredSetting {
 }
 
 export async function getAllSettings(): Promise<Record<string, any>> {
-  const res = await query<any>("SELECT key, value, description, updated_by, updated_at FROM store_settings;");
+  const res = await query<any>(
+    "SELECT key, value, description, updated_by, updated_at FROM store_settings;",
+  );
   const result: Record<string, any> = {};
   for (const r of res.rows) {
     result[r.key] = typeof r.value === "string" ? JSON.parse(r.value) : r.value;

@@ -29,12 +29,8 @@ function BrandedLoadingScreen({ message = "Loading Admin Portal..." }: { message
           className="mx-auto mb-4 h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600"
           aria-hidden="true"
         />
-        <h2 className="font-display text-lg font-bold">
-          HV VERTEX Admin Portal
-        </h2>
-        <p className="mt-1 text-sm text-slate-500">
-          {message}
-        </p>
+        <h2 className="font-display text-lg font-bold">HV VERTEX Admin Portal</h2>
+        <p className="mt-1 text-sm text-slate-500">{message}</p>
       </div>
     </div>
   );
@@ -51,19 +47,28 @@ export default function App() {
       .then((res: any) => {
         if (res?.user && (res.user.role === "ADMIN" || res.user.role === "SUPER_ADMIN")) {
           setCurrentUser(res.user);
-          if (typeof window !== "undefined" && (window.location.pathname === "/login" || window.location.pathname === "/")) {
+          if (
+            typeof window !== "undefined" &&
+            (window.location.pathname === "/login" || window.location.pathname === "/")
+          ) {
             window.history.replaceState(null, "", "/admin");
           }
         } else {
           setCurrentUser(null);
-          if (typeof window !== "undefined" && (window.location.pathname === "/" || window.location.pathname.startsWith("/admin"))) {
+          if (
+            typeof window !== "undefined" &&
+            (window.location.pathname === "/" || window.location.pathname.startsWith("/admin"))
+          ) {
             window.history.replaceState(null, "", "/login");
           }
         }
       })
       .catch(() => {
         setCurrentUser(null);
-        if (typeof window !== "undefined" && (window.location.pathname === "/" || window.location.pathname.startsWith("/admin"))) {
+        if (
+          typeof window !== "undefined" &&
+          (window.location.pathname === "/" || window.location.pathname.startsWith("/admin"))
+        ) {
           window.history.replaceState(null, "", "/login");
         }
       })

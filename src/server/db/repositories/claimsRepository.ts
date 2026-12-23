@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { query } from "../index";
 
 export interface StoredCancellationRequest {
@@ -66,11 +67,7 @@ export const VALID_DAMAGE_CLAIM_STATUSES = [
   "REFUNDED",
 ] as const;
 
-export const VALID_RESOLUTION_TYPES = [
-  "REPLACEMENT",
-  "REFUND_EXCEPTION",
-  "REJECTED",
-] as const;
+export const VALID_RESOLUTION_TYPES = ["REPLACEMENT", "REFUND_EXCEPTION", "REJECTED"] as const;
 
 export const VALID_REPLACEMENT_STATUSES = [
   "PROCESSING",
@@ -190,8 +187,10 @@ export async function updateCancellationStatus(
     reviewedBy?: string | null | undefined;
     refundId?: string | null;
   },
+  externalClient?: PoolClient,
 ): Promise<StoredCancellationRequest | null> {
-  const res = await query<any>(
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     `UPDATE cancellation_requests SET
       status = $1,
       admin_notes = COALESCE($2, admin_notes),
@@ -302,8 +301,10 @@ export async function updateDamageClaimStatus(
     adminNotes?: string | null;
     reviewedBy?: string | null | undefined;
   },
+  externalClient?: PoolClient,
 ): Promise<StoredDamageClaim | null> {
-  const res = await query<any>(
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     `UPDATE damage_claims SET
       status = $1,
       resolution_type = COALESCE($2, resolution_type),
@@ -539,10 +540,7 @@ export async function getEvidenceByClaimIds(
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-function mapEnrichedClaimRow(
-  row: any,
-  evidenceList: StoredClaimEvidence[],
-): EnrichedDamageClaim {
+function mapEnrichedClaimRow(row: any, evidenceList: StoredClaimEvidence[]): EnrichedDamageClaim {
   const base = mapDamageClaimRow(row);
   const deliveryIso = row.order_delivered_at
     ? new Date(row.order_delivered_at).toISOString()
@@ -561,7 +559,11 @@ function mapEnrichedClaimRow(
   }
 
   const customerName = String(
-    row.customer_name || row.user_full_name || row.customer_email || row.user_email || "Verified Customer",
+    row.customer_name ||
+      row.user_full_name ||
+      row.customer_email ||
+      row.user_email ||
+      "Verified Customer",
   );
   const customerEmail = String(row.customer_email || row.user_email || "");
   const customerPhone = row.customer_phone || row.user_phone || null;
@@ -683,8 +685,7 @@ export async function listEnrichedDamageClaims(
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   const page = options.page && options.page >= 1 ? Math.floor(options.page) : 1;
-  const limit =
-    options.limit && options.limit >= 1 ? Math.min(200, Math.floor(options.limit)) : 50;
+  const limit = options.limit && options.limit >= 1 ? Math.min(200, Math.floor(options.limit)) : 50;
   const offset = (page - 1) * limit;
 
   const countSql = `
@@ -736,13 +737,8 @@ export async function listEnrichedDamageClaims(
   return { claims, total, counts };
 }
 
-export async function findEnrichedDamageClaimById(
-  id: string,
-): Promise<EnrichedDamageClaim | null> {
-  const res = await query<any>(
-    `${ENRICHED_CLAIM_SELECT} WHERE dc.id = $1 LIMIT 1;`,
-    [id],
-  );
+export async function findEnrichedDamageClaimById(id: string): Promise<EnrichedDamageClaim | null> {
+  const res = await query<any>(`${ENRICHED_CLAIM_SELECT} WHERE dc.id = $1 LIMIT 1;`, [id]);
   if (res.rowCount === 0 || !res.rows[0]) return null;
   const claimId = String(res.rows[0].id);
   const evidence = await getEvidenceByClaimId(claimId);

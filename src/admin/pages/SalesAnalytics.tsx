@@ -17,13 +17,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,29 +32,17 @@ import {
   StatusBadge,
   type AdminColumnDef,
 } from "../components/ui";
-import {
-  getAdminAnalyticsSales,
-  getAdminAnalyticsProducts,
-} from "../services/adminApi";
+import { getAdminAnalyticsSales, getAdminAnalyticsProducts } from "../services/adminApi";
 import { useToast } from "../context/ToastContext";
 import { formatINR } from "../utils/formatters";
 
-const DashboardRevenueChart = lazy(
-  () => import("../components/DashboardRevenueChart"),
-);
+const DashboardRevenueChart = lazy(() => import("../components/DashboardRevenueChart"));
 
 export interface SalesAnalyticsProps {
   onNavigateOrders?: ((filter?: any) => void) | undefined;
 }
 
-type DatePreset =
-  | "today"
-  | "7d"
-  | "30d"
-  | "month"
-  | "year"
-  | "all"
-  | "custom";
+type DatePreset = "today" | "7d" | "30d" | "month" | "year" | "all" | "custom";
 type Granularity = "daily" | "weekly" | "monthly" | "yearly";
 
 interface ProductSalesMetric {
@@ -75,9 +57,7 @@ interface ProductSalesMetric {
   sharePercent: number;
 }
 
-export default function SalesAnalytics({
-  onNavigateOrders,
-}: SalesAnalyticsProps) {
+export default function SalesAnalytics({ onNavigateOrders }: SalesAnalyticsProps) {
   const toast = useToast();
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -89,15 +69,12 @@ export default function SalesAnalytics({
   const [customEndDate, setCustomEndDate] = useState<string>("");
 
   // Chart Granularity State
-  const [chartGranularity, setChartGranularity] =
-    useState<Granularity>("daily");
+  const [chartGranularity, setChartGranularity] = useState<Granularity>("daily");
 
   // Product Search / Filter / Pagination (server-aggregated)
   const [productSearch, setProductSearch] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [productSortBy, setProductSortBy] = useState<
-    "revenue" | "units" | "name"
-  >("revenue");
+  const [productSortBy, setProductSortBy] = useState<"revenue" | "units" | "name">("revenue");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [productPage, setProductPage] = useState<number>(1);
   const [productPageSize, setProductPageSize] = useState<number>(10);
@@ -276,46 +253,26 @@ export default function SalesAnalytics({
     const lines: string[] = [];
 
     lines.push(escapeCsv("HV VERTEX DETAILED SALES ANALYTICS REPORT"));
-    lines.push(
-      `${escapeCsv("Generated Date:")},${escapeCsv(new Date().toISOString())}`,
-    );
-    lines.push(
-      `${escapeCsv("Selected Timeframe:")},${escapeCsv(dateRangeLabel)}`,
-    );
+    lines.push(`${escapeCsv("Generated Date:")},${escapeCsv(new Date().toISOString())}`);
+    lines.push(`${escapeCsv("Selected Timeframe:")},${escapeCsv(dateRangeLabel)}`);
     lines.push("");
 
     lines.push(escapeCsv("EXECUTIVE METRICS"));
     lines.push(`${escapeCsv("Metric")},${escapeCsv("Value")}`);
-    lines.push(
-      `${escapeCsv("Gross Revenue")},${escapeCsv(formatINR(kpis.grossRevenue))}`,
-    );
-    lines.push(
-      `${escapeCsv("Paid Revenue")},${escapeCsv(formatINR(kpis.paidRevenue))}`,
-    );
+    lines.push(`${escapeCsv("Gross Revenue")},${escapeCsv(formatINR(kpis.grossRevenue))}`);
+    lines.push(`${escapeCsv("Paid Revenue")},${escapeCsv(formatINR(kpis.paidRevenue))}`);
     lines.push(
       `${escapeCsv("Refunded Amount")},${escapeCsv(formatINR(refunds.totalRefundedAmount))}`,
     );
-    lines.push(
-      `${escapeCsv("Net Revenue")},${escapeCsv(formatINR(kpis.netRevenue))}`,
-    );
-    lines.push(
-      `${escapeCsv("Total Orders Placed")},${escapeCsv(kpis.totalOrders)}`,
-    );
+    lines.push(`${escapeCsv("Net Revenue")},${escapeCsv(formatINR(kpis.netRevenue))}`);
+    lines.push(`${escapeCsv("Total Orders Placed")},${escapeCsv(kpis.totalOrders)}`);
     lines.push(
       `${escapeCsv("Average Order Value (AOV)")},${escapeCsv(formatINR(kpis.averageOrderValue))}`,
     );
-    lines.push(
-      `${escapeCsv("Delivered Orders")},${escapeCsv(kpis.deliveredOrders)}`,
-    );
-    lines.push(
-      `${escapeCsv("Shipped Orders")},${escapeCsv(kpis.shippedOrders)}`,
-    );
-    lines.push(
-      `${escapeCsv("Pending Orders")},${escapeCsv(kpis.pendingOrders)}`,
-    );
-    lines.push(
-      `${escapeCsv("Cancelled Orders")},${escapeCsv(kpis.cancelledOrders)}`,
-    );
+    lines.push(`${escapeCsv("Delivered Orders")},${escapeCsv(kpis.deliveredOrders)}`);
+    lines.push(`${escapeCsv("Shipped Orders")},${escapeCsv(kpis.shippedOrders)}`);
+    lines.push(`${escapeCsv("Pending Orders")},${escapeCsv(kpis.pendingOrders)}`);
+    lines.push(`${escapeCsv("Cancelled Orders")},${escapeCsv(kpis.cancelledOrders)}`);
     lines.push(
       `${escapeCsv("Cancellation Rate (%)")},${escapeCsv(`${Number(kpis.cancellationRate || 0).toFixed(2)}%`)}`,
     );
@@ -372,9 +329,7 @@ export default function SalesAnalytics({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    toast.success(
-      "Sales Analytics RFC 4180 CSV export downloaded successfully.",
-    );
+    toast.success("Sales Analytics RFC 4180 CSV export downloaded successfully.");
   };
 
   const productSalesColumns = useMemo<AdminColumnDef<ProductSalesMetric>[]>(
@@ -383,11 +338,7 @@ export default function SalesAnalytics({
         id: "name",
         header: "Product",
         accessorFn: (row) => row.name,
-        cell: (ctx) => (
-          <span className="font-medium text-foreground">
-            {ctx.row.original.name}
-          </span>
-        ),
+        cell: (ctx) => <span className="font-medium text-foreground">{ctx.row.original.name}</span>,
       },
       {
         id: "sku",
@@ -461,9 +412,7 @@ export default function SalesAnalytics({
     [],
   );
 
-  const hasProductFilters = Boolean(
-    productSearch.trim() || categoryFilter !== "all",
-  );
+  const hasProductFilters = Boolean(productSearch.trim() || categoryFilter !== "all");
 
   const handleClearProductFilters = () => {
     setProductSearch("");
@@ -485,10 +434,7 @@ export default function SalesAnalytics({
               disabled={loading}
               title="Refresh analytics data"
             >
-              <RefreshCw
-                className={cn("h-4 w-4", loading && "animate-spin")}
-                aria-hidden="true"
-              />
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} aria-hidden="true" />
               <span>Refresh</span>
             </Button>
             <Button
@@ -509,11 +455,7 @@ export default function SalesAnalytics({
           <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Time Period:
           </span>
-          <div
-            className="flex flex-wrap gap-1.5"
-            role="group"
-            aria-label="Date range presets"
-          >
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Date range presets">
             {[
               { id: "all", label: "All Time" },
               { id: "today", label: "Today" },
@@ -664,9 +606,7 @@ export default function SalesAnalytics({
       <Card data-testid="revenue-chart-card">
         <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-base font-semibold">
-              Revenue &amp; Orders Trend
-            </CardTitle>
+            <CardTitle className="text-base font-semibold">Revenue &amp; Orders Trend</CardTitle>
             <CardDescription>
               Server-aggregated {chartGranularity} curve ({chartData.length} intervals)
             </CardDescription>
@@ -705,9 +645,7 @@ export default function SalesAnalytics({
               className="py-10"
             />
           ) : (
-            <Suspense
-              fallback={<Skeleton className="h-[280px] w-full rounded-md" />}
-            >
+            <Suspense fallback={<Skeleton className="h-[280px] w-full rounded-md" />}>
               <DashboardRevenueChart buckets={chartData} />
             </Suspense>
           )}
@@ -718,13 +656,8 @@ export default function SalesAnalytics({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card data-testid="category-sales-card">
           <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border pb-4">
-            <CardTitle className="text-base font-semibold">
-              Sales by Category
-            </CardTitle>
-            <StatusBadge
-              tone="info"
-              label={`${categorySales.length} Active Categories`}
-            />
+            <CardTitle className="text-base font-semibold">Sales by Category</CardTitle>
+            <StatusBadge tone="info" label={`${categorySales.length} Active Categories`} />
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
             {categorySales.length === 0 ? (
@@ -738,9 +671,7 @@ export default function SalesAnalytics({
                 {categorySales.map((cat: any) => (
                   <div key={cat.categoryName} className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span className="font-medium text-foreground">
-                        {cat.categoryName}
-                      </span>
+                      <span className="font-medium text-foreground">{cat.categoryName}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">
                         <strong className="font-semibold text-foreground">
                           {formatINR(cat.revenue)}
@@ -805,7 +736,11 @@ export default function SalesAnalytics({
                   <span>Refunds Summary</span>
                 </div>
                 <div className="mt-1 text-muted-foreground">
-                  Completed: <strong className="text-foreground">{formatINR(refunds.totalRefundedAmount)}</strong> ({refunds.successfulRefunds}/{refunds.totalRefunds})
+                  Completed:{" "}
+                  <strong className="text-foreground">
+                    {formatINR(refunds.totalRefundedAmount)}
+                  </strong>{" "}
+                  ({refunds.successfulRefunds}/{refunds.totalRefunds})
                 </div>
                 <div className="text-muted-foreground">
                   Pending: {formatINR(refunds.pendingRefundAmount)} ({refunds.pendingRefunds})
@@ -818,10 +753,13 @@ export default function SalesAnalytics({
                   <span>Customer Telemetry</span>
                 </div>
                 <div className="mt-1 text-muted-foreground">
-                  Registered: <strong className="text-foreground">{customers.totalRegisteredCustomers}</strong> (B2B: {customers.b2bCustomers})
+                  Registered:{" "}
+                  <strong className="text-foreground">{customers.totalRegisteredCustomers}</strong>{" "}
+                  (B2B: {customers.b2bCustomers})
                 </div>
                 <div className="text-muted-foreground">
-                  Ordering: {customers.orderingCustomersInRange} · Repeat: {customers.repeatCustomersInRange}
+                  Ordering: {customers.orderingCustomersInRange} · Repeat:{" "}
+                  {customers.repeatCustomersInRange}
                 </div>
               </div>
             </div>
@@ -830,15 +768,12 @@ export default function SalesAnalytics({
               <div className="flex justify-between gap-2 text-foreground">
                 <span>Cancellation Frequency:</span>
                 <strong>
-                  {kpis.cancelledOrders} orders (
-                  {Number(kpis.cancellationRate || 0).toFixed(1)}%)
+                  {kpis.cancelledOrders} orders ({Number(kpis.cancellationRate || 0).toFixed(1)}%)
                 </strong>
               </div>
               <div className="flex justify-between gap-2 text-foreground">
                 <span>Cancelled Order Value:</span>
-                <strong className="text-destructive">
-                  {formatINR(kpis.cancelledAmount)}
-                </strong>
+                <strong className="text-destructive">{formatINR(kpis.cancelledAmount)}</strong>
               </div>
             </div>
           </CardContent>
@@ -869,7 +804,9 @@ export default function SalesAnalytics({
                 >
                   <thead className="border-b border-border bg-muted/60 text-xs uppercase text-muted-foreground">
                     <tr>
-                      <th scope="col" className="w-12 px-3 py-2.5 font-semibold">Rank</th>
+                      <th scope="col" className="w-12 px-3 py-2.5 font-semibold">
+                        Rank
+                      </th>
                       <th scope="col" className="px-3 py-2.5 font-semibold">
                         Product &amp; SKU
                       </th>
@@ -886,23 +823,14 @@ export default function SalesAnalytics({
                       <tr key={prod.id} className="hover:bg-muted/40">
                         <td className="px-3 py-2.5">
                           <StatusBadge
-                            tone={
-                              idx === 0
-                                ? "warning"
-                                : idx === 1
-                                  ? "success"
-                                  : "neutral"
-                            }
+                            tone={idx === 0 ? "warning" : idx === 1 ? "success" : "neutral"}
                             label={`#${idx + 1}`}
                           />
                         </td>
                         <td className="px-3 py-2.5">
-                          <div className="font-medium text-foreground">
-                            {prod.name}
-                          </div>
+                          <div className="font-medium text-foreground">{prod.name}</div>
                           <div className="text-xs text-muted-foreground">
-                            <code className="font-mono">{prod.sku}</code> ·{" "}
-                            {prod.categoryName}
+                            <code className="font-mono">{prod.sku}</code> · {prod.categoryName}
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-center font-semibold tabular-nums">
@@ -929,9 +857,7 @@ export default function SalesAnalytics({
               />
               <span>Slow-Moving &amp; Dead Stock Watchlist</span>
             </CardTitle>
-            <CardDescription>
-              Lowest unit velocity items requiring review
-            </CardDescription>
+            <CardDescription>Lowest unit velocity items requiring review</CardDescription>
           </CardHeader>
           <CardContent className="p-4 sm:p-5">
             <div className="overflow-x-auto rounded-lg border border-border">
@@ -944,7 +870,9 @@ export default function SalesAnalytics({
                     <th scope="col" className="px-3 py-2.5 font-semibold">
                       Product &amp; SKU
                     </th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Category</th>
+                    <th scope="col" className="px-3 py-2.5 font-semibold">
+                      Category
+                    </th>
                     <th scope="col" className="px-3 py-2.5 text-center font-semibold">
                       Units Sold
                     </th>
@@ -957,16 +885,10 @@ export default function SalesAnalytics({
                   {leastSelling.map((prod) => (
                     <tr key={prod.id} className="hover:bg-muted/40">
                       <td className="px-3 py-2.5">
-                        <div className="font-medium text-foreground">
-                          {prod.name}
-                        </div>
-                        <code className="font-mono text-xs text-muted-foreground">
-                          {prod.sku}
-                        </code>
+                        <div className="font-medium text-foreground">{prod.name}</div>
+                        <code className="font-mono text-xs text-muted-foreground">{prod.sku}</code>
                       </td>
-                      <td className="px-3 py-2.5 text-muted-foreground">
-                        {prod.categoryName}
-                      </td>
+                      <td className="px-3 py-2.5 text-muted-foreground">{prod.categoryName}</td>
                       <td className="px-3 py-2.5 text-center">
                         <StatusBadge
                           tone={prod.unitsSold === 0 ? "danger" : "neutral"}
@@ -1048,8 +970,8 @@ export default function SalesAnalytics({
           ariaLabel="Sales by product breakdown"
           toolbarLeft={
             <span className="text-xs text-muted-foreground">
-              Displaying {paginatedProductSales.length} of{" "}
-              {allProductSalesCount} catalog/sold products ({productPagination.totalItems} matching filter)
+              Displaying {paginatedProductSales.length} of {allProductSalesCount} catalog/sold
+              products ({productPagination.totalItems} matching filter)
             </span>
           }
           toolbarRight={
@@ -1071,9 +993,7 @@ export default function SalesAnalytics({
               ? "No product records matched your search or category filter criteria."
               : "No sales records recorded for products in this timeframe."
           }
-          onClearFilters={
-            hasProductFilters ? handleClearProductFilters : undefined
-          }
+          onClearFilters={hasProductFilters ? handleClearProductFilters : undefined}
           pagination={productPagination}
           pageSizeOptions={[10, 25, 50]}
           onPageChange={setProductPage}

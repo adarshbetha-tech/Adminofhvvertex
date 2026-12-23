@@ -1,4 +1,5 @@
 import * as catalogRepo from "./db/repositories/catalogRepository";
+import { safeDecodeURIComponent } from "../lib/urlSafety";
 import {
   requireAdmin,
   createAuthErrorResponse,
@@ -26,12 +27,19 @@ const buildJsonResponse = jsonResponse;
  */
 export async function verifyAdminRequest(request: Request): Promise<{
   authorized: boolean;
+  userId?: string;
+  email?: string;
   role?: string;
   error?: string;
 }> {
   const auth = await requireAdmin(request);
   if (auth.authenticated) {
-    return { authorized: true, role: auth.user.role };
+    return {
+      authorized: true,
+      userId: auth.user.id,
+      email: auth.user.email,
+      role: auth.user.role,
+    };
   }
   return { authorized: false, error: "Access denied. Administrator privileges required." };
 }
@@ -52,8 +60,14 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
   // /api/categories
   // ----------------------------------------------------
   if (pathname.startsWith("/api/categories")) {
-    const parts = pathname.replace(/^\/api\/categories\/?/, "").split("/").filter(Boolean);
-    const categoryIdOrSlug = parts[0] ? decodeURIComponent(parts[0]) : null;
+    const parts = pathname
+      .replace(/^\/api\/categories\/?/, "")
+      .split("/")
+      .filter(Boolean);
+    const categoryIdOrSlug = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    if (parts[0] && categoryIdOrSlug === null) {
+      return jsonResponse(400, { success: false, error: "Invalid category parameter encoding." });
+    }
 
     // GET /api/categories or /api/categories/:idOrSlug (Admin only)
     if (request.method === "GET") {
@@ -69,7 +83,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
             cat = await catalogRepo.findCategoryBySlug(categoryIdOrSlug);
           }
           if (!cat) {
-            return jsonResponse(404, { success: false, error: `Category '${categoryIdOrSlug}' not found.` });
+            return jsonResponse(404, {
+              success: false,
+              error: `Category '${categoryIdOrSlug}' not found.`,
+            });
           }
           const catProducts = await catalogRepo.getAllProducts({
             category: cat.slug,
@@ -104,7 +121,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
       try {
         const body = await request.json();
         if (!body.name || !body.slug) {
-          return jsonResponse(400, { success: false, error: "Category name and slug are required." });
+          return jsonResponse(400, {
+            success: false,
+            error: "Category name and slug are required.",
+          });
         }
         const created = await catalogRepo.createCategory(body);
         return jsonResponse(201, { success: true, category: created });
@@ -127,7 +147,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         const body = await request.json();
         const updated = await catalogRepo.updateCategory(categoryIdOrSlug, body);
         if (!updated) {
-          return jsonResponse(404, { success: false, error: `Category '${categoryIdOrSlug}' not found.` });
+          return jsonResponse(404, {
+            success: false,
+            error: `Category '${categoryIdOrSlug}' not found.`,
+          });
         }
         return jsonResponse(200, { success: true, category: updated });
       } catch (err: unknown) {
@@ -156,9 +179,15 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
   // /api/products
   // ----------------------------------------------------
   if (pathname.startsWith("/api/products")) {
-    const parts = pathname.replace(/^\/api\/products\/?/, "").split("/").filter(Boolean);
-    const productIdOrSlug = parts[0] ? decodeURIComponent(parts[0]) : null;
-    const subResource = parts[1] ? decodeURIComponent(parts[1]) : null;
+    const parts = pathname
+      .replace(/^\/api\/products\/?/, "")
+      .split("/")
+      .filter(Boolean);
+    const productIdOrSlug = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    const subResource = parts[1] ? safeDecodeURIComponent(parts[1]) : null;
+    if ((parts[0] && productIdOrSlug === null) || (parts[1] && subResource === null)) {
+      return jsonResponse(400, { success: false, error: "Invalid product parameter encoding." });
+    }
 
     if (subResource === "reviews") {
       return null;
@@ -183,7 +212,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
             product = await catalogRepo.findProductById(productIdOrSlug);
           }
           if (!product) {
-            return jsonResponse(404, { success: false, error: `Product '${productIdOrSlug}' not found.` });
+            return jsonResponse(404, {
+              success: false,
+              error: `Product '${productIdOrSlug}' not found.`,
+            });
           }
           return jsonResponse(200, { success: true, product });
         }
@@ -195,7 +227,9 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         const status = url.searchParams.get("status") || undefined;
         const includeInactive = url.searchParams.get("includeInactive") === "true";
         const page = url.searchParams.get("page") ? parseInt(url.searchParams.get("page")!, 10) : 1;
-        const limit = url.searchParams.get("limit") ? parseInt(url.searchParams.get("limit")!, 10) : 50;
+        const limit = url.searchParams.get("limit")
+          ? parseInt(url.searchParams.get("limit")!, 10)
+          : 50;
 
         const result = await catalogRepo.getAllProducts({
           category,
@@ -234,7 +268,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
       try {
         const body = await request.json();
         if (!body.name || !body.slug) {
-          return jsonResponse(400, { success: false, error: "Product name and slug are required." });
+          return jsonResponse(400, {
+            success: false,
+            error: "Product name and slug are required.",
+          });
         }
         const created = await catalogRepo.createProduct(body);
         return jsonResponse(201, { success: true, product: created });
@@ -260,7 +297,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
       try {
         const body = await request.json();
         if (!body.name || !body.sku || body.price === undefined) {
-          return jsonResponse(400, { success: false, error: "Variant name, sku and price are required." });
+          return jsonResponse(400, {
+            success: false,
+            error: "Variant name, sku and price are required.",
+          });
         }
         const created = await catalogRepo.createVariant({
           ...body,
@@ -286,7 +326,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         const body = await request.json();
         const updated = await catalogRepo.updateProduct(productIdOrSlug, body);
         if (!updated) {
-          return jsonResponse(404, { success: false, error: `Product '${productIdOrSlug}' not found.` });
+          return jsonResponse(404, {
+            success: false,
+            error: `Product '${productIdOrSlug}' not found.`,
+          });
         }
         return jsonResponse(200, { success: true, product: updated });
       } catch (err: unknown) {
@@ -315,9 +358,15 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
   // /api/variants/:idOrSku/price
   // ----------------------------------------------------
   if (pathname.startsWith("/api/variants")) {
-    const parts = pathname.replace(/^\/api\/variants\/?/, "").split("/").filter(Boolean);
-    const variantIdOrSku = parts[0] ? decodeURIComponent(parts[0]) : null;
-    const action = parts[1] ? decodeURIComponent(parts[1]) : null;
+    const parts = pathname
+      .replace(/^\/api\/variants\/?/, "")
+      .split("/")
+      .filter(Boolean);
+    const variantIdOrSku = parts[0] ? safeDecodeURIComponent(parts[0]) : null;
+    const action = parts[1] ? safeDecodeURIComponent(parts[1]) : null;
+    if ((parts[0] && variantIdOrSku === null) || (parts[1] && action === null)) {
+      return jsonResponse(400, { success: false, error: "Invalid variant parameter encoding." });
+    }
 
     if (request.method === "GET" && variantIdOrSku) {
       const auth = await requireAdmin(request);
@@ -331,7 +380,10 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
           v = await catalogRepo.findVariantBySku(variantIdOrSku);
         }
         if (!v) {
-          return jsonResponse(404, { success: false, error: `Variant '${variantIdOrSku}' not found.` });
+          return jsonResponse(404, {
+            success: false,
+            error: `Variant '${variantIdOrSku}' not found.`,
+          });
         }
         return jsonResponse(200, { success: true, variant: v });
       } catch (err: unknown) {
@@ -354,9 +406,16 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         if (body.price === undefined) {
           return jsonResponse(400, { success: false, error: "New price is required." });
         }
-        const updated = await catalogRepo.updateVariantPrice(variantIdOrSku, Number(body.price), body.mrp ? Number(body.mrp) : undefined);
+        const updated = await catalogRepo.updateVariantPrice(
+          variantIdOrSku,
+          Number(body.price),
+          body.mrp ? Number(body.mrp) : undefined,
+        );
         if (!updated) {
-          return jsonResponse(404, { success: false, error: `Variant '${variantIdOrSku}' not found.` });
+          return jsonResponse(404, {
+            success: false,
+            error: `Variant '${variantIdOrSku}' not found.`,
+          });
         }
         return jsonResponse(200, { success: true, variant: updated });
       } catch (err: unknown) {
@@ -383,4 +442,3 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
 
   return null;
 }
-

@@ -22,8 +22,7 @@ const PLATFORM_RULES: Record<
 };
 
 export type SocialValidationResult =
-  | { valid: true; value: string }
-  | { valid: false; error: string };
+  { valid: true; value: string } | { valid: false; error: string };
 
 /**
  * Validates and normalizes an optional LinkedIn or Instagram URL.

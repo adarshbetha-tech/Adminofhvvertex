@@ -52,10 +52,7 @@ interface AdminSettingsProps {
   currentAdminUser?: any;
 }
 
-export default function AdminSettings({
-  healthStatus,
-  currentAdminUser,
-}: AdminSettingsProps) {
+export default function AdminSettings({ healthStatus, currentAdminUser }: AdminSettingsProps) {
   const toast = useToast();
   const [currentHealth] = useState<any>(healthStatus);
   const [testingHealth, setTestingHealth] = useState(false);
@@ -70,7 +67,9 @@ export default function AdminSettings({
   // Consignor & Logistics Dispatch Details
   const [consignorForm, setConsignorForm] = useState<any>(() => getConsignorSettings());
   const [savedConsignor, setSavedConsignor] = useState<any>(() => getConsignorSettings());
-  const [consignorNotice, setConsignorNotice] = useState<{ type: string; text: string } | null>(null);
+  const [consignorNotice, setConsignorNotice] = useState<{ type: string; text: string } | null>(
+    null,
+  );
   const [savingConsignor, setSavingConsignor] = useState(false);
 
   // Storefront Social Media Links
@@ -115,7 +114,11 @@ export default function AdminSettings({
           setConsignorForm(res.settings.consignor_settings);
           setSavedConsignor(res.settings.consignor_settings);
         }
-        if (res && res.success && res.settings?.inventory_settings?.lowStockThreshold !== undefined) {
+        if (
+          res &&
+          res.success &&
+          res.settings?.inventory_settings?.lowStockThreshold !== undefined
+        ) {
           const dbThreshold = Number(res.settings.inventory_settings.lowStockThreshold);
           if (Number.isFinite(dbThreshold) && dbThreshold >= 0) {
             setOperationalSettings((prev: any) => ({ ...prev, lowStockThreshold: dbThreshold }));
@@ -143,8 +146,7 @@ export default function AdminSettings({
       });
   }, []);
 
-  const hasUnsavedChanges =
-    JSON.stringify(operationalSettings) !== JSON.stringify(savedSettings);
+  const hasUnsavedChanges = JSON.stringify(operationalSettings) !== JSON.stringify(savedSettings);
   const hasSocialUnsavedChanges =
     socialLinks.linkedinUrl !== savedSocialLinks.linkedinUrl ||
     socialLinks.instagramUrl !== savedSocialLinks.instagramUrl;
@@ -164,10 +166,9 @@ export default function AdminSettings({
       const startTime = performance.now();
       const res = await getSystemHealth();
       const latencyMs = Math.round(performance.now() - startTime);
-      const dbStatusText =
-        res.database?.connected
-          ? `${res.database.type || "PostgreSQL"} database connected`
-          : "Database status verified";
+      const dbStatusText = res.database?.connected
+        ? `${res.database.type || "PostgreSQL"} database connected`
+        : "Database status verified";
       setTestResult({
         type: "success",
         text: `Live Health Check Succeeded: Service is ${res.status} (${dbStatusText}).`,
@@ -378,7 +379,8 @@ export default function AdminSettings({
         confirmPassword: confirmPasswordInput,
       });
       const successMsg =
-        res?.message || "Password updated successfully. Other active sessions have been signed out.";
+        res?.message ||
+        "Password updated successfully. Other active sessions have been signed out.";
       setPasswordNotice({ type: "success", text: successMsg });
       setCurrentPasswordInput("");
       setNewPasswordInput("");
@@ -403,7 +405,7 @@ export default function AdminSettings({
       setConsignorNotice(null);
       await updateConsignorSettings(
         consignorForm,
-        operator.fullName || operator.name || "Chief Administrator"
+        operator.fullName || operator.name || "Chief Administrator",
       );
       setSavedConsignor({ ...consignorForm });
       setConsignorNotice({
@@ -527,8 +529,8 @@ export default function AdminSettings({
             feedbackNotice.type === "success"
               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
               : feedbackNotice.type === "error" || feedbackNotice.type === "warning"
-              ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-              : "border-sky-500/30 bg-sky-500/10 text-foreground"
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                : "border-sky-500/30 bg-sky-500/10 text-foreground"
           }`}
         >
           {feedbackNotice.type === "success" ? (
@@ -560,8 +562,9 @@ export default function AdminSettings({
           aria-hidden="true"
         />
         <div className="leading-relaxed">
-          <strong className="font-semibold">Configuration Scope:</strong> In this frontend environment,
-          session preferences operate via browser storage alongside connected store settings endpoints.
+          <strong className="font-semibold">Configuration Scope:</strong> In this frontend
+          environment, session preferences operate via browser storage alongside connected store
+          settings endpoints.
         </div>
       </div>
 
@@ -661,7 +664,8 @@ export default function AdminSettings({
               <div>
                 <CardTitle className="text-base">Social media</CardTitle>
                 <CardDescription>
-                  Manage public LinkedIn and Instagram links shown in the storefront footer and Contact page
+                  Manage public LinkedIn and Instagram links shown in the storefront footer and
+                  Contact page
                 </CardDescription>
               </div>
             </div>
@@ -840,7 +844,8 @@ export default function AdminSettings({
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                Applied across Products catalog filters, Inventory management, and Dashboard metrics.
+                Applied across Products catalog filters, Inventory management, and Dashboard
+                metrics.
               </p>
               {errors["lowStockThreshold"] && (
                 <p className="text-xs font-semibold text-destructive">
@@ -1043,7 +1048,8 @@ export default function AdminSettings({
         <div className="border-b border-border pb-2">
           <h2 className="text-lg font-semibold text-foreground">Tax and Shipping</h2>
           <p className="text-xs text-muted-foreground">
-            Warehouse consignor registration, GST/business identifiers, and courier dispatch details.
+            Warehouse consignor registration, GST/business identifiers, and courier dispatch
+            details.
           </p>
         </div>
 
@@ -1058,7 +1064,8 @@ export default function AdminSettings({
                   Logistics Dispatch &amp; Consignor Settings
                 </CardTitle>
                 <CardDescription>
-                  Verified warehouse dispatch information, legal business identity, and carrier handover signatures
+                  Verified warehouse dispatch information, legal business identity, and carrier
+                  handover signatures
                 </CardDescription>
               </div>
             </div>
@@ -1137,9 +1144,7 @@ export default function AdminSettings({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="consignor-phone-input">
-                    Warehouse Dispatch Contact Phone *
-                  </Label>
+                  <Label htmlFor="consignor-phone-input">Warehouse Dispatch Contact Phone *</Label>
                   <Input
                     id="consignor-phone-input"
                     value={consignorForm.phone}
@@ -1537,7 +1542,9 @@ export default function AdminSettings({
                 <Database className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
-                <CardTitle className="text-base">PostgreSQL Database &amp; Runtime Status</CardTitle>
+                <CardTitle className="text-base">
+                  PostgreSQL Database &amp; Runtime Status
+                </CardTitle>
                 <CardDescription>
                   Server database connectivity and UI preference configuration
                 </CardDescription>
@@ -1545,7 +1552,9 @@ export default function AdminSettings({
             </div>
             <StatusBadge
               tone={currentHealth?.database?.connected ? "success" : "info"}
-              label={currentHealth?.database?.connected ? "PostgreSQL Connected" : "Status Check Ready"}
+              label={
+                currentHealth?.database?.connected ? "PostgreSQL Connected" : "Status Check Ready"
+              }
             />
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

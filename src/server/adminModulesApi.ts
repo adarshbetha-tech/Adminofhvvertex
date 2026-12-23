@@ -16,6 +16,8 @@ import * as settingsRepo from "./db/repositories/settingsRepository";
 import * as auditLogRepo from "./db/repositories/auditLogRepository";
 import * as contactRepo from "./db/repositories/contactRepository";
 import { validateSocialUrl } from "../lib/socialLinks";
+import { readRfqAttachmentBuffer } from "./storage/objectStorage";
+import { safeDecodeURIComponent } from "../lib/urlSafety";
 
 export async function handleAdminModulesFetchApi(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
@@ -72,7 +74,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         error: valResult.error,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Internal server error.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Internal server error."),
+      });
     }
   }
 
@@ -85,7 +90,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const metrics = await couponRepo.getCouponDashboardMetrics();
       return jsonResponse(200, { success: true, metrics });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to fetch coupon metrics.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to fetch coupon metrics."),
+      });
     }
   }
 
@@ -100,10 +108,18 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const page = Number(url.searchParams.get("page") || 1);
       const limit = Number(url.searchParams.get("limit") || 50);
 
-      const result = await couponRepo.listCouponRedemptions({ couponId, customerEmail, page, limit });
+      const result = await couponRepo.listCouponRedemptions({
+        couponId,
+        customerEmail,
+        page,
+        limit,
+      });
       return jsonResponse(200, { success: true, ...result });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list redemptions.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list redemptions."),
+      });
     }
   }
 
@@ -117,11 +133,20 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const status = url.searchParams.get("status") || undefined;
       const category = url.searchParams.get("category") || undefined;
       const promotionType = url.searchParams.get("promotionType") || undefined;
-      const discountType = url.searchParams.get("discountType") || url.searchParams.get("type") || undefined;
+      const discountType =
+        url.searchParams.get("discountType") || url.searchParams.get("type") || undefined;
       const page = Number(url.searchParams.get("page") || 1);
       const limit = Number(url.searchParams.get("limit") || 50);
 
-      const result = await couponRepo.listCoupons({ search, status, category, promotionType, discountType, page, limit });
+      const result = await couponRepo.listCoupons({
+        search,
+        status,
+        category,
+        promotionType,
+        discountType,
+        page,
+        limit,
+      });
       return jsonResponse(200, {
         success: true,
         count: result.coupons.length,
@@ -129,7 +154,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         coupons: result.coupons,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list coupons.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list coupons."),
+      });
     }
   }
 
@@ -142,18 +170,31 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const body = await request.json();
       const created = await couponRepo.createCoupon(body);
 
-      await auditLogRepo.recordAuditLog({
-        action: "COUPON_CREATED",
-        entityType: "COUPON",
-        entityId: created.id,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { code: created.code, discountType: created.discountType, value: created.discountValue },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "COUPON_CREATED",
+          entityType: "COUPON",
+          entityId: created.id,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: {
+            code: created.code,
+            discountType: created.discountType,
+            value: created.discountValue,
+          },
+        })
+        .catch(() => {});
 
-      return jsonResponse(201, { success: true, coupon: created, message: "Coupon created successfully in PostgreSQL." });
+      return jsonResponse(201, {
+        success: true,
+        coupon: created,
+        message: "Coupon created successfully in PostgreSQL.",
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to create coupon." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to create coupon."),
+      });
     }
   }
 
@@ -164,14 +205,24 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const couponId = decodeURIComponent(couponRedemptionsMatch[1]!);
+      const couponId = safeDecodeURIComponent(couponRedemptionsMatch[1]!);
+      if (couponId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid coupon ID encoding." });
+      }
       const page = Number(url.searchParams.get("page") || 1);
       const limit = Number(url.searchParams.get("limit") || 50);
 
       const result = await couponRepo.listCouponRedemptions({ couponId, page, limit });
       return jsonResponse(200, { success: true, ...result });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list redemptions for coupon.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError(
+          "AdminModulesApi",
+          err,
+          "Failed to list redemptions for coupon.",
+        ),
+      });
     }
   }
 
@@ -182,7 +233,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const couponId = decodeURIComponent(couponToggleMatch[1]!);
+      const couponId = safeDecodeURIComponent(couponToggleMatch[1]!);
+      if (couponId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid coupon ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
       const newStatus = body.status === "active" ? "active" : "inactive";
       const updated = await couponRepo.toggleCouponStatus(couponId, newStatus);
@@ -190,18 +244,27 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         return jsonResponse(404, { success: false, error: "Coupon not found." });
       }
 
-      await auditLogRepo.recordAuditLog({
-        action: newStatus === "active" ? "COUPON_ACTIVATED" : "COUPON_DEACTIVATED",
-        entityType: "COUPON",
-        entityId: couponId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { code: updated.code, newStatus },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: newStatus === "active" ? "COUPON_ACTIVATED" : "COUPON_DEACTIVATED",
+          entityType: "COUPON",
+          entityId: couponId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { code: updated.code, newStatus },
+        })
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, coupon: updated, message: `Coupon is now ${newStatus}.` });
+      return jsonResponse(200, {
+        success: true,
+        coupon: updated,
+        message: `Coupon is now ${newStatus}.`,
+      });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to toggle status.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to toggle status."),
+      });
     }
   }
 
@@ -212,21 +275,26 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const couponId = decodeURIComponent(couponExtendMatch[1]!);
+      const couponId = safeDecodeURIComponent(couponExtendMatch[1]!);
+      if (couponId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid coupon ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
       const updated = await couponRepo.extendCouponExpiry(couponId, body);
       if (!updated) {
         return jsonResponse(404, { success: false, error: "Coupon not found." });
       }
 
-      await auditLogRepo.recordAuditLog({
-        action: "COUPON_EXPIRY_EXTENDED",
-        entityType: "COUPON",
-        entityId: couponId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { code: updated.code, newValidUntil: updated.validUntil, body },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "COUPON_EXPIRY_EXTENDED",
+          entityType: "COUPON",
+          entityId: couponId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { code: updated.code, newValidUntil: updated.validUntil, body },
+        })
+        .catch(() => {});
 
       return jsonResponse(200, {
         success: true,
@@ -234,7 +302,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         message: `Coupon ${updated.code} expiry extended successfully.`,
       });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to extend coupon expiry." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to extend coupon expiry."),
+      });
     }
   }
 
@@ -245,7 +316,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const couponId = decodeURIComponent(adminCouponMatch[1]!);
+      const couponId = safeDecodeURIComponent(adminCouponMatch[1]!);
+      if (couponId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid coupon ID encoding." });
+      }
       const body = await request.json();
       const updated = await couponRepo.updateCoupon(couponId, body);
 
@@ -253,18 +327,27 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         return jsonResponse(404, { success: false, error: "Coupon not found." });
       }
 
-      await auditLogRepo.recordAuditLog({
-        action: "COUPON_UPDATED",
-        entityType: "COUPON",
-        entityId: couponId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { code: updated.code, updates: body },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "COUPON_UPDATED",
+          entityType: "COUPON",
+          entityId: couponId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { code: updated.code, updates: body },
+        })
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, coupon: updated, message: "Coupon updated successfully." });
+      return jsonResponse(200, {
+        success: true,
+        coupon: updated,
+        message: "Coupon updated successfully.",
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to update coupon." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to update coupon."),
+      });
     }
   }
 
@@ -274,23 +357,31 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const couponId = decodeURIComponent(adminCouponMatch[1]!);
+      const couponId = safeDecodeURIComponent(adminCouponMatch[1]!);
+      if (couponId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid coupon ID encoding." });
+      }
       const deleted = await couponRepo.deleteCoupon(couponId);
       if (!deleted) {
         return jsonResponse(404, { success: false, error: "Coupon not found." });
       }
 
-      await auditLogRepo.recordAuditLog({
-        action: "COUPON_DELETED",
-        entityType: "COUPON",
-        entityId: couponId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "COUPON_DELETED",
+          entityType: "COUPON",
+          entityId: couponId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+        })
+        .catch(() => {});
 
       return jsonResponse(200, { success: true, message: "Coupon deleted successfully." });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to delete coupon.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to delete coupon."),
+      });
     }
   }
 
@@ -308,7 +399,8 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       if (auth.user) {
         body.customerId = auth.user.id;
         if (!body.email) body.email = auth.user.email;
-        if (!body.contactPerson && !body.customerName) body.contactPerson = auth.user.fullName || auth.user.name;
+        if (!body.contactPerson && !body.customerName)
+          body.contactPerson = auth.user.fullName || auth.user.name;
         if (!body.phone) body.phone = auth.user.phone;
       }
 
@@ -317,10 +409,14 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         success: true,
         rfqNumber: created.rfqNumber,
         quote: created,
-        message: "Your quotation request has been registered in PostgreSQL. An engineer will review requirements.",
+        message:
+          "Your quotation request has been registered in PostgreSQL. An engineer will review requirements.",
       });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to register quotation request." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to register quotation request."),
+      });
     }
   }
 
@@ -332,7 +428,11 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     try {
       const body = await request.json().catch(() => ({}));
       const rawName = String(body.fileName || `attachment_${Date.now()}`).trim();
-      const baseName = path.basename(rawName).replace(/[^\w.\-() ]+/g, "_").trim() || "attachment";
+      const baseName =
+        path
+          .basename(rawName)
+          .replace(/[^\w.\-() ]+/g, "_")
+          .trim() || "attachment";
       const extRaw = path.extname(baseName).toLowerCase();
       const fileData = String(body.fileData || body.base64 || "").trim();
 
@@ -343,12 +443,21 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const b64Body = fileData.replace(/^data:[^;]+;base64,/, "");
       const buffer = Buffer.from(b64Body, "base64");
       if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
-        return jsonResponse(400, { success: false, error: "File size must be between 1 byte and 5MB." });
+        return jsonResponse(400, {
+          success: false,
+          error: "File size must be between 1 byte and 5MB.",
+        });
       }
 
       const isPdf = buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
-      const isPng = buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
-      const isJpg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+      const isPng =
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47;
+      const isJpg =
+        buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
       let resolvedMime = "";
 
       if (extRaw === ".pdf" && isPdf) resolvedMime = "application/pdf";
@@ -364,7 +473,8 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       if (!resolvedMime) {
         return jsonResponse(400, {
           success: false,
-          error: "Invalid file type or mismatched content. Allowed formats: PDF, PNG, JPG, DXF (max 5MB).",
+          error:
+            "Invalid file type or mismatched content. Allowed formats: PDF, PNG, JPG, DXF (max 5MB).",
         });
       }
 
@@ -389,7 +499,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         },
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to process attachment.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to process attachment."),
+      });
     }
   }
 
@@ -416,7 +529,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         quotes: result.quotes,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list customer quotes.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list customer quotes."),
+      });
     }
   }
 
@@ -427,15 +543,26 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const quoteId = decodeURIComponent(customerQuoteRespondMatch[1]!);
+      const quoteId = safeDecodeURIComponent(customerQuoteRespondMatch[1]!);
+      if (quoteId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid quotation ID encoding." });
+      }
       const body = await request.json().catch(() => ({}));
-      const rawAction = String(body.action || "").toUpperCase().trim();
-      const action = (rawAction === "ACCEPTED" || rawAction === "ACCEPT") ? "ACCEPTED" : "REJECTED";
-      const notes = body.notes || body.customerNotes ? String(body.notes || body.customerNotes).trim() : undefined;
+      const rawAction = String(body.action || "")
+        .toUpperCase()
+        .trim();
+      const action = rawAction === "ACCEPTED" || rawAction === "ACCEPT" ? "ACCEPTED" : "REJECTED";
+      const notes =
+        body.notes || body.customerNotes
+          ? String(body.notes || body.customerNotes).trim()
+          : undefined;
 
       const res = await quoteRepo.respondToQuote(quoteId, action as any, notes, auth.user.email);
       if (!res.success) {
-        return jsonResponse(400, { success: false, error: res.error || "Failed to update quotation response." });
+        return jsonResponse(400, {
+          success: false,
+          error: res.error || "Failed to update quotation response.",
+        });
       }
 
       return jsonResponse(200, {
@@ -444,7 +571,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         message: `Quotation #${res.quote?.rfqNumber} has been ${action}.`,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to record quotation response.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to record quotation response."),
+      });
     }
   }
 
@@ -457,7 +587,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const metrics = await quoteRepo.getRfqDashboardMetrics();
       return jsonResponse(200, { success: true, metrics });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to load quote metrics.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to load quote metrics."),
+      });
     }
   }
 
@@ -485,26 +618,34 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const attachmentId = decodeURIComponent(adminQuoteAttachmentMatch[1]!);
+      const attachmentId = safeDecodeURIComponent(adminQuoteAttachmentMatch[1]!);
+      if (attachmentId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid attachment ID encoding." });
+      }
       const attachment = await quoteRepo.findRfqAttachmentById(attachmentId);
       if (!attachment) {
         return jsonResponse(404, { success: false, error: "RFQ attachment not found." });
       }
 
       if (url.searchParams.get("download") === "1" || url.searchParams.get("raw") === "1") {
-        const match = String(attachment.dataUrl || "").match(/^data:([^;]+);base64,(.+)$/);
-        if (!match) {
-          return jsonResponse(500, {
+        const loaded = await readRfqAttachmentBuffer({
+          id: attachment.id,
+          storagePath: attachment.storagePath,
+          mimeType: attachment.fileType || "application/octet-stream",
+          legacyDataUrl: attachment.dataUrl,
+        });
+        if (!loaded) {
+          return jsonResponse(404, {
             success: false,
-            error: "Stored attachment payload is invalid.",
+            error: "Stored attachment binary not found.",
           });
         }
-        const mime = attachment.fileType || match[1] || "application/octet-stream";
+        const mime = loaded.mimeType || attachment.fileType || "application/octet-stream";
         const safeName = String(attachment.fileName || attachment.id || "attachment")
           .replace(/[^a-zA-Z0-9._-]/g, "_")
           .slice(0, 120);
-        const bytes = Buffer.from(match[2]!, "base64");
-        return new Response(bytes, {
+        const bytes = loaded.buffer;
+        return new Response(new Uint8Array(bytes), {
           status: 200,
           headers: {
             ...getCorsHeaders(request),
@@ -543,7 +684,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         quotes: result.quotes,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list quotes.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list quotes."),
+      });
     }
   }
 
@@ -554,11 +698,17 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const quoteId = decodeURIComponent(adminQuoteHistoryMatch[1]!);
+      const quoteId = safeDecodeURIComponent(adminQuoteHistoryMatch[1]!);
+      if (quoteId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid quotation ID encoding." });
+      }
       const history = await quoteRepo.listQuotationHistory(quoteId);
       return jsonResponse(200, { success: true, history });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list quotation history.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list quotation history."),
+      });
     }
   }
 
@@ -569,12 +719,18 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const quoteId = decodeURIComponent(adminQuoteMatch[1]!);
+      const quoteId = safeDecodeURIComponent(adminQuoteMatch[1]!);
+      if (quoteId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid quotation ID encoding." });
+      }
       const quote = await quoteRepo.findQuoteById(quoteId);
       if (!quote) return jsonResponse(404, { success: false, error: "Quote request not found." });
       return jsonResponse(200, { success: true, quote });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to get quote.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to get quote."),
+      });
     }
   }
 
@@ -584,49 +740,81 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const quoteId = decodeURIComponent(adminQuoteMatch[1]!);
+      const quoteId = safeDecodeURIComponent(adminQuoteMatch[1]!);
+      if (quoteId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid quotation ID encoding." });
+      }
       const body = await request.json();
-      const updated = await quoteRepo.updateQuote(quoteId, body, { id: auth.user.id, email: auth.user.email });
+      const updated = await quoteRepo.updateQuote(quoteId, body, {
+        id: auth.user.id,
+        email: auth.user.email,
+      });
 
       if (!updated) return jsonResponse(404, { success: false, error: "Quote request not found." });
 
-      await auditLogRepo.recordAuditLog({
-        action: "QUOTE_UPDATED",
-        entityType: "QUOTE",
-        entityId: quoteId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { rfqNumber: updated.rfqNumber, status: updated.status, quotedPrice: updated.quotedPrice },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "QUOTE_UPDATED",
+          entityType: "QUOTE",
+          entityId: quoteId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: {
+            rfqNumber: updated.rfqNumber,
+            status: updated.status,
+            quotedPrice: updated.quotedPrice,
+          },
+        })
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, quote: updated, message: "Quotation updated successfully in PostgreSQL." });
+      return jsonResponse(200, {
+        success: true,
+        quote: updated,
+        message: "Quotation updated successfully in PostgreSQL.",
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to update quotation." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to update quotation."),
+      });
     }
   }
 
   // Admin: POST /api/admin/quotes/:id/convert-to-order
-  const adminQuoteConvertMatch = pathname.match(/^\/api\/admin\/quotes\/([^/]+)\/convert-to-order$/);
+  const adminQuoteConvertMatch = pathname.match(
+    /^\/api\/admin\/quotes\/([^/]+)\/convert-to-order$/,
+  );
   if (adminQuoteConvertMatch && request.method === "POST") {
     const auth = await requireAdmin(request);
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const quoteId = decodeURIComponent(adminQuoteConvertMatch[1]!);
-      const convertRes = await quoteRepo.convertQuoteToOrder(quoteId, { id: auth.user.id, email: auth.user.email });
+      const quoteId = safeDecodeURIComponent(adminQuoteConvertMatch[1]!);
+      if (quoteId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid quotation ID encoding." });
+      }
+      const convertRes = await quoteRepo.convertQuoteToOrder(quoteId, {
+        id: auth.user.id,
+        email: auth.user.email,
+      });
 
       if (!convertRes.success) {
-        return jsonResponse(400, { success: false, error: convertRes.error || "Failed to convert quote." });
+        return jsonResponse(400, {
+          success: false,
+          error: convertRes.error || "Failed to convert quote.",
+        });
       }
 
-      await auditLogRepo.recordAuditLog({
-        action: "QUOTE_CONVERTED_TO_ORDER",
-        entityType: "ORDER",
-        entityId: convertRes.orderId!,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { quoteId, orderNumber: convertRes.orderNumber },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "QUOTE_CONVERTED_TO_ORDER",
+          entityType: "ORDER",
+          entityId: convertRes.orderId!,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { quoteId, orderNumber: convertRes.orderNumber },
+        })
+        .catch(() => {});
 
       return jsonResponse(200, {
         success: true,
@@ -635,7 +823,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         message: `Quotation successfully converted to customer order #${convertRes.orderNumber}.`,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to convert quote to order.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to convert quote to order."),
+      });
     }
   }
 
@@ -650,7 +841,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const productId = decodeURIComponent(productReviewsMatch[1]!);
+      const productId = safeDecodeURIComponent(productReviewsMatch[1]!);
+      if (productId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid product ID encoding." });
+      }
       const summary = await reviewRepo.getProductReviewsSummary(productId);
       const list = await reviewRepo.listReviews({ productId, status: "APPROVED", limit: 20 });
       return jsonResponse(200, {
@@ -660,7 +854,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         total: list.total,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to get product reviews.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to get product reviews."),
+      });
     }
   }
 
@@ -670,7 +867,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const productId = decodeURIComponent(productReviewsMatch[1]!);
+      const productId = safeDecodeURIComponent(productReviewsMatch[1]!);
+      if (productId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid product ID encoding." });
+      }
       const body = await request.json();
       const review = await reviewRepo.createReview({
         productId,
@@ -684,9 +884,16 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         isVerifiedPurchase: true,
       });
 
-      return jsonResponse(201, { success: true, review, message: "Thank you for reviewing! Your feedback has been recorded." });
+      return jsonResponse(201, {
+        success: true,
+        review,
+        message: "Thank you for reviewing! Your feedback has been recorded.",
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to submit review." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to submit review."),
+      });
     }
   }
 
@@ -698,7 +905,9 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     try {
       const search = url.searchParams.get("search") || url.searchParams.get("q") || undefined;
       const status = url.searchParams.get("status") || undefined;
-      const rating = url.searchParams.get("rating") ? Number(url.searchParams.get("rating")) : undefined;
+      const rating = url.searchParams.get("rating")
+        ? Number(url.searchParams.get("rating"))
+        : undefined;
       const page = Number(url.searchParams.get("page") || 1);
       const limit = Number(url.searchParams.get("limit") || 50);
 
@@ -710,7 +919,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         reviews: result.reviews,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list reviews.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list reviews."),
+      });
     }
   }
 
@@ -721,7 +933,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const reviewId = decodeURIComponent(adminReviewModerateMatch[1]!);
+      const reviewId = safeDecodeURIComponent(adminReviewModerateMatch[1]!);
+      if (reviewId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid review ID encoding." });
+      }
       const body = await request.json();
       const status = body.status || "APPROVED";
       const notes = body.notes || body.adminNotes || "";
@@ -729,18 +944,27 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const updated = await reviewRepo.moderateReview(reviewId, status, notes);
       if (!updated) return jsonResponse(404, { success: false, error: "Review not found." });
 
-      await auditLogRepo.recordAuditLog({
-        action: "REVIEW_MODERATED",
-        entityType: "REVIEW",
-        entityId: reviewId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { status, notes },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "REVIEW_MODERATED",
+          entityType: "REVIEW",
+          entityId: reviewId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { status, notes },
+        })
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, review: updated, message: `Review status updated to ${status}.` });
+      return jsonResponse(200, {
+        success: true,
+        review: updated,
+        message: `Review status updated to ${status}.`,
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to moderate review." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to moderate review."),
+      });
     }
   }
 
@@ -751,21 +975,29 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const reviewId = decodeURIComponent(adminReviewDeleteMatch[1]!);
+      const reviewId = safeDecodeURIComponent(adminReviewDeleteMatch[1]!);
+      if (reviewId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid review ID encoding." });
+      }
       const deleted = await reviewRepo.deleteReview(reviewId);
       if (!deleted) return jsonResponse(404, { success: false, error: "Review not found." });
 
-      await auditLogRepo.recordAuditLog({
-        action: "REVIEW_DELETED",
-        entityType: "REVIEW",
-        entityId: reviewId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "REVIEW_DELETED",
+          entityType: "REVIEW",
+          entityId: reviewId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+        })
+        .catch(() => {});
 
       return jsonResponse(200, { success: true, message: "Review deleted successfully." });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to delete review.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to delete review."),
+      });
     }
   }
 
@@ -790,7 +1022,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
           : "Your subscription preference is active.",
       });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to subscribe." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to subscribe."),
+      });
     }
   }
 
@@ -813,7 +1048,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         subscribers: result.subscribers,
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list subscribers.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list subscribers."),
+      });
     }
   }
 
@@ -826,9 +1064,15 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const body = await request.json();
       const email = String(body.email || "").trim();
       const unsub = await newsletterRepo.unsubscribeEmail(email);
-      return jsonResponse(200, { success: true, message: `Subscriber ${email} has been unsubscribed.` });
+      return jsonResponse(200, {
+        success: true,
+        message: `Subscriber ${email} has been unsubscribed.`,
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to unsubscribe." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to unsubscribe."),
+      });
     }
   }
 
@@ -854,10 +1098,14 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         count: result.shipments.length,
         total: result.total,
         shipments: result.shipments,
-        carrierNotice: "External carrier integration (Shiprocket / Delhivery) is ready for credentials. Shipments operate with PostgreSQL tracking.",
+        carrierNotice:
+          "External carrier integration (Shiprocket / Delhivery) is ready for credentials. Shipments operate with PostgreSQL tracking.",
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to list shipments.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to list shipments."),
+      });
     }
   }
 
@@ -870,14 +1118,16 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const body = await request.json();
       const shipment = await shipmentRepo.createShipment(body);
 
-      await auditLogRepo.recordAuditLog({
-        action: "SHIPMENT_CREATED",
-        entityType: "ORDER",
-        entityId: shipment.orderId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { courier: shipment.courierProvider, tracking: shipment.trackingNumber },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "SHIPMENT_CREATED",
+          entityType: "ORDER",
+          entityId: shipment.orderId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { courier: shipment.courierProvider, tracking: shipment.trackingNumber },
+        })
+        .catch(() => {});
 
       return jsonResponse(201, {
         success: true,
@@ -885,7 +1135,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         message: `Shipment parcel manifested under tracking ${shipment.trackingNumber}.`,
       });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to create shipment." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to create shipment."),
+      });
     }
   }
 
@@ -896,7 +1149,10 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
     try {
-      const shipmentId = decodeURIComponent(adminShipmentMatch[1]!);
+      const shipmentId = safeDecodeURIComponent(adminShipmentMatch[1]!);
+      if (shipmentId === null) {
+        return jsonResponse(400, { success: false, error: "Invalid shipment ID encoding." });
+      }
       const body = await request.json();
       const status = body.status;
       const notes = body.notes;
@@ -904,18 +1160,27 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       const updated = await shipmentRepo.updateShipmentStatus(shipmentId, status, notes);
       if (!updated) return jsonResponse(404, { success: false, error: "Shipment not found." });
 
-      await auditLogRepo.recordAuditLog({
-        action: "SHIPMENT_STATUS_UPDATED",
-        entityType: "ORDER",
-        entityId: updated.orderId,
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { shipmentId, status, tracking: updated.trackingNumber },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "SHIPMENT_STATUS_UPDATED",
+          entityType: "ORDER",
+          entityId: updated.orderId,
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { shipmentId, status, tracking: updated.trackingNumber },
+        })
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, shipment: updated, message: `Shipment status updated to ${status}.` });
+      return jsonResponse(200, {
+        success: true,
+        shipment: updated,
+        message: `Shipment status updated to ${status}.`,
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to update shipment." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to update shipment."),
+      });
     }
   }
 
@@ -937,7 +1202,11 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     } catch (err: any) {
       return jsonResponse(500, {
         success: false,
-        error: logAndSanitizeError("AdminModulesApi", err, "Failed to retrieve store social links."),
+        error: logAndSanitizeError(
+          "AdminModulesApi",
+          err,
+          "Failed to retrieve store social links.",
+        ),
       });
     }
   }
@@ -960,12 +1229,18 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         },
       });
     } catch (err: any) {
-      return jsonResponse(500, { success: false, error: logAndSanitizeError("AdminModulesApi", err, "Failed to retrieve store settings.") });
+      return jsonResponse(500, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to retrieve store settings."),
+      });
     }
   }
 
   // Admin: PUT / PATCH /api/admin/settings
-  if (pathname === "/api/admin/settings" && (request.method === "PUT" || request.method === "PATCH")) {
+  if (
+    pathname === "/api/admin/settings" &&
+    (request.method === "PUT" || request.method === "PATCH")
+  ) {
     const auth = await requireAdmin(request);
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
@@ -995,8 +1270,7 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
           return jsonResponse(400, { success: false, error: "store_info must be a JSON object." });
         }
 
-        const incomingStoreInfo =
-          (body["store_info"] as Record<string, any> | undefined) || {};
+        const incomingStoreInfo = (body["store_info"] as Record<string, any> | undefined) || {};
         const hasLinkedin = "linkedinUrl" in incomingStoreInfo || "linkedinUrl" in body;
         const hasInstagram = "instagramUrl" in incomingStoreInfo || "instagramUrl" in body;
         const rawLinkedin =
@@ -1052,18 +1326,27 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
 
       const updated = await settingsRepo.updateMultipleSettings(body, auth.user.email);
 
-      await auditLogRepo.recordAuditLog({
-        action: "STORE_SETTINGS_UPDATED",
-        entityType: "SYSTEM",
-        entityId: "store_settings",
-        actorId: auth.user.id,
-        actorEmail: auth.user.email,
-        details: { updatedKeys: Object.keys(body) },
-      }).catch(() => {});
+      await auditLogRepo
+        .recordAuditLog({
+          action: "STORE_SETTINGS_UPDATED",
+          entityType: "SYSTEM",
+          entityId: "store_settings",
+          actorId: auth.user.id,
+          actorEmail: auth.user.email,
+          details: { updatedKeys: Object.keys(body) },
+        })
+        .catch(() => {});
 
-      return jsonResponse(200, { success: true, settings: updated, message: "Store settings saved successfully in PostgreSQL." });
+      return jsonResponse(200, {
+        success: true,
+        settings: updated,
+        message: "Store settings saved successfully in PostgreSQL.",
+      });
     } catch (err: any) {
-      return jsonResponse(400, { success: false, error: err.message || "Failed to save store settings." });
+      return jsonResponse(400, {
+        success: false,
+        error: logAndSanitizeError("AdminModulesApi", err, "Failed to save store settings."),
+      });
     }
   }
 
@@ -1125,7 +1408,11 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     const auth = await requireAdmin(request);
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
-    const messageId = decodeURIComponent(msgPatchMatch[1] || "").trim();
+    const decodedMessageId = safeDecodeURIComponent(msgPatchMatch[1] || "");
+    if (decodedMessageId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid message ID encoding." });
+    }
+    const messageId = decodedMessageId.trim();
     if (!messageId) {
       return jsonResponse(400, { success: false, error: "Message ID is required." });
     }
@@ -1144,11 +1431,7 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     const rawReply = body.replyText !== undefined ? body.replyText : body.reply;
     const rawNotes = body.adminNotes;
 
-    if (
-      rawStatus === undefined &&
-      rawReply === undefined &&
-      rawNotes === undefined
-    ) {
+    if (rawStatus === undefined && rawReply === undefined && rawNotes === undefined) {
       return jsonResponse(400, {
         success: false,
         error: "At least one update field (status, replyText, or adminNotes) is required.",
@@ -1160,7 +1443,8 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
       if (!contactRepo.isValidContactStatus(rawStatus)) {
         return jsonResponse(400, {
           success: false,
-          error: "Invalid message status. Allowed values: NEW, READ, IN_REVIEW, REPLIED, RESOLVED, ARCHIVED.",
+          error:
+            "Invalid message status. Allowed values: NEW, READ, IN_REVIEW, REPLIED, RESOLVED, ARCHIVED.",
         });
       }
       normalizedStatus = rawStatus.trim().toUpperCase() as contactRepo.ContactMessageStatus;
@@ -1244,7 +1528,11 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
     const auth = await requireAdmin(request);
     if (!auth.authenticated) return createAuthErrorResponse(auth, request);
 
-    const messageId = decodeURIComponent(msgDeleteMatch[1] || "").trim();
+    const decodedMessageId = safeDecodeURIComponent(msgDeleteMatch[1] || "");
+    if (decodedMessageId === null) {
+      return jsonResponse(400, { success: false, error: "Invalid message ID encoding." });
+    }
+    const messageId = decodedMessageId.trim();
     if (!messageId) {
       return jsonResponse(400, { success: false, error: "Message ID is required." });
     }

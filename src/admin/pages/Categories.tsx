@@ -65,7 +65,7 @@ export default function AdminCategories() {
 
   // Expanded subcategories per parent category
   const [expandedCategories, setExpandedCategories] = useState(
-    () => new Set(["cat-fasteners", "cat-electronics", "fasteners", "electronics"])
+    () => new Set(["cat-fasteners", "cat-electronics", "fasteners", "electronics"]),
   );
 
   // Category inspection drawer
@@ -202,7 +202,7 @@ export default function AdminCategories() {
         toast.error(err.message || "Failed to update category status.");
       }
     },
-    [loadCategories, toast]
+    [loadCategories, toast],
   );
 
   const handleInspectCategory = useCallback(async (slug: any) => {
@@ -289,7 +289,7 @@ export default function AdminCategories() {
           const subcatMatch = c.children?.some(
             (sub: any) =>
               (sub.name || "").toLowerCase().includes(q) ||
-              (sub.slug || "").toLowerCase().includes(q)
+              (sub.slug || "").toLowerCase().includes(q),
           );
           if (!nameMatch && !slugMatch && !descMatch && !subcatMatch) return false;
         }
@@ -340,8 +340,8 @@ export default function AdminCategories() {
 
   const hasActiveFilters = Boolean(
     searchQuery.trim() ||
-      statusFilter !== "all" ||
-      (sortOrder !== "default" && sortOrder !== "name_asc")
+    statusFilter !== "all" ||
+    (sortOrder !== "default" && sortOrder !== "name_asc"),
   );
 
   const handleClearFilters = () => {
@@ -361,10 +361,12 @@ export default function AdminCategories() {
   });
 
   const totalCategoriesCount = displayedCategories.length;
-  const activeClassificationsCount = displayedCategories.filter((c: any) => c.isActive !== false).length;
+  const activeClassificationsCount = displayedCategories.filter(
+    (c: any) => c.isActive !== false,
+  ).length;
   const totalAssociatedProducts = displayedCategories.reduce(
     (acc, c) => acc + (Number(c.productsCount || c._count?.products) || 0),
-    0
+    0,
   );
   const topLevelTaxonomiesCount =
     displayedCategories.filter((c: any) => !c.parentId).length || displayedCategories.length;
@@ -400,8 +402,7 @@ export default function AdminCategories() {
           }
 
           const hasChildren = Boolean(item.children && item.children.length > 0);
-          const isExpanded =
-            expandedCategories.has(item.id) || expandedCategories.has(item.slug);
+          const isExpanded = expandedCategories.has(item.id) || expandedCategories.has(item.slug);
 
           return (
             <div className="flex items-center gap-2.5">
@@ -476,12 +477,7 @@ export default function AdminCategories() {
         header: "Assigned Products",
         cell: ({ row }) => {
           const count = Number(row.original.productsCount || row.original._count?.products || 0);
-          return (
-            <StatusBadge
-              tone="info"
-              label={`${count} Product${count !== 1 ? "s" : ""}`}
-            />
-          );
+          return <StatusBadge tone="info" label={`${count} Product${count !== 1 ? "s" : ""}`} />;
         },
       },
       {
@@ -548,8 +544,8 @@ export default function AdminCategories() {
                       ? "Deactivate subcategory"
                       : "Deactivate category"
                     : item._isSubcategory
-                    ? "Activate subcategory"
-                    : "Activate category"
+                      ? "Activate subcategory"
+                      : "Activate category"
                 }
               >
                 {item.isActive !== false ? "Deactivate" : "Activate"}
@@ -565,7 +561,7 @@ export default function AdminCategories() {
       handleOpenEditCategory,
       handleToggleCategoryStatus,
       toggleExpandCategory,
-    ]
+    ],
   );
 
   return (
@@ -603,13 +599,7 @@ export default function AdminCategories() {
         }
       />
 
-      {error && (
-        <ErrorState
-          title="Category Error"
-          message={error}
-          onRetry={loadCategories}
-        />
-      )}
+      {error && <ErrorState title="Category Error" message={error} onRetry={loadCategories} />}
 
       {/* Category Summary KPI Grid */}
       {categories.length > 0 && (
@@ -709,12 +699,8 @@ export default function AdminCategories() {
       >
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
           <SheetHeader className="border-b border-border pb-4">
-            <SheetTitle>
-              Category: {inspectData?.category?.name || selectedCategorySlug}
-            </SheetTitle>
-            <SheetDescription>
-              Assigned catalog products and hierarchy metadata.
-            </SheetDescription>
+            <SheetTitle>Category: {inspectData?.category?.name || selectedCategorySlug}</SheetTitle>
+            <SheetDescription>Assigned catalog products and hierarchy metadata.</SheetDescription>
           </SheetHeader>
 
           <div className="space-y-4 py-4">
@@ -784,11 +770,21 @@ export default function AdminCategories() {
                       <table className="w-full text-sm">
                         <thead className="border-b border-border bg-muted/50 text-xs uppercase text-muted-foreground">
                           <tr>
-                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">Product Name</th>
-                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">Slug</th>
-                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">Brand</th>
-                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">Variants</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Price</th>
+                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                              Product Name
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                              Slug
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                              Brand
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                              Variants
+                            </th>
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                              Price
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
@@ -798,9 +794,7 @@ export default function AdminCategories() {
                               <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
                                 {p.slug}
                               </td>
-                              <td className="px-3 py-2.5 text-foreground">
-                                {p.brand || "VERTEX"}
-                              </td>
+                              <td className="px-3 py-2.5 text-foreground">{p.brand || "VERTEX"}</td>
                               <td className="px-3 py-2.5 text-xs text-muted-foreground">
                                 {p.variants?.length || 1} SKU(s)
                               </td>
@@ -819,11 +813,7 @@ export default function AdminCategories() {
           </div>
 
           <SheetFooter className="border-t border-border pt-4">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setSelectedCategorySlug(null)}
-            >
+            <Button type="button" variant="outline" onClick={() => setSelectedCategorySlug(null)}>
               Close
             </Button>
           </SheetFooter>
@@ -934,11 +924,7 @@ export default function AdminCategories() {
                 </div>
 
                 <DialogFooter className="gap-2 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditingCategory(null)}
-                  >
+                  <Button type="button" variant="outline" onClick={() => setEditingCategory(null)}>
                     Cancel
                   </Button>
                   <Button
@@ -1050,11 +1036,7 @@ export default function AdminCategories() {
             </div>
 
             <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsAddModalOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={modalSubmitting}>

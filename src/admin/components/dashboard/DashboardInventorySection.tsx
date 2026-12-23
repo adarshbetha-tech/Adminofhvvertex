@@ -50,9 +50,7 @@ export function DashboardInventorySection({
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="font-normal">
             Est. Retail Value:{" "}
-            <strong className="ml-1 text-foreground">
-              {formatINR(inventoryValuation)}
-            </strong>
+            <strong className="ml-1 text-foreground">{formatINR(inventoryValuation)}</strong>
           </Badge>
           <Button
             type="button"
@@ -78,15 +76,14 @@ export function DashboardInventorySection({
         <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>
-            <strong>Valuation Note:</strong> Estimated retail inventory value is calculated at active variant selling prices.
+            <strong>Valuation Note:</strong> Estimated retail inventory value is calculated at
+            active variant selling prices.
           </span>
         </div>
 
         <div className="grid grid-cols-1 divide-y divide-border rounded-lg border border-border bg-muted/30 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Total Units in Stock
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Total Units in Stock</div>
             <div className="mt-1 font-display text-xl font-bold tabular-nums text-foreground">
               {totalInventoryUnits.toLocaleString()} units
             </div>
@@ -96,33 +93,23 @@ export function DashboardInventorySection({
           </div>
 
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Est. Retail Value
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Est. Retail Value</div>
             <div className="mt-1 font-display text-xl font-bold tabular-nums text-primary">
               {formatINR(inventoryValuation)}
             </div>
-            <div className="mt-0.5 text-xs text-muted-foreground">
-              At active selling prices
-            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">At active selling prices</div>
           </div>
 
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Low-Stock Threshold
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Low-Stock Threshold</div>
             <div className="mt-1 font-display text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
               ≤ {lowStockThreshold} units
             </div>
-            <div className="mt-0.5 text-xs text-muted-foreground">
-              Store inventory setting
-            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">Store inventory setting</div>
           </div>
 
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Needs Restocking
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Needs Restocking</div>
             <div
               className={cn(
                 "mt-1 font-display text-xl font-bold tabular-nums",
@@ -133,16 +120,12 @@ export function DashboardInventorySection({
             >
               {restockingItems.length} variants
             </div>
-            <div className="mt-0.5 text-xs text-muted-foreground">
-              At or below threshold
-            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">At or below threshold</div>
           </div>
         </div>
 
         <div>
-          <h3 className="mb-3 text-sm font-semibold text-foreground">
-            Variants Requiring Restock
-          </h3>
+          <h3 className="mb-3 text-sm font-semibold text-foreground">Variants Requiring Restock</h3>
           {restockingItems.length === 0 ? (
             <EmptyState
               icon={<CheckCircle2 className="h-5 w-5" />}

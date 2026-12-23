@@ -59,9 +59,7 @@ interface AdminPaymentsProps {
   onNavigateOrders?: ((filter?: string) => void) | undefined;
 }
 
-export default function AdminPayments({
-  onNavigateOrders: _onNavigateOrders,
-}: AdminPaymentsProps) {
+export default function AdminPayments({ onNavigateOrders: _onNavigateOrders }: AdminPaymentsProps) {
   const toast = useToast();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -79,9 +77,7 @@ export default function AdminPayments({
 
   // Sheet inspection & reconciliation state
   const [selectedPayment, setSelectedPayment] = useState<any>(null);
-  const [reconcileAction, setReconcileAction] = useState(
-    "VERIFY_OFFLINE_SETTLEMENT",
-  );
+  const [reconcileAction, setReconcileAction] = useState("VERIFY_OFFLINE_SETTLEMENT");
   const [reconcileNotes, setReconcileNotes] = useState("");
   const [settlementRefInput, setSettlementRefInput] = useState("");
   const [confirmedCheckbox, setConfirmedCheckbox] = useState(false);
@@ -99,12 +95,8 @@ export default function AdminPayments({
     type: string;
     message: string;
   } | null>(null);
-  const [merchantUpiInput, setMerchantUpiInput] = useState(
-    "billing.vertex@icici",
-  );
-  const [merchantNameInput, setMerchantNameInput] = useState(
-    "VERTEX Industrial E-Commerce",
-  );
+  const [merchantUpiInput, setMerchantUpiInput] = useState("billing.vertex@icici");
+  const [merchantNameInput, setMerchantNameInput] = useState("VERTEX Industrial E-Commerce");
   const [upiEnabledInput, setUpiEnabledInput] = useState(true);
   const [qrModeInput, setQrModeInput] = useState("DYNAMIC");
   const [instructionsInput, setInstructionsInput] = useState("");
@@ -132,9 +124,7 @@ export default function AdminPayments({
         });
         setPaymentsData(res);
       } catch (err: any) {
-        setError(
-          (err as any)?.message || "Failed to load payment transactions.",
-        );
+        setError((err as any)?.message || "Failed to load payment transactions.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -195,8 +185,7 @@ export default function AdminPayments({
     if (!confirmedCheckbox) {
       setActionFeedback({
         type: "error",
-        message:
-          "You must check the confirmation box before executing this financial action.",
+        message: "You must check the confirmation box before executing this financial action.",
       });
       return;
     }
@@ -204,8 +193,7 @@ export default function AdminPayments({
     if (!reconcileNotes.trim() || reconcileNotes.trim().length < 3) {
       setActionFeedback({
         type: "error",
-        message:
-          "Please enter detailed resolution notes (at least 3 characters).",
+        message: "Please enter detailed resolution notes (at least 3 characters).",
       });
       return;
     }
@@ -222,30 +210,23 @@ export default function AdminPayments({
       };
 
       const res = await reconcileAdminPayment(
-        selectedPayment.orderId || selectedPayment.id,
+        selectedPayment.id || selectedPayment.orderId,
         payload,
       );
 
       setActionFeedback({
         type: "success",
-        message:
-          res.message ||
-          "Payment reconciliation recorded successfully in audit log.",
+        message: res.message || "Payment reconciliation recorded successfully in audit log.",
       });
-      toast.success(
-        res.message || "Payment reconciliation recorded successfully.",
-      );
+      toast.success(res.message || "Payment reconciliation recorded successfully.");
 
       loadPayments(true);
     } catch (err: any) {
       setActionFeedback({
         type: "error",
-        message:
-          (err as any)?.message || "Failed to execute payment resolution.",
+        message: (err as any)?.message || "Failed to execute payment resolution.",
       });
-      toast.error(
-        (err as any)?.message || "Failed to execute payment resolution.",
-      );
+      toast.error((err as any)?.message || "Failed to execute payment resolution.");
     } finally {
       setReconciling(false);
     }
@@ -260,9 +241,7 @@ export default function AdminPayments({
       const res = await getAdminPaymentConfig();
       if (res && res.config) {
         setMerchantUpiInput(res.config.merchantUpiId || "billing.vertex@icici");
-        setMerchantNameInput(
-          res.config.merchantName || "VERTEX Industrial E-Commerce",
-        );
+        setMerchantNameInput(res.config.merchantName || "VERTEX Industrial E-Commerce");
         setUpiEnabledInput(res.config.upiEnabled !== false);
         setQrModeInput(res.config.qrMode || "DYNAMIC");
         setInstructionsInput(res.config.instructions || "");
@@ -288,15 +267,10 @@ export default function AdminPayments({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (
-      !["image/png", "image/jpeg", "image/jpg", "image/webp"].includes(
-        file.type,
-      )
-    ) {
+    if (!["image/png", "image/jpeg", "image/jpg", "image/webp"].includes(file.type)) {
       setUpiConfigFeedback({
         type: "error",
-        message:
-          "Invalid file format. Only PNG, JPEG, and WebP images are permitted for QR codes.",
+        message: "Invalid file format. Only PNG, JPEG, and WebP images are permitted for QR codes.",
       });
       return;
     }
@@ -304,8 +278,7 @@ export default function AdminPayments({
     if (file.size > 5 * 1024 * 1024) {
       setUpiConfigFeedback({
         type: "error",
-        message:
-          "Image file size exceeds 5MB limit. Please upload a smaller QR code image.",
+        message: "Image file size exceeds 5MB limit. Please upload a smaller QR code image.",
       });
       return;
     }
@@ -335,22 +308,16 @@ export default function AdminPayments({
       setQrModeInput("DYNAMIC");
       setUpiConfigFeedback({
         type: "success",
-        message:
-          "Static QR code image removed. Checkout will use dynamic UPI QR generation.",
+        message: "Static QR code image removed. Checkout will use dynamic UPI QR generation.",
       });
-      toast.info(
-        "Static QR code image removed. Checkout will use dynamic UPI QR generation.",
-      );
+      toast.info("Static QR code image removed. Checkout will use dynamic UPI QR generation.");
       loadPayments(true);
     } catch (err: any) {
       setUpiConfigFeedback({
         type: "error",
-        message:
-          (err as any)?.message || "Failed to remove static QR code image.",
+        message: (err as any)?.message || "Failed to remove static QR code image.",
       });
-      toast.error(
-        (err as any)?.message || "Failed to remove static QR code image.",
-      );
+      toast.error((err as any)?.message || "Failed to remove static QR code image.");
     } finally {
       setRemovingQr(false);
     }
@@ -393,25 +360,17 @@ export default function AdminPayments({
       const res = await updateAdminPaymentConfig(payload);
       setUpiConfigFeedback({
         type: "success",
-        message:
-          res.message ||
-          "Merchant UPI and payment configuration saved successfully.",
+        message: res.message || "Merchant UPI and payment configuration saved successfully.",
       });
-      toast.success(
-        res.message ||
-          "Merchant UPI and payment configuration saved successfully.",
-      );
+      toast.success(res.message || "Merchant UPI and payment configuration saved successfully.");
       setStaticQrFile(null);
       loadPayments(true);
     } catch (err: any) {
       setUpiConfigFeedback({
         type: "error",
-        message:
-          (err as any)?.message || "Failed to save payment configuration.",
+        message: (err as any)?.message || "Failed to save payment configuration.",
       });
-      toast.error(
-        (err as any)?.message || "Failed to save payment configuration.",
-      );
+      toast.error((err as any)?.message || "Failed to save payment configuration.");
     } finally {
       setUpiConfigSaving(false);
     }
@@ -454,36 +413,22 @@ export default function AdminPayments({
       case "PAID":
       case "CAPTURED":
       case "SUCCESS":
-        return (
-          <StatusBadge
-            status="PAID"
-            label="PAID"
-            testId="status-badge-paid"
-          />
-        );
+        return <StatusBadge status="PAID" label="PAID" testId="status-badge-paid" />;
       case "FAILED":
       case "USER_DROPPED":
-        return (
-          <StatusBadge
-            status="FAILED"
-            label="FAILED"
-            testId="status-badge-failed"
-          />
-        );
+        return <StatusBadge status="FAILED" label="FAILED" testId="status-badge-failed" />;
       case "REFUNDED":
-        return (
-          <StatusBadge
-            status="REFUNDED"
-            label="REFUNDED"
-            testId="status-badge-refunded"
-          />
-        );
+        return <StatusBadge status="REFUNDED" label="REFUNDED" testId="status-badge-refunded" />;
       case "PENDING":
       default:
         return (
           <StatusBadge
             status={s || "PENDING"}
-            label={s === "PARTIALLY_PAID" || s === "REVIEW_REQUIRED" || s === "AMOUNT_MISMATCH" ? s : "PENDING"}
+            label={
+              s === "PARTIALLY_PAID" || s === "REVIEW_REQUIRED" || s === "AMOUNT_MISMATCH"
+                ? s
+                : "PENDING"
+            }
             testId="status-badge-pending"
           />
         );
@@ -491,24 +436,11 @@ export default function AdminPayments({
   };
 
   const renderEnvBadge = (p: any) => {
-    const isProd =
-      String(p.environment || "").toLowerCase() === "production" && !p.isTest;
+    const isProd = String(p.environment || "").toLowerCase() === "production" && !p.isTest;
     if (isProd) {
-      return (
-        <StatusBadge
-          tone="success"
-          label="LIVE"
-          testId="env-badge-live"
-        />
-      );
+      return <StatusBadge tone="success" label="LIVE" testId="env-badge-live" />;
     }
-    return (
-      <StatusBadge
-        tone="warning"
-        label="TEST"
-        testId="env-badge-test"
-      />
-    );
+    return <StatusBadge tone="warning" label="TEST" testId="env-badge-test" />;
   };
 
   const summary = paymentsData?.summary || {
@@ -527,17 +459,9 @@ export default function AdminPayments({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [
-    searchQuery,
-    statusFilter,
-    methodFilter,
-    environmentFilter,
-    dateRangeFilter,
-  ]);
+  }, [searchQuery, statusFilter, methodFilter, environmentFilter, dateRangeFilter]);
 
-  const isServerPaginated = Boolean(
-    paymentsData?.isLive && paymentsData?.pagination,
-  );
+  const isServerPaginated = Boolean(paymentsData?.isLive && paymentsData?.pagination);
   const totalItems = isServerPaginated
     ? Number(paymentsData.pagination.totalItems ?? payments.length)
     : payments.length;
@@ -560,17 +484,13 @@ export default function AdminPayments({
           const p = ctx.row.original;
           return (
             <div data-testid={`payment-row-${p.id}`}>
-              <div className="font-semibold text-foreground">
-                {p.orderNumber}
-              </div>
+              <div className="font-semibold text-foreground">{p.orderNumber}</div>
               <div className="text-xs text-muted-foreground">
-                Order ID:{" "}
-                <code className="font-mono text-xs">{p.orderId}</code>
+                Order ID: <code className="font-mono text-xs">{p.orderId}</code>
               </div>
               {p.cfOrderId && (
                 <div className="text-xs text-primary">
-                  CF Order:{" "}
-                  <code className="font-mono text-xs">{p.cfOrderId}</code>
+                  CF Order: <code className="font-mono text-xs">{p.cfOrderId}</code>
                 </div>
               )}
             </div>
@@ -580,8 +500,7 @@ export default function AdminPayments({
       {
         id: "customer",
         header: "Customer",
-        accessorFn: (row) =>
-          row.customer?.fullName || row.recipientName || "Guest Customer",
+        accessorFn: (row) => row.customer?.fullName || row.recipientName || "Guest Customer",
         cell: (ctx) => {
           const p = ctx.row.original;
           return (
@@ -591,13 +510,10 @@ export default function AdminPayments({
               </div>
               {p.customer?.id && (
                 <div className="text-xs text-muted-foreground">
-                  Cust ID:{" "}
-                  <span className="font-mono">{p.customer.id}</span>
+                  Cust ID: <span className="font-mono">{p.customer.id}</span>
                 </div>
               )}
-              <div className="text-xs text-muted-foreground">
-                {p.customer?.email || "—"}
-              </div>
+              <div className="text-xs text-muted-foreground">{p.customer?.email || "—"}</div>
               {(p.customer?.phone || p.phone) && (
                 <div className="text-xs text-muted-foreground">
                   Tel: {p.customer?.phone || p.phone}
@@ -631,9 +547,7 @@ export default function AdminPayments({
           const p = ctx.row.original;
           return (
             <div className="space-y-1">
-              <div className="text-xs font-medium text-foreground">
-                {p.gateway || "Cashfree"}
-              </div>
+              <div className="text-xs font-medium text-foreground">{p.gateway || "Cashfree"}</div>
               <div>{renderEnvBadge(p)}</div>
             </div>
           );
@@ -642,8 +556,7 @@ export default function AdminPayments({
       {
         id: "method",
         header: "Method",
-        accessorFn: (row) =>
-          row.paymentMethodType || row.paymentMethod || "UPI",
+        accessorFn: (row) => row.paymentMethodType || row.paymentMethod || "UPI",
         cell: (ctx) => {
           const p = ctx.row.original;
           return (
@@ -677,18 +590,14 @@ export default function AdminPayments({
                   </code>
                 </div>
               ) : (
-                <span className="text-xs text-muted-foreground">
-                  — (Pending Reference)
-                </span>
+                <span className="text-xs text-muted-foreground">— (Pending Reference)</span>
               )}
               {(p.bankReference || p.transactionRef) &&
                 p.bankReference !== p.cfPaymentId &&
                 p.transactionRef !== p.paymentId && (
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     Ref/UTR:{" "}
-                    <span className="font-mono">
-                      {p.bankReference || p.transactionRef}
-                    </span>
+                    <span className="font-mono">{p.bankReference || p.transactionRef}</span>
                   </div>
                 )}
             </div>
@@ -718,10 +627,7 @@ export default function AdminPayments({
         id: "status",
         header: "Payment Status",
         accessorFn: (row) => row.paymentStatus || row.status || "PENDING",
-        cell: (ctx) =>
-          renderStatusBadge(
-            ctx.row.original.paymentStatus || ctx.row.original.status,
-          ),
+        cell: (ctx) => renderStatusBadge(ctx.row.original.paymentStatus || ctx.row.original.status),
       },
       {
         id: "actions",
@@ -759,20 +665,14 @@ export default function AdminPayments({
             disabled={refreshing}
             data-testid="refresh-payments-btn"
           >
-            <RefreshCw
-              className={cn("h-4 w-4", refreshing && "animate-spin")}
-              aria-hidden="true"
-            />
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} aria-hidden="true" />
             <span>{refreshing ? "Refreshing..." : "Refresh Ledger"}</span>
           </Button>
         }
       />
 
       {/* UPI & QR Gateway Configuration Status Card */}
-      <Card
-        data-testid="upi-config-status-card"
-        className="border-primary/40"
-      >
+      <Card data-testid="upi-config-status-card" className="border-primary/40">
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
           <div className="flex items-start gap-3 sm:items-center">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-primary">
@@ -784,11 +684,7 @@ export default function AdminPayments({
                   Merchant UPI &amp; QR Payment Gateway
                 </strong>
                 <StatusBadge
-                  tone={
-                    paymentsData?.upiConfig?.upiEnabled !== false
-                      ? "success"
-                      : "neutral"
-                  }
+                  tone={paymentsData?.upiConfig?.upiEnabled !== false ? "success" : "neutral"}
                   label={
                     paymentsData?.upiConfig?.upiEnabled !== false
                       ? "Active on Storefront"
@@ -809,27 +705,18 @@ export default function AdminPayments({
               </div>
               <div className="text-xs text-muted-foreground">
                 Merchant VPA:{" "}
-                <strong
-                  className="font-mono text-foreground"
-                  data-testid="status-merchant-vpa"
-                >
-                  {paymentsData?.upiConfig?.merchantUpiId ||
-                    "billing.vertex@icici"}
+                <strong className="font-mono text-foreground" data-testid="status-merchant-vpa">
+                  {paymentsData?.upiConfig?.merchantUpiId || "billing.vertex@icici"}
                 </strong>{" "}
                 | Recipient:{" "}
                 <strong className="text-foreground">
-                  {paymentsData?.upiConfig?.merchantName ||
-                    "VERTEX Industrial E-Commerce"}
+                  {paymentsData?.upiConfig?.merchantName || "VERTEX Industrial E-Commerce"}
                 </strong>
               </div>
             </div>
           </div>
 
-          <Button
-            type="button"
-            onClick={handleOpenUpiConfig}
-            data-testid="open-upi-config-btn"
-          >
+          <Button type="button" onClick={handleOpenUpiConfig} data-testid="open-upi-config-btn">
             <QrCode className="h-4 w-4" aria-hidden="true" />
             <span>Configure UPI &amp; QR Code</span>
           </Button>
@@ -838,20 +725,16 @@ export default function AdminPayments({
 
       {/* Gateway Boundary Notice Banner */}
       <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-4 text-sm">
-        <ShieldCheck
-          className="mt-0.5 h-5 w-5 shrink-0 text-primary"
-          aria-hidden="true"
-        />
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div>
           <strong className="font-semibold text-foreground">
             Payment Ledger &amp; Audit Policy
           </strong>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             Live gateway webhooks require external production keys in{" "}
-            <code className="font-mono">.env</code>. Records below reflect
-            database orders, verified COD / bank transfer settlements, and
-            administrative audit logs. Status changes require explicit
-            confirmation.
+            <code className="font-mono">.env</code>. Records below reflect database orders, verified
+            COD / bank transfer settlements, and administrative audit logs. Status changes require
+            explicit confirmation.
           </p>
         </div>
       </div>
@@ -863,18 +746,15 @@ export default function AdminPayments({
           data-testid="unresolved-payments-alert"
           className="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm"
         >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-destructive"
-            aria-hidden="true"
-          />
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
           <div className="flex-1 space-y-2">
             <div>
               <strong className="font-semibold text-foreground">
                 Action Required: {unresolved.length} Unresolved Payment Issue(s)
               </strong>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                These orders have failed attempts or verification mismatches
-                requiring manual review:
+                These orders have failed attempts or verification mismatches requiring manual
+                review:
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -887,8 +767,7 @@ export default function AdminPayments({
                   className="border-destructive/50 bg-card text-destructive hover:bg-destructive/10"
                   onClick={() => handleOpenPayment(issue)}
                 >
-                  Order #{issue.orderNumber} ({formatINR(issue.amount)}) —
-                  Resolve
+                  Order #{issue.orderNumber} ({formatINR(issue.amount)}) — Resolve
                 </Button>
               ))}
             </div>
@@ -1057,8 +936,7 @@ export default function AdminPayments({
             <>
               <SheetHeader className="border-b border-border px-6 py-4 pr-12 text-left">
                 <SheetTitle id="payment-modal-title" className="text-lg">
-                  Payment Details &amp; Reconciliation — Order #
-                  {selectedPayment.orderNumber}
+                  Payment Details &amp; Reconciliation — Order #{selectedPayment.orderNumber}
                 </SheetTitle>
                 <SheetDescription className="text-xs">
                   Gateway transaction records, customer breakdown, and manual settlement resolution
@@ -1073,9 +951,7 @@ export default function AdminPayments({
                       Payment Status &amp; Environment
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                      {renderStatusBadge(
-                        selectedPayment.paymentStatus || selectedPayment.status,
-                      )}
+                      {renderStatusBadge(selectedPayment.paymentStatus || selectedPayment.status)}
                       {renderEnvBadge(selectedPayment)}
                       <Badge variant="outline" className="font-normal">
                         {selectedPayment.gateway || "Cashfree Gateway"}
@@ -1083,9 +959,7 @@ export default function AdminPayments({
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs text-muted-foreground">
-                      Total Amount Paid
-                    </div>
+                    <div className="text-xs text-muted-foreground">Total Amount Paid</div>
                     <div className="font-display text-xl font-bold tabular-nums text-foreground">
                       {formatINR(selectedPayment.amount)}
                     </div>
@@ -1100,17 +974,12 @@ export default function AdminPayments({
                 {/* Gateway & Transaction Details */}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-4">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <CreditCard
-                      className="h-4 w-4 text-primary"
-                      aria-hidden="true"
-                    />
+                    <CreditCard className="h-4 w-4 text-primary" aria-hidden="true" />
                     <span>Cashfree Gateway &amp; Transaction Details</span>
                   </h3>
                   <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Cashfree Order ID:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Cashfree Order ID:</span>
                       <div className="break-all font-mono text-xs font-semibold text-foreground">
                         {selectedPayment.cfOrderId || "— (Offline / Demo)"}
                       </div>
@@ -1120,25 +989,17 @@ export default function AdminPayments({
                         Cashfree Payment / Transaction ID:
                       </span>
                       <div className="break-all font-mono text-xs font-semibold text-foreground">
-                        {selectedPayment.cfPaymentId ||
-                          selectedPayment.paymentId ||
-                          "—"}
+                        {selectedPayment.cfPaymentId || selectedPayment.paymentId || "—"}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Bank Reference / UTR:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Bank Reference / UTR:</span>
                       <div className="font-mono text-xs font-semibold text-foreground">
-                        {selectedPayment.bankReference ||
-                          selectedPayment.transactionRef ||
-                          "—"}
+                        {selectedPayment.bankReference || selectedPayment.transactionRef || "—"}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Payment Method:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Payment Method:</span>
                       <div className="font-semibold text-foreground">
                         {selectedPayment.paymentMethodType ||
                           selectedPayment.paymentMethod ||
@@ -1150,8 +1011,7 @@ export default function AdminPayments({
                         Sensitive Payment Details (Masked):
                       </span>
                       <div className="font-mono text-xs font-semibold text-primary">
-                        {selectedPayment.maskedPaymentDetail ||
-                          "Protected / Tokenized"}
+                        {selectedPayment.maskedPaymentDetail || "Protected / Tokenized"}
                       </div>
                     </div>
                     <div>
@@ -1161,35 +1021,28 @@ export default function AdminPayments({
                       <div className="font-medium text-foreground">
                         {
                           formatDateTime(
-                            selectedPayment.paymentCompletionTime ||
-                              selectedPayment.createdAt,
+                            selectedPayment.paymentCompletionTime || selectedPayment.createdAt,
                           ).full
                         }
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Gateway Environment:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Gateway Environment:</span>
                       <div
                         className={cn(
                           "font-semibold",
-                          selectedPayment.environment === "production" &&
-                            !selectedPayment.isTest
+                          selectedPayment.environment === "production" && !selectedPayment.isTest
                             ? "text-emerald-700 dark:text-emerald-400"
                             : "text-amber-600 dark:text-amber-400",
                         )}
                       >
-                        {selectedPayment.environment === "production" &&
-                        !selectedPayment.isTest
+                        {selectedPayment.environment === "production" && !selectedPayment.isTest
                           ? "Production (LIVE)"
                           : "Sandbox (TEST Mode)"}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Gateway Provider:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Gateway Provider:</span>
                       <div className="font-semibold text-foreground">
                         {selectedPayment.gateway || "Cashfree"}
                       </div>
@@ -1200,25 +1053,18 @@ export default function AdminPayments({
                 {/* Customer Information */}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-4">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <User
-                      className="h-4 w-4 text-primary"
-                      aria-hidden="true"
-                    />
+                    <User className="h-4 w-4 text-primary" aria-hidden="true" />
                     <span>Customer Information</span>
                   </h3>
                   <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Customer ID:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Customer ID:</span>
                       <div className="font-mono text-xs font-semibold text-foreground">
                         {selectedPayment.customer?.id || "—"}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Customer Name:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Customer Name:</span>
                       <div className="font-semibold text-foreground">
                         {selectedPayment.customer?.fullName ||
                           selectedPayment.recipientName ||
@@ -1226,27 +1072,19 @@ export default function AdminPayments({
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Customer Email:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Customer Email:</span>
                       <div className="font-medium text-foreground">
                         {selectedPayment.customer?.email || "—"}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Customer Phone:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Customer Phone:</span>
                       <div className="font-medium text-foreground">
-                        {selectedPayment.customer?.phone ||
-                          selectedPayment.phone ||
-                          "—"}
+                        {selectedPayment.customer?.phone || selectedPayment.phone || "—"}
                       </div>
                     </div>
                     <div className="sm:col-span-2">
-                      <span className="text-xs text-muted-foreground">
-                        Delivery Address:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Delivery Address:</span>
                       <div className="font-medium text-foreground">
                         {[
                           selectedPayment.line1,
@@ -1265,130 +1103,110 @@ export default function AdminPayments({
                 {/* Order & Financial Breakdown */}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-4">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <Package
-                      className="h-4 w-4 text-primary"
-                      aria-hidden="true"
-                    />
+                    <Package className="h-4 w-4 text-primary" aria-hidden="true" />
                     <span>Order Information &amp; Line Items</span>
                   </h3>
                   <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Website Order ID:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Website Order ID:</span>
                       <div className="font-mono text-xs font-semibold text-foreground">
                         {selectedPayment.orderId}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Website Order Number:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Website Order Number:</span>
                       <div className="font-semibold text-foreground">
                         {selectedPayment.orderNumber}
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Fulfillment Status:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Fulfillment Status:</span>
                       <div className="mt-0.5">
-                        <StatusBadge
-                          status={selectedPayment.orderStatus || "PROCESSING"}
-                        />
+                        <StatusBadge status={selectedPayment.orderStatus || "PROCESSING"} />
                       </div>
                     </div>
                     <div>
-                      <span className="text-xs text-muted-foreground">
-                        Order Created At:
-                      </span>
+                      <span className="text-xs text-muted-foreground">Order Created At:</span>
                       <div className="text-foreground">
                         {
                           formatDateTime(
-                            selectedPayment.orderCreatedAt ||
-                              selectedPayment.createdAt,
+                            selectedPayment.orderCreatedAt || selectedPayment.createdAt,
                           ).full
                         }
                       </div>
                     </div>
                   </div>
 
-                  {Array.isArray(selectedPayment.items) &&
-                    selectedPayment.items.length > 0 && (
-                      <div className="border-t border-border pt-3">
-                        <div className="mb-2 text-xs font-semibold text-muted-foreground">
-                          Purchased Products:
-                        </div>
-                        <div className="overflow-x-auto rounded-md border border-border">
-                          <table className="w-full border-collapse text-left text-xs">
-                            <thead className="border-b border-border bg-muted/60 uppercase text-muted-foreground">
-                              <tr>
-                                <th scope="col" className="px-2.5 py-2">Product</th>
-                                <th scope="col" className="px-2.5 py-2">SKU</th>
-                                <th scope="col" className="px-2.5 py-2 text-center">Qty</th>
-                                <th scope="col" className="px-2.5 py-2 text-right">
-                                  Unit Price
-                                </th>
-                                <th scope="col" className="px-2.5 py-2 text-right">
-                                  Total
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                              {selectedPayment.items.map(
-                                (item: any, idx: number) => (
-                                  <tr key={item.id || idx}>
-                                    <td className="px-2.5 py-2">
-                                      <div className="font-semibold text-foreground">
-                                        {item.productName || "Product"}
-                                      </div>
-                                      {item.variantName && (
-                                        <div className="text-muted-foreground">
-                                          {item.variantName}
-                                        </div>
-                                      )}
-                                    </td>
-                                    <td className="px-2.5 py-2 font-mono">
-                                      {item.sku || "—"}
-                                    </td>
-                                    <td className="px-2.5 py-2 text-center font-semibold tabular-nums">
-                                      {item.quantity}
-                                    </td>
-                                    <td className="px-2.5 py-2 text-right tabular-nums">
-                                      {formatINR(item.unitPrice)}
-                                    </td>
-                                    <td className="px-2.5 py-2 text-right font-semibold tabular-nums">
-                                      {formatINR(item.lineTotal)}
-                                    </td>
-                                  </tr>
-                                ),
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
+                  {Array.isArray(selectedPayment.items) && selectedPayment.items.length > 0 && (
+                    <div className="border-t border-border pt-3">
+                      <div className="mb-2 text-xs font-semibold text-muted-foreground">
+                        Purchased Products:
                       </div>
-                    )}
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead className="border-b border-border bg-muted/60 uppercase text-muted-foreground">
+                            <tr>
+                              <th scope="col" className="px-2.5 py-2">
+                                Product
+                              </th>
+                              <th scope="col" className="px-2.5 py-2">
+                                SKU
+                              </th>
+                              <th scope="col" className="px-2.5 py-2 text-center">
+                                Qty
+                              </th>
+                              <th scope="col" className="px-2.5 py-2 text-right">
+                                Unit Price
+                              </th>
+                              <th scope="col" className="px-2.5 py-2 text-right">
+                                Total
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {selectedPayment.items.map((item: any, idx: number) => (
+                              <tr key={item.id || idx}>
+                                <td className="px-2.5 py-2">
+                                  <div className="font-semibold text-foreground">
+                                    {item.productName || "Product"}
+                                  </div>
+                                  {item.variantName && (
+                                    <div className="text-muted-foreground">{item.variantName}</div>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2 font-mono">{item.sku || "—"}</td>
+                                <td className="px-2.5 py-2 text-center font-semibold tabular-nums">
+                                  {item.quantity}
+                                </td>
+                                <td className="px-2.5 py-2 text-right tabular-nums">
+                                  {formatINR(item.unitPrice)}
+                                </td>
+                                <td className="px-2.5 py-2 text-right font-semibold tabular-nums">
+                                  {formatINR(item.lineTotal)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-1.5 border-t border-border pt-3 text-sm">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">
-                        Product Subtotal:
-                      </span>
+                      <span className="text-muted-foreground">Product Subtotal:</span>
                       <span className="font-semibold tabular-nums text-foreground">
                         {formatINR(
                           selectedPayment.subtotal ??
                             Math.max(
                               0,
-                              selectedPayment.amount -
-                                Number(selectedPayment.shippingFee ?? 0),
+                              selectedPayment.amount - Number(selectedPayment.shippingFee ?? 0),
                             ),
                         )}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">
-                        Delivery Charge:
-                      </span>
+                      <span className="text-muted-foreground">Delivery Charge:</span>
                       <span className="font-semibold tabular-nums text-foreground">
                         {Number(selectedPayment.shippingFee ?? 0) === 0
                           ? "FREE"
@@ -1409,22 +1227,17 @@ export default function AdminPayments({
                   <h3 className="text-sm font-semibold text-foreground">
                     Payment Audit &amp; Reconciliation History
                   </h3>
-                  {selectedPayment.auditHistory &&
-                  selectedPayment.auditHistory.length > 0 ? (
+                  {selectedPayment.auditHistory && selectedPayment.auditHistory.length > 0 ? (
                     <div className="max-h-36 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs">
                       {selectedPayment.auditHistory.map((log: any) => (
                         <div key={log.id} className="py-2">
                           <div className="flex justify-between gap-2">
-                            <span className="font-semibold text-primary">
-                              {log.action}
-                            </span>
+                            <span className="font-semibold text-primary">{log.action}</span>
                             <span className="text-muted-foreground">
                               {formatPaymentDate(log.createdAt)}
                             </span>
                           </div>
-                          <div className="mt-0.5 text-muted-foreground">
-                            Actor: {log.actor}
-                          </div>
+                          <div className="mt-0.5 text-muted-foreground">Actor: {log.actor}</div>
                         </div>
                       ))}
                     </div>
@@ -1468,9 +1281,7 @@ export default function AdminPayments({
 
                   <form onSubmit={handleExecuteReconcile} className="space-y-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="reconcile-action-select">
-                        Select Action
-                      </Label>
+                      <Label htmlFor="reconcile-action-select">Select Action</Label>
                       <select
                         id="reconcile-action-select"
                         className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1500,9 +1311,7 @@ export default function AdminPayments({
                           type="text"
                           placeholder="e.g. UTR-98234823 or Cash Voucher #104"
                           value={settlementRefInput}
-                          onChange={(e) =>
-                            setSettlementRefInput(e.target.value)
-                          }
+                          onChange={(e) => setSettlementRefInput(e.target.value)}
                           data-testid="settlement-ref-input"
                         />
                       </div>
@@ -1527,25 +1336,19 @@ export default function AdminPayments({
                     <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
                       <Checkbox
                         checked={confirmedCheckbox}
-                        onCheckedChange={(checked) =>
-                          setConfirmedCheckbox(checked === true)
-                        }
+                        onCheckedChange={(checked) => setConfirmedCheckbox(checked === true)}
                         data-testid="confirm-reconciliation-checkbox"
                         className="mt-0.5"
                       />
                       <span>
-                        I confirm this financial reconciliation action is
-                        truthful, verified against the commercial ledger, and
-                        authorize writing this entry to the permanent audit log.
+                        I confirm this financial reconciliation action is truthful, verified against
+                        the commercial ledger, and authorize writing this entry to the permanent
+                        audit log.
                       </span>
                     </label>
 
                     <div className="flex justify-end gap-2 pt-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={handleCloseModal}
-                      >
+                      <Button type="button" variant="outline" onClick={handleCloseModal}>
                         Cancel
                       </Button>
                       <Button
@@ -1553,9 +1356,7 @@ export default function AdminPayments({
                         disabled={reconciling || !confirmedCheckbox}
                         data-testid="submit-reconciliation-btn"
                       >
-                        {reconciling
-                          ? "Recording Resolution..."
-                          : "Execute Resolution"}
+                        {reconciling ? "Recording Resolution..." : "Execute Resolution"}
                       </Button>
                     </div>
                   </form>
@@ -1563,11 +1364,7 @@ export default function AdminPayments({
               </div>
 
               <SheetFooter className="border-t border-border px-6 py-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleCloseModal}
-                >
+                <Button type="button" variant="outline" onClick={handleCloseModal}>
                   Close
                 </Button>
               </SheetFooter>
@@ -1590,16 +1387,13 @@ export default function AdminPayments({
           aria-describedby="upi-modal-desc"
         >
           <DialogHeader className="border-b border-border px-6 py-4">
-            <DialogTitle
-              id="upi-modal-title"
-              className="flex items-center gap-2"
-            >
+            <DialogTitle id="upi-modal-title" className="flex items-center gap-2">
               <Zap className="h-5 w-5 text-primary" aria-hidden="true" />
               <span>Configure Merchant UPI &amp; QR Code</span>
             </DialogTitle>
             <DialogDescription id="upi-modal-desc">
-              Configure merchant VPA, checkout instructions, and dynamic vs
-              static QR mode with audit logging.
+              Configure merchant VPA, checkout instructions, and dynamic vs static QR mode with
+              audit logging.
             </DialogDescription>
           </DialogHeader>
 
@@ -1635,29 +1429,21 @@ export default function AdminPayments({
                     <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-foreground">
                       <Checkbox
                         checked={upiEnabledInput}
-                        onCheckedChange={(checked) =>
-                          setUpiEnabledInput(checked === true)
-                        }
+                        onCheckedChange={(checked) => setUpiEnabledInput(checked === true)}
                         data-testid="toggle-upi-enabled"
                       />
-                      <span>
-                        Enable UPI &amp; QR Code Payment Method on Customer
-                        Checkout
-                      </span>
+                      <span>Enable UPI &amp; QR Code Payment Method on Customer Checkout</span>
                     </label>
                     <p className="mt-1 pl-7 text-xs text-muted-foreground">
-                      When enabled, customers can select UPI during checkout,
-                      scan the QR code, and submit their transaction reference
-                      (UTR).
+                      When enabled, customers can select UPI during checkout, scan the QR code, and
+                      submit their transaction reference (UTR).
                     </p>
                   </div>
 
                   {/* Merchant VPA & Name */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor="merchantUpiInput">
-                        Merchant UPI ID (VPA) *
-                      </Label>
+                      <Label htmlFor="merchantUpiInput">Merchant UPI ID (VPA) *</Label>
                       <Input
                         id="merchantUpiInput"
                         type="text"
@@ -1673,9 +1459,7 @@ export default function AdminPayments({
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="merchantNameInput">
-                        Merchant Display Name *
-                      </Label>
+                      <Label htmlFor="merchantNameInput">Merchant Display Name *</Label>
                       <Input
                         id="merchantNameInput"
                         type="text"
@@ -1693,9 +1477,7 @@ export default function AdminPayments({
 
                   {/* QR Mode Selection */}
                   <div className="space-y-1.5">
-                    <Label htmlFor="qrModeSelect">
-                      QR Code Generation Mode
-                    </Label>
+                    <Label htmlFor="qrModeSelect">QR Code Generation Mode</Label>
                     <select
                       id="qrModeSelect"
                       className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1704,8 +1486,7 @@ export default function AdminPayments({
                       data-testid="select-qr-mode"
                     >
                       <option value="DYNAMIC">
-                        Dynamic Order QR (Recommended: embeds cart total &amp;
-                        order note)
+                        Dynamic Order QR (Recommended: embeds cart total &amp; order note)
                       </option>
                       <option value="STATIC">
                         Static Merchant QR (Uses uploaded static QR image)
@@ -1721,8 +1502,7 @@ export default function AdminPayments({
                           Static Merchant QR Code Image
                         </div>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          Upload an official merchant QR image (PNG, JPEG, WebP,
-                          max 5MB).
+                          Upload an official merchant QR image (PNG, JPEG, WebP, max 5MB).
                         </p>
                       </div>
                       {staticQrPreview && (
@@ -1735,9 +1515,7 @@ export default function AdminPayments({
                           data-testid="remove-qr-btn"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>
-                            {removingQr ? "Removing..." : "Remove Static QR"}
-                          </span>
+                          <span>{removingQr ? "Removing..." : "Remove Static QR"}</span>
                         </Button>
                       )}
                     </div>
@@ -1775,9 +1553,7 @@ export default function AdminPayments({
 
                   {/* Customer Checkout Instructions */}
                   <div className="space-y-1.5">
-                    <Label htmlFor="instructionsInput">
-                      Customer Checkout Instructions
-                    </Label>
+                    <Label htmlFor="instructionsInput">Customer Checkout Instructions</Label>
                     <Textarea
                       id="instructionsInput"
                       rows={3}
@@ -1805,9 +1581,7 @@ export default function AdminPayments({
                 disabled={upiConfigSaving || upiConfigLoading}
                 data-testid="save-upi-config-btn"
               >
-                {upiConfigSaving
-                  ? "Saving Configuration..."
-                  : "Save Payment Configuration"}
+                {upiConfigSaving ? "Saving Configuration..." : "Save Payment Configuration"}
               </Button>
             </DialogFooter>
           </form>

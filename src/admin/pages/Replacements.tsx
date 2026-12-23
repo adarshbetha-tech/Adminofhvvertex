@@ -167,7 +167,10 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                 status: updatedClaim.status || reviewStatus,
                 adminNotes: updatedClaim.adminNotes ?? trimmedNotes,
                 replacementId:
-                  updatedClaim.replacementId || createdReplacement?.id || prev.replacementId || null,
+                  updatedClaim.replacementId ||
+                  createdReplacement?.id ||
+                  prev.replacementId ||
+                  null,
                 replacementStatus:
                   updatedClaim.replacementStatus ||
                   createdReplacement?.status ||
@@ -241,7 +244,8 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
               }
             : null,
         );
-        const msg = res.message || `Replacement dispatched via ${carrier} (AWB: ${trackingNumber}).`;
+        const msg =
+          res.message || `Replacement dispatched via ${carrier} (AWB: ${trackingNumber}).`;
         setReviewFeedback({ type: "success", message: msg });
         toast.success(msg);
         await fetchReplacements();
@@ -382,7 +386,9 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
               {evidenceCount > 0 && (
                 <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                   <Paperclip className="h-3 w-3" aria-hidden="true" />
-                  <span>{evidenceCount} evidence file{evidenceCount === 1 ? "" : "s"}</span>
+                  <span>
+                    {evidenceCount} evidence file{evidenceCount === 1 ? "" : "s"}
+                  </span>
                 </div>
               )}
             </div>
@@ -446,11 +452,11 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
 
   const canDispatch = Boolean(
     selectedReplacement &&
-      selectedReplacement.replacementId &&
-      selectedReplacement.status === "APPROVED" &&
-      selectedReplacement.replacementStatus !== "DISPATCHED" &&
-      selectedReplacement.replacementStatus !== "DELIVERED" &&
-      selectedReplacement.replacementStatus !== "CANCELLED",
+    selectedReplacement.replacementId &&
+    selectedReplacement.status === "APPROVED" &&
+    selectedReplacement.replacementStatus !== "DISPATCHED" &&
+    selectedReplacement.replacementStatus !== "DELIVERED" &&
+    selectedReplacement.replacementStatus !== "CANCELLED",
   );
 
   return (
@@ -490,7 +496,10 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
           aria-hidden="true"
         />
         <div className="leading-relaxed">
-          <strong className="font-semibold">HV VERTEX Replacement-Only Policy:</strong> Customers are entitled to component replacements within 7 days of verified delivery. Approved damage claims generate a warehouse replacement consignment that is tracked through courier dispatch.
+          <strong className="font-semibold">HV VERTEX Replacement-Only Policy:</strong> Customers
+          are entitled to component replacements within 7 days of verified delivery. Approved damage
+          claims generate a warehouse replacement consignment that is tracked through courier
+          dispatch.
         </div>
       </div>
 
@@ -607,7 +616,8 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                   Review Claim {selectedReplacement.id} — Order #{selectedReplacement.orderNumber}
                 </DialogTitle>
                 <DialogDescription>
-                  Inspect customer damage claim details, evidence references, and dispatch replacement consignments.
+                  Inspect customer damage claim details, evidence references, and dispatch
+                  replacement consignments.
                 </DialogDescription>
               </DialogHeader>
 
@@ -768,7 +778,8 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                     </div>
                     {selectedReplacement.trackingNumber && (
                       <div className="mt-1 text-xs text-foreground">
-                        Carrier: <strong>{selectedReplacement.carrier || "Courier"}</strong> · Tracking:{" "}
+                        Carrier: <strong>{selectedReplacement.carrier || "Courier"}</strong> ·
+                        Tracking:{" "}
                         <code className="font-mono font-semibold">
                           {selectedReplacement.trackingNumber}
                         </code>
@@ -784,7 +795,8 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
 
                 {selectedReplacement.status === "REFUNDED" ? (
                   <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground">
-                    This damage claim was already settled as a refund exception and is locked from replacement status changes.
+                    This damage claim was already settled as a refund exception and is locked from
+                    replacement status changes.
                   </div>
                 ) : (
                   <form
@@ -833,7 +845,8 @@ export default function AdminReplacements({ onNavigateOrders }: AdminReplacement
                       />
                       <div>
                         <strong className="font-semibold">Replacement Decision:</strong> Saving{" "}
-                        <code>APPROVED</code> updates the claim in Supabase and creates a warehouse replacement record ready for courier dispatch.
+                        <code>APPROVED</code> updates the claim in Supabase and creates a warehouse
+                        replacement record ready for courier dispatch.
                       </div>
                     </div>
 

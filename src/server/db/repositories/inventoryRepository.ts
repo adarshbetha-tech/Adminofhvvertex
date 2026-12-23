@@ -3,12 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 
 export type StockMovementType =
-  | "STOCK_IN"
-  | "STOCK_OUT"
-  | "RESERVATION"
-  | "RELEASE"
-  | "ADJUSTMENT"
-  | "RESTOCK";
+  "STOCK_IN" | "STOCK_OUT" | "RESERVATION" | "RELEASE" | "ADJUSTMENT" | "RESTOCK";
 
 export interface InventoryRecord {
   variantId: string;
@@ -99,7 +94,8 @@ function mapInventoryRow(row: any, customThreshold?: number): InventoryRecord {
   const available = Number(row.quantity_available) || 0;
   const reserved = Number(row.quantity_reserved) || 0;
   const totalStock = available + reserved;
-  const threshold = customThreshold !== undefined ? customThreshold : Number(row.reorder_threshold) || 10;
+  const threshold =
+    customThreshold !== undefined ? customThreshold : Number(row.reorder_threshold) || 10;
 
   let stockStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" = "IN_STOCK";
   if (available <= 0) {
@@ -159,7 +155,7 @@ export async function getStockByVariantId(variantId: string): Promise<InventoryR
      JOIN product_variants v ON v.id = i.variant_id
      JOIN products p ON p.id = v.product_id
      WHERE i.variant_id = $1 LIMIT 1;`,
-    [variantId]
+    [variantId],
   );
   if (res.rowCount === 0) return null;
   return mapInventoryRow(res.rows[0]);
@@ -173,7 +169,7 @@ export async function getStockBySku(sku: string): Promise<InventoryRecord | null
      JOIN product_variants v ON v.id = i.variant_id
      JOIN products p ON p.id = v.product_id
      WHERE LOWER(v.sku) = LOWER($1) LIMIT 1;`,
-    [sku.trim()]
+    [sku.trim()],
   );
   if (res.rowCount === 0) return null;
   return mapInventoryRow(res.rows[0]);
@@ -192,7 +188,7 @@ export async function getAllInventory(filters: InventoryFilterParams = {}): Prom
   if (filters.search) {
     const q = `%${filters.search.trim().toLowerCase()}%`;
     conditions.push(
-      `(LOWER(v.sku) LIKE $${paramIdx} OR LOWER(v.name) LIKE $${paramIdx} OR LOWER(p.name) LIKE $${paramIdx} OR LOWER(p.slug) LIKE $${paramIdx})`
+      `(LOWER(v.sku) LIKE $${paramIdx} OR LOWER(v.name) LIKE $${paramIdx} OR LOWER(p.name) LIKE $${paramIdx} OR LOWER(p.slug) LIKE $${paramIdx})`,
     );
     params.push(q);
     paramIdx++;
@@ -203,13 +199,14 @@ export async function getAllInventory(filters: InventoryFilterParams = {}): Prom
     conditions.push(
       `(LOWER(p.category_id) = $${paramIdx} OR EXISTS (
          SELECT 1 FROM categories c WHERE (c.id = p.category_id OR c.slug = p.category_id) AND (LOWER(c.slug) = $${paramIdx} OR LOWER(c.id) = $${paramIdx})
-       ))`
+       ))`,
     );
     params.push(cat);
     paramIdx++;
   }
 
-  const threshold = filters.lowStockThreshold !== undefined ? Number(filters.lowStockThreshold) : null;
+  const threshold =
+    filters.lowStockThreshold !== undefined ? Number(filters.lowStockThreshold) : null;
 
   if (filters.status && filters.status !== "all" && filters.status !== "ALL") {
     const st = filters.status.toLowerCase();
@@ -240,7 +237,7 @@ export async function getAllInventory(filters: InventoryFilterParams = {}): Prom
      JOIN product_variants v ON v.id = i.variant_id
      JOIN products p ON p.id = v.product_id
      ${whereClause};`,
-    params
+    params,
   );
   const total = Number(countRes.rows[0]?.total) || 0;
 
@@ -257,10 +254,12 @@ export async function getAllInventory(filters: InventoryFilterParams = {}): Prom
      ${whereClause}
      ORDER BY p.name ASC, v.price ASC
      LIMIT $${paramIdx++} OFFSET $${paramIdx++};`,
-    [...params, limit, offset]
+    [...params, limit, offset],
   );
 
-  const inventory = listRes.rows.map((r) => mapInventoryRow(r, threshold !== null ? threshold : undefined));
+  const inventory = listRes.rows.map((r) =>
+    mapInventoryRow(r, threshold !== null ? threshold : undefined),
+  );
 
   return {
     inventory,
@@ -286,7 +285,7 @@ export async function getLowStockProducts(customThreshold?: number): Promise<Inv
      JOIN products p ON p.id = v.product_id
      WHERE ${filterClause}
      ORDER BY i.quantity_available ASC;`,
-    params
+    params,
   );
   return res.rows.map((r) => mapInventoryRow(r, customThreshold));
 }
@@ -316,7 +315,7 @@ export async function addStock(input: AddStockInput): Promise<{
        WHERE (LOWER(v.sku) = LOWER($1) OR v.id = $1 OR i.variant_id = $1)
        LIMIT 1
        FOR UPDATE OF i;`,
-      [input.sku || input.variantId]
+      [input.sku || input.variantId],
     );
 
     if (target.rowCount === 0) {
@@ -334,7 +333,7 @@ export async function addStock(input: AddStockInput): Promise<{
        SET quantity_available = $1, updated_at = $2
        WHERE variant_id = $3
        RETURNING *;`,
-      [newAvailable, now, current.variant_id]
+      [newAvailable, now, current.variant_id],
     );
 
     // 3. Record append-only movement in stock_movements
@@ -357,29 +356,31 @@ export async function addStock(input: AddStockInput): Promise<{
         input.actorId || "ADMIN",
         input.actorEmail || null,
         now,
-      ]
+      ],
     );
 
     const merged = { ...current, ...updRes.rows[0] };
 
     // Record administrative audit log
-    import("./auditLogRepository").then(({ recordAuditLog }) => {
-      recordAuditLog({
-        action: "INVENTORY_RESTOCKED",
-        entityType: "INVENTORY",
-        entityId: current.variant_id,
-        actorId: input.actorId || "ADMIN",
-        actorEmail: input.actorEmail || null,
-        details: {
-          sku: current.sku,
-          productName: current.product_name,
-          previousQuantity: prevAvailable,
-          newQuantity: newAvailable,
-          delta: input.quantity,
-          reason: input.reason || "Manual stock addition",
-        },
-      }).catch(() => {});
-    }).catch(() => {});
+    import("./auditLogRepository")
+      .then(({ recordAuditLog }) => {
+        recordAuditLog({
+          action: "INVENTORY_RESTOCKED",
+          entityType: "INVENTORY",
+          entityId: current.variant_id,
+          actorId: input.actorId || "ADMIN",
+          actorEmail: input.actorEmail || null,
+          details: {
+            sku: current.sku,
+            productName: current.product_name,
+            previousQuantity: prevAvailable,
+            newQuantity: newAvailable,
+            delta: input.quantity,
+            reason: input.reason || "Manual stock addition",
+          },
+        }).catch(() => {});
+      })
+      .catch(() => {});
 
     return {
       success: true,
@@ -410,7 +411,7 @@ export async function removeStock(input: RemoveStockInput): Promise<{
        WHERE (LOWER(v.sku) = LOWER($1) OR v.id = $1 OR i.variant_id = $1)
        LIMIT 1
        FOR UPDATE OF i;`,
-      [input.sku || input.variantId]
+      [input.sku || input.variantId],
     );
 
     if (target.rowCount === 0) {
@@ -435,7 +436,7 @@ export async function removeStock(input: RemoveStockInput): Promise<{
        SET quantity_available = $1, updated_at = $2
        WHERE variant_id = $3
        RETURNING *;`,
-      [newAvailable, now, current.variant_id]
+      [newAvailable, now, current.variant_id],
     );
 
     // 3. Record append-only movement in stock_movements
@@ -458,29 +459,31 @@ export async function removeStock(input: RemoveStockInput): Promise<{
         input.actorId || "ADMIN",
         input.actorEmail || null,
         now,
-      ]
+      ],
     );
 
     const merged = { ...current, ...updRes.rows[0] };
 
     // Record administrative audit log
-    import("./auditLogRepository").then(({ recordAuditLog }) => {
-      recordAuditLog({
-        action: "INVENTORY_REMOVED",
-        entityType: "INVENTORY",
-        entityId: current.variant_id,
-        actorId: input.actorId || "ADMIN",
-        actorEmail: input.actorEmail || null,
-        details: {
-          sku: current.sku,
-          productName: current.product_name,
-          previousQuantity: prevAvailable,
-          newQuantity: newAvailable,
-          delta: -input.quantity,
-          reason: input.reason || "Manual stock reduction",
-        },
-      }).catch(() => {});
-    }).catch(() => {});
+    import("./auditLogRepository")
+      .then(({ recordAuditLog }) => {
+        recordAuditLog({
+          action: "INVENTORY_REMOVED",
+          entityType: "INVENTORY",
+          entityId: current.variant_id,
+          actorId: input.actorId || "ADMIN",
+          actorEmail: input.actorEmail || null,
+          details: {
+            sku: current.sku,
+            productName: current.product_name,
+            previousQuantity: prevAvailable,
+            newQuantity: newAvailable,
+            delta: -input.quantity,
+            reason: input.reason || "Manual stock reduction",
+          },
+        }).catch(() => {});
+      })
+      .catch(() => {});
 
     return {
       success: true,
@@ -511,7 +514,7 @@ export async function adjustStock(input: AdjustStockInput): Promise<{
        WHERE (LOWER(v.sku) = LOWER($1) OR v.id = $1 OR i.variant_id = $1)
        LIMIT 1
        FOR UPDATE OF i;`,
-      [input.sku || input.variantId]
+      [input.sku || input.variantId],
     );
 
     if (target.rowCount === 0) {
@@ -529,7 +532,7 @@ export async function adjustStock(input: AdjustStockInput): Promise<{
        SET quantity_available = $1, updated_at = $2
        WHERE variant_id = $3
        RETURNING *;`,
-      [input.newQuantity, now, current.variant_id]
+      [input.newQuantity, now, current.variant_id],
     );
 
     // 3. Record append-only movement in stock_movements
@@ -552,29 +555,31 @@ export async function adjustStock(input: AdjustStockInput): Promise<{
         input.actorId || "ADMIN",
         input.actorEmail || null,
         now,
-      ]
+      ],
     );
 
     const merged = { ...current, ...updRes.rows[0] };
 
     // Record administrative audit log
-    import("./auditLogRepository").then(({ recordAuditLog }) => {
-      recordAuditLog({
-        action: "INVENTORY_ADJUSTED",
-        entityType: "INVENTORY",
-        entityId: current.variant_id,
-        actorId: input.actorId || "ADMIN",
-        actorEmail: input.actorEmail || null,
-        details: {
-          sku: current.sku,
-          productName: current.product_name,
-          previousQuantity: prevAvailable,
-          newQuantity: input.newQuantity,
-          delta,
-          reason: input.reason || "Manual inventory adjustment",
-        },
-      }).catch(() => {});
-    }).catch(() => {});
+    import("./auditLogRepository")
+      .then(({ recordAuditLog }) => {
+        recordAuditLog({
+          action: "INVENTORY_ADJUSTED",
+          entityType: "INVENTORY",
+          entityId: current.variant_id,
+          actorId: input.actorId || "ADMIN",
+          actorEmail: input.actorEmail || null,
+          details: {
+            sku: current.sku,
+            productName: current.product_name,
+            previousQuantity: prevAvailable,
+            newQuantity: input.newQuantity,
+            delta,
+            reason: input.reason || "Manual inventory adjustment",
+          },
+        }).catch(() => {});
+      })
+      .catch(() => {});
 
     return {
       success: true,
@@ -596,12 +601,12 @@ export async function reserveStockForOrder(
   client: PoolClient,
   items: Array<{ variantId?: string | null | undefined; sku: string; quantity: number }>,
   orderId: string,
-  actorId?: string
+  actorId?: string,
 ): Promise<{ success: boolean; error?: string }> {
   // Idempotence check: Has this order already had stock reserved?
   const existingRes = await client.query(
     "SELECT id FROM stock_movements WHERE order_id = $1 AND movement_type = 'RESERVATION' LIMIT 1;",
-    [orderId]
+    [orderId],
   );
   if (existingRes.rowCount && existingRes.rowCount > 0) {
     return { success: true }; // Already reserved safely
@@ -619,7 +624,7 @@ export async function reserveStockForOrder(
        WHERE (LOWER(v.sku) = LOWER($1) OR v.id = $1 OR i.variant_id = $1)
        LIMIT 1
        FOR UPDATE OF i;`,
-      [it.sku || it.variantId]
+      [it.sku || it.variantId],
     );
 
     if (target.rowCount === 0) {
@@ -644,7 +649,7 @@ export async function reserveStockForOrder(
       `UPDATE inventory
        SET quantity_available = $1, quantity_reserved = $2, updated_at = $3
        WHERE variant_id = $4;`,
-      [newAvailable, newReserved, now, current.variant_id]
+      [newAvailable, newReserved, now, current.variant_id],
     );
 
     const movId = `mov_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -665,7 +670,7 @@ export async function reserveStockForOrder(
         `Order ${orderId} checkout stock reservation`,
         actorId || "SYSTEM",
         now,
-      ]
+      ],
     );
   }
 
@@ -680,12 +685,12 @@ export async function releaseStockForOrder(
   client: PoolClient,
   orderId: string,
   reason?: string,
-  actorId?: string
+  actorId?: string,
 ): Promise<{ success: boolean; releasedCount: number; error?: string }> {
   // 1. Verify that reservation occurred and release has not already taken place
   const resMovements = await client.query<any>(
-    "SELECT * FROM stock_movements WHERE order_id = $1 AND movement_type = 'RESERVATION';",
-    [orderId]
+    "SELECT * FROM stock_movements WHERE order_id = $1 AND movement_type = 'RESERVATION' ORDER BY variant_id ASC, id ASC;",
+    [orderId],
   );
   if (resMovements.rowCount === 0) {
     return { success: true, releasedCount: 0 }; // No stock was reserved for this order
@@ -693,7 +698,7 @@ export async function releaseStockForOrder(
 
   const alreadyReleased = await client.query(
     "SELECT id FROM stock_movements WHERE order_id = $1 AND movement_type = 'RELEASE' LIMIT 1;",
-    [orderId]
+    [orderId],
   );
   if (alreadyReleased.rowCount && alreadyReleased.rowCount > 0) {
     return { success: true, releasedCount: 0 }; // Already released idempotently
@@ -702,14 +707,18 @@ export async function releaseStockForOrder(
   const now = new Date();
   let count = 0;
 
-  for (const mov of resMovements.rows) {
+  const sortedMovements = [...resMovements.rows].sort((a, b) =>
+    String(a.variant_id || "").localeCompare(String(b.variant_id || "")),
+  );
+
+  for (const mov of sortedMovements) {
     const qtyToRestore = Math.abs(Number(mov.delta));
     if (qtyToRestore <= 0) continue;
 
     // Lock inventory row
     const target = await client.query<any>(
       "SELECT * FROM inventory WHERE variant_id = $1 FOR UPDATE;",
-      [mov.variant_id]
+      [mov.variant_id],
     );
 
     if (target.rowCount && target.rowCount > 0) {
@@ -724,7 +733,7 @@ export async function releaseStockForOrder(
         `UPDATE inventory
          SET quantity_available = $1, quantity_reserved = $2, updated_at = $3
          WHERE variant_id = $4;`,
-        [newAvailable, newReserved, now, mov.variant_id]
+        [newAvailable, newReserved, now, mov.variant_id],
       );
 
       const releaseMovId = `mov_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -745,7 +754,7 @@ export async function releaseStockForOrder(
           reason || `Order ${orderId} cancelled — stock released`,
           actorId || "SYSTEM",
           now,
-        ]
+        ],
       );
       count++;
     }
@@ -760,11 +769,11 @@ export async function releaseStockForOrder(
 export async function confirmDeductionForOrder(
   client: PoolClient,
   orderId: string,
-  actorId?: string
+  actorId?: string,
 ): Promise<{ success: boolean; deductedCount: number; error?: string }> {
   const resMovements = await client.query<any>(
-    "SELECT * FROM stock_movements WHERE order_id = $1 AND movement_type = 'RESERVATION';",
-    [orderId]
+    "SELECT * FROM stock_movements WHERE order_id = $1 AND movement_type = 'RESERVATION' ORDER BY variant_id ASC, id ASC;",
+    [orderId],
   );
   if (resMovements.rowCount === 0) {
     return { success: true, deductedCount: 0 };
@@ -772,7 +781,7 @@ export async function confirmDeductionForOrder(
 
   const alreadyDeducted = await client.query(
     "SELECT id FROM stock_movements WHERE order_id = $1 AND movement_type = 'STOCK_OUT' LIMIT 1;",
-    [orderId]
+    [orderId],
   );
   if (alreadyDeducted.rowCount && alreadyDeducted.rowCount > 0) {
     return { success: true, deductedCount: 0 }; // Idempotent
@@ -781,13 +790,17 @@ export async function confirmDeductionForOrder(
   const now = new Date();
   let count = 0;
 
-  for (const mov of resMovements.rows) {
+  const sortedMovements = [...resMovements.rows].sort((a, b) =>
+    String(a.variant_id || "").localeCompare(String(b.variant_id || "")),
+  );
+
+  for (const mov of sortedMovements) {
     const qty = Math.abs(Number(mov.delta));
     if (qty <= 0) continue;
 
     const target = await client.query<any>(
       "SELECT * FROM inventory WHERE variant_id = $1 FOR UPDATE;",
-      [mov.variant_id]
+      [mov.variant_id],
     );
 
     if (target.rowCount && target.rowCount > 0) {
@@ -799,7 +812,7 @@ export async function confirmDeductionForOrder(
         `UPDATE inventory
          SET quantity_reserved = $1, updated_at = $2
          WHERE variant_id = $3;`,
-        [newReserved, now, mov.variant_id]
+        [newReserved, now, mov.variant_id],
       );
 
       const outMovId = `mov_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
@@ -820,7 +833,7 @@ export async function confirmDeductionForOrder(
           `Order ${orderId} delivered and fulfilled`,
           actorId || "SYSTEM",
           now,
-        ]
+        ],
       );
       count++;
     }
@@ -846,7 +859,7 @@ export async function getStockMovements(filters: StockMovementFilterParams = {})
   if (filters.search) {
     const q = `%${filters.search.trim().toLowerCase()}%`;
     conditions.push(
-      `(LOWER(m.sku) LIKE $${paramIdx} OR LOWER(m.reason) LIKE $${paramIdx} OR LOWER(COALESCE(p.name, '')) LIKE $${paramIdx} OR LOWER(COALESCE(m.order_id, '')) LIKE $${paramIdx} OR LOWER(COALESCE(m.actor_id, '')) LIKE $${paramIdx})`
+      `(LOWER(m.sku) LIKE $${paramIdx} OR LOWER(m.reason) LIKE $${paramIdx} OR LOWER(COALESCE(p.name, '')) LIKE $${paramIdx} OR LOWER(COALESCE(m.order_id, '')) LIKE $${paramIdx} OR LOWER(COALESCE(m.actor_id, '')) LIKE $${paramIdx})`,
     );
     params.push(q);
     paramIdx++;
@@ -864,7 +877,9 @@ export async function getStockMovements(filters: StockMovementFilterParams = {})
 
   const movType = filters.movementType || filters.type;
   if (movType && movType !== "all" && movType !== "ALL") {
-    conditions.push(`(UPPER(m.movement_type) = UPPER($${paramIdx}) OR UPPER(m.reference_type) = UPPER($${paramIdx}))`);
+    conditions.push(
+      `(UPPER(m.movement_type) = UPPER($${paramIdx}) OR UPPER(m.reference_type) = UPPER($${paramIdx}))`,
+    );
     params.push(movType.trim());
     paramIdx++;
   }
@@ -892,7 +907,7 @@ export async function getStockMovements(filters: StockMovementFilterParams = {})
      FROM stock_movements m
      LEFT JOIN products p ON p.id = m.product_id
      ${whereClause};`,
-    params
+    params,
   );
   const total = Number(countRes.rows[0]?.total) || 0;
 
@@ -907,7 +922,7 @@ export async function getStockMovements(filters: StockMovementFilterParams = {})
      ${whereClause}
      ORDER BY m.created_at DESC
      LIMIT $${paramIdx++} OFFSET $${paramIdx++};`,
-    [...params, limit, offset]
+    [...params, limit, offset],
   );
 
   return {

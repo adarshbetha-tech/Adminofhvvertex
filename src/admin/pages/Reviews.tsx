@@ -9,11 +9,7 @@ import {
   AlertCircle,
   Star,
 } from "lucide-react";
-import {
-  getAdminReviews,
-  moderateAdminReview,
-  deleteAdminReview,
-} from "../services/adminApi";
+import { getAdminReviews, moderateAdminReview, deleteAdminReview } from "../services/adminApi";
 import { useToast } from "../context/ToastContext";
 import {
   PageHeader,
@@ -43,10 +39,9 @@ function RatingStars({ rating }: { rating: number }) {
       {[1, 2, 3, 4, 5].map((idx) => (
         <Star
           key={idx}
-          className={`h-3.5 w-3.5 ${idx <= safeRating
-            ? "fill-amber-400 text-amber-400"
-            : "text-muted-foreground/30"
-            }`}
+          className={`h-3.5 w-3.5 ${
+            idx <= safeRating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30"
+          }`}
           aria-hidden="true"
         />
       ))}
@@ -88,7 +83,7 @@ export default function AdminReviews() {
       setNotification({ message, type });
       setTimeout(() => setNotification(null), 4000);
     },
-    [toast]
+    [toast],
   );
 
   // Fetch reviews from live API
@@ -112,7 +107,7 @@ export default function AdminReviews() {
             totalPages: 1,
             limit: 20,
             page: 1,
-          }
+          },
         );
       }
     } catch (err: any) {
@@ -153,7 +148,7 @@ export default function AdminReviews() {
         setSubmittingMod(false);
       }
     },
-    [selectedReview, loadReviews, showToast]
+    [selectedReview, loadReviews, showToast],
   );
 
   // Delete review
@@ -173,7 +168,7 @@ export default function AdminReviews() {
         showToast((err as any)?.message || "Failed to delete review.", "error");
       }
     },
-    [selectedReview, loadReviews, showToast]
+    [selectedReview, loadReviews, showToast],
   );
 
   // Export reviews to CSV
@@ -364,7 +359,7 @@ export default function AdminReviews() {
         },
       },
     ],
-    [handleInspect, handleModerate, handleDelete]
+    [handleInspect, handleModerate, handleDelete],
   );
 
   return (
@@ -381,7 +376,10 @@ export default function AdminReviews() {
               onClick={loadReviews}
               title="Refresh Reviews"
             >
-              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+              <RefreshCw
+                className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
               Refresh
             </Button>
             <Button
@@ -402,10 +400,11 @@ export default function AdminReviews() {
       {notification && (
         <div
           role="alert"
-          className={`flex items-center gap-2 rounded-lg border p-3 text-sm ${notification.type === "error"
-            ? "border-destructive/30 bg-destructive/10 text-destructive"
-            : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-            }`}
+          className={`flex items-center gap-2 rounded-lg border p-3 text-sm ${
+            notification.type === "error"
+              ? "border-destructive/30 bg-destructive/10 text-destructive"
+              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+          }`}
         >
           {notification.type === "error" ? (
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -497,13 +496,7 @@ export default function AdminReviews() {
         }
       />
 
-      {error && (
-        <ErrorState
-          title="Error Loading Reviews"
-          message={error}
-          onRetry={loadReviews}
-        />
-      )}
+      {error && <ErrorState title="Error Loading Reviews" message={error} onRetry={loadReviews} />}
 
       {/* Reviews Table */}
       <DataTable
@@ -549,7 +542,9 @@ export default function AdminReviews() {
                 <div className="grid gap-3 rounded-lg border border-border bg-muted/40 p-4 text-sm sm:grid-cols-2">
                   <div>
                     <span className="text-xs text-muted-foreground">Product Name</span>
-                    <div className="font-semibold text-foreground">{selectedReview.productName}</div>
+                    <div className="font-semibold text-foreground">
+                      {selectedReview.productName}
+                    </div>
                     <div className="font-mono text-xs text-muted-foreground">
                       SKU: {selectedReview.sku}
                     </div>

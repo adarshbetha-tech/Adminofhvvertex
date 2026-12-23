@@ -51,12 +51,8 @@ export function DashboardRevenueSection({
     <Card data-testid="revenue-analytics-card">
       <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <CardTitle className="text-base font-semibold">
-            Revenue &amp; Orders Trend
-          </CardTitle>
-          <CardDescription>
-            Revenue and order count over the selected time window
-          </CardDescription>
+          <CardTitle className="text-base font-semibold">Revenue &amp; Orders Trend</CardTitle>
+          <CardDescription>Revenue and order count over the selected time window</CardDescription>
         </div>
         <div
           className="inline-flex rounded-md border border-border bg-muted p-0.5"
@@ -94,9 +90,7 @@ export function DashboardRevenueSection({
 
         <div className="mb-5 grid grid-cols-1 divide-y divide-border rounded-lg border border-border bg-muted/30 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Window Revenue
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Window Revenue</div>
             <div className="mt-1 font-display text-xl font-bold tabular-nums text-primary">
               {formatINR(currentRevenue)}
             </div>
@@ -106,9 +100,7 @@ export function DashboardRevenueSection({
           </div>
 
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Previous Period Revenue
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Previous Period Revenue</div>
             <div className="mt-1 font-display text-xl font-bold tabular-nums text-foreground">
               {formatINR(priorRevenue)}
             </div>
@@ -132,9 +124,7 @@ export function DashboardRevenueSection({
           </div>
 
           <div className="p-3.5">
-            <div className="text-xs font-medium text-muted-foreground">
-              Order Volume
-            </div>
+            <div className="text-xs font-medium text-muted-foreground">Order Volume</div>
             <div className="mt-1 font-display text-xl font-bold tabular-nums text-foreground">
               {currentOrdersCount}{" "}
               <span className="text-sm font-normal text-muted-foreground">
@@ -162,10 +152,7 @@ export function DashboardRevenueSection({
           <div data-testid="interactive-revenue-chart" className="w-full">
             <Suspense
               fallback={
-                <Skeleton
-                  className="h-[280px] w-full rounded-md"
-                  aria-label="Loading chart"
-                />
+                <Skeleton className="h-[280px] w-full rounded-md" aria-label="Loading chart" />
               }
             >
               <DashboardRevenueChart buckets={chartBuckets} />

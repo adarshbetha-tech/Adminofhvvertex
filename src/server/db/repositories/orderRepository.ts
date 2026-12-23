@@ -186,6 +186,13 @@ function mapItemRow(row: any): OrderLineItem {
   };
 }
 
+class OrderValidationAbortError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OrderValidationAbortError";
+  }
+}
+
 /**
  * Creates customer order and order items inside a single atomic database transaction.
  */
@@ -228,51 +235,53 @@ export async function createOrderInDb(input: CreateOrderDbInput): Promise<{
     input.orderNumber || `HV-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
   const now = new Date();
 
-  return withTransaction(async (client) => {
-    // 1. Prevent duplicate order ID or orderNumber
-    const dupCheck = await client.query(
-      "SELECT id FROM orders WHERE id = $1 OR order_number = $2 LIMIT 1;",
-      [orderId, orderNumber],
-    );
-    if (dupCheck.rowCount && dupCheck.rowCount > 0) {
-      return {
-        success: false,
-        error: `Duplicate order: Order with reference ${orderNumber} already exists.`,
-      };
-    }
-
-    // 2. Obtain authoritative catalog prices from PostgreSQL (never trust client-submitted prices)
-    let subtotal = 0;
-    const processedItems: Array<{
-      id: string;
-      productId: string | null;
-      productName: string;
-      variantId: string | null;
-      variantName: string;
-      sku: string;
-      packSize: string;
-      quantity: number;
-      unitPrice: number;
-      lineTotal: number;
-    }> = [];
-
-    for (const [idx, it] of input.items.entries()) {
-      if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > 1000) {
+  try {
+    return await withTransaction(async (client) => {
+      // 1. Prevent duplicate order ID or orderNumber
+      const dupCheck = await client.query(
+        "SELECT id FROM orders WHERE id = $1 OR order_number = $2 LIMIT 1;",
+        [orderId, orderNumber],
+      );
+      if (dupCheck.rowCount && dupCheck.rowCount > 0) {
         return {
           success: false,
-          error: `Invalid quantity for item '${it.sku || it.productName}': must be an integer between 1 and 1000.`,
+          error: `Duplicate order: Order with reference ${orderNumber} already exists.`,
         };
       }
-      let unitPrice = Math.round(it.unitPrice * 100) / 100;
-      let variantId = it.variantId || null;
-      let productId = it.productId || null;
-      let productName = it.productName;
-      let variantName = it.variantName || it.packSize || "Standard";
-      let packSize = it.packSize || "1 Piece";
 
-      // Query PostgreSQL catalog for authoritative pricing, MOQ and availability
-      const catCheck = await client.query<any>(
-        `SELECT v.id AS variant_id, v.product_id, v.name AS variant_name, v.price, v.pack_size,
+      // 2. Obtain authoritative catalog prices from PostgreSQL (never trust client-submitted prices)
+      let subtotal = 0;
+      const processedItems: Array<{
+        id: string;
+        productId: string | null;
+        productName: string;
+        variantId: string | null;
+        variantName: string;
+        sku: string;
+        packSize: string;
+        quantity: number;
+        unitPrice: number;
+        lineTotal: number;
+      }> = [];
+
+      for (const [idx, it] of input.items.entries()) {
+        if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > 1000) {
+          return {
+            success: false,
+            error: `Invalid quantity for item '${it.sku || it.productName}': must be an integer between 1 and 1000.`,
+          };
+        }
+        let unitPrice = Math.round(it.unitPrice * 100) / 100;
+        let variantId = it.variantId || null;
+        let productId = it.productId || null;
+        let productName = it.productName;
+        let variantName = it.variantName || it.packSize || "Standard";
+        let packSize = it.packSize || "1 Piece";
+
+        // Query PostgreSQL catalog for authoritative pricing, MOQ and availability
+        const catCheck = await client.query<any>(
+          `SELECT v.id AS variant_id, v.product_id, v.name AS variant_name, v.price, v.pack_size,
+                v.minimum_order_quantity,
                 p.name AS product_name, p.slug AS product_slug, p.status AS product_status,
                 c.slug AS category_slug, c.name AS category_name
          FROM product_variants v
@@ -280,130 +289,157 @@ export async function createOrderInDb(input: CreateOrderDbInput): Promise<{
          LEFT JOIN categories c ON c.id = p.category_id
          WHERE LOWER(v.sku) = LOWER($1) OR v.id = $1
          LIMIT 1;`,
-        [it.sku.trim()],
-      );
-
-      if (catCheck.rowCount && catCheck.rowCount > 0) {
-        const catItem = catCheck.rows[0];
-        if (catItem.product_status === "INACTIVE" || catItem.product_status === "ARCHIVED") {
-          return {
-            success: false,
-            error: `Product '${catItem.product_name}' is currently unavailable.`,
-          };
-        }
-
-        const minOrderQty = Math.max(1, Number((catItem as any).minimum_order_quantity) || 1);
-        if (it.quantity < minOrderQty) {
-          return {
-            success: false,
-            error: `Minimum order quantity for '${catItem.product_name}' is ${minOrderQty} pcs.`,
-          };
-        }
-
-        // Validate available inventory with row lock and prevent negative stock
-        const invRow = await client.query<any>(
-          "SELECT quantity_available, quantity_reserved FROM inventory WHERE variant_id = $1 FOR UPDATE;",
-          [catItem.variant_id],
+          [it.sku.trim()],
         );
-        if (invRow.rowCount && invRow.rowCount > 0) {
-          const available = Number(invRow.rows[0].quantity_available) || 0;
-          if (available < it.quantity) {
+
+        if (catCheck.rowCount && catCheck.rowCount > 0) {
+          const catItem = catCheck.rows[0];
+          if (catItem.product_status === "INACTIVE" || catItem.product_status === "ARCHIVED") {
             return {
               success: false,
-              error: `Insufficient stock for SKU '${it.sku}' (${catItem.product_name}). Available: ${available} pcs, requested: ${it.quantity} pcs.`,
+              error: `Product '${catItem.product_name}' is currently unavailable.`,
             };
           }
+
+          const minOrderQty = Math.max(1, Number((catItem as any).minimum_order_quantity) || 1);
+          if (it.quantity < minOrderQty) {
+            return {
+              success: false,
+              error: `Minimum order quantity for '${catItem.product_name}' is ${minOrderQty} pcs.`,
+            };
+          }
+
+          // Enforce authoritative catalog price from PostgreSQL - client price override rejected
+          unitPrice =
+            Number(catItem.price) > 0 ? Math.round(Number(catItem.price) * 100) / 100 : 1.0;
+          variantId = catItem.variant_id;
+          productId = catItem.product_id;
+          productName = catItem.product_name;
+          variantName = catItem.variant_name;
+          packSize = "1 Piece";
+        } else {
+          unitPrice = unitPrice > 0 ? unitPrice : 1.0;
         }
 
-        // Enforce authoritative catalog price from PostgreSQL - client price override rejected
-        unitPrice = Number(catItem.price) > 0 ? Math.round(Number(catItem.price) * 100) / 100 : 1.0;
-        variantId = catItem.variant_id;
-        productId = catItem.product_id;
-        productName = catItem.product_name;
-        variantName = catItem.variant_name;
-        packSize = "1 Piece";
-      } else {
-        unitPrice = unitPrice > 0 ? unitPrice : 1.0;
+        const qty = it.quantity;
+        const lineTotal = Math.round(qty * unitPrice * 100) / 100;
+        subtotal += lineTotal;
+
+        processedItems.push({
+          id: `item_${orderId}_${idx + 1}`,
+          productId,
+          productName,
+          variantId,
+          variantName,
+          sku: it.sku,
+          packSize,
+          quantity: qty,
+          unitPrice,
+          lineTotal,
+        });
       }
 
-      const qty = it.quantity;
-      const lineTotal = Math.round(qty * unitPrice * 100) / 100;
-      subtotal += lineTotal;
-
-      processedItems.push({
-        id: `item_${orderId}_${idx + 1}`,
-        productId,
-        productName,
-        variantId,
-        variantName,
-        sku: it.sku,
-        packSize,
-        quantity: qty,
-        unitPrice,
-        lineTotal,
-      });
-    }
-
-    subtotal = Math.round(subtotal * 100) / 100;
-
-    // 2. Validate customerId exists if provided
-    let customerIdVal: string | null = input.customerId || null;
-    if (customerIdVal) {
-      const userCheck = await client.query("SELECT id FROM users WHERE id = $1 LIMIT 1;", [
-        customerIdVal,
-      ]);
-      if (userCheck.rowCount === 0) {
-        customerIdVal = null;
+      // 2b. Validate & lock multi-SKU inventory rows deterministically in variant_id ASC order
+      const qtyByVariant = new Map<string, { sku: string; productName: string; qty: number }>();
+      for (const it of processedItems) {
+        if (!it.variantId) continue;
+        const cur = qtyByVariant.get(it.variantId);
+        if (cur) {
+          cur.qty += it.quantity;
+        } else {
+          qtyByVariant.set(it.variantId, {
+            sku: it.sku,
+            productName: it.productName,
+            qty: it.quantity,
+          });
+        }
       }
-    }
-
-    // 2b. Authoritative server-side coupon validation (never trust client-sent discount/shipping/total)
-    let resolvedCouponCode: string | null = null;
-    let discountAmount = 0;
-    let freeShippingCoupon = false;
-
-    const { calculateOrderTotals } = await import("../../orderPricing");
-    const baseTotals = calculateOrderTotals({ subtotal });
-
-    if (input.couponCode && input.couponCode.trim()) {
-      const { validateCouponForOrder } = await import("./couponRepository");
-      const valRes = await validateCouponForOrder({
-        code: input.couponCode.trim(),
-        subtotal,
-        customerEmail: input.customerEmail,
-        customerId: customerIdVal || undefined,
-        shippingFee: baseTotals.shippingFee,
-        items: processedItems.map((pi) => ({
-          productId: pi.productId || undefined,
-          sku: pi.sku,
-          unitPrice: pi.unitPrice,
-          quantity: pi.quantity,
-        })),
-      });
-
-      if (!valRes.valid) {
-        return {
-          success: false,
-          error: valRes.error || `Coupon '${input.couponCode}' is invalid or ineligible.`,
-        };
+      const sortedVariantIds = Array.from(qtyByVariant.keys()).sort((a, b) => a.localeCompare(b));
+      for (const vId of sortedVariantIds) {
+        const reqItem = qtyByVariant.get(vId)!;
+        const invRow = await client.query<any>(
+          "SELECT quantity_available, quantity_reserved FROM inventory WHERE variant_id = $1 FOR UPDATE;",
+          [vId],
+        );
+        if (!invRow.rowCount || invRow.rowCount === 0 || !invRow.rows[0]) {
+          return {
+            success: false,
+            error: `Inventory unavailable for SKU '${reqItem.sku}' (${reqItem.productName}).`,
+          };
+        }
+        const available = Number(invRow.rows[0].quantity_available) || 0;
+        if (available < reqItem.qty) {
+          return {
+            success: false,
+            error: `Insufficient stock for SKU '${reqItem.sku}' (${reqItem.productName}). Available: ${available} pcs, requested: ${reqItem.qty} pcs.`,
+          };
+        }
       }
 
-      resolvedCouponCode = valRes.coupon?.code || input.couponCode.trim().toUpperCase();
-      discountAmount = valRes.discountAmount;
-      freeShippingCoupon = Boolean(valRes.freeShipping);
-    }
+      subtotal = Math.round(subtotal * 100) / 100;
 
-    const { shippingFee, taxAmount, totalAmount, discountAmount: finalDiscount } =
-      calculateOrderTotals({
+      // 2. Validate customerId exists if provided
+      let customerIdVal: string | null = input.customerId || null;
+      if (customerIdVal) {
+        const userCheck = await client.query("SELECT id FROM users WHERE id = $1 LIMIT 1;", [
+          customerIdVal,
+        ]);
+        if (userCheck.rowCount === 0) {
+          customerIdVal = null;
+        }
+      }
+
+      // 2b. Authoritative server-side coupon validation (never trust client-sent discount/shipping/total)
+      let resolvedCouponCode: string | null = null;
+      let discountAmount = 0;
+      let freeShippingCoupon = false;
+
+      const { calculateOrderTotals } = await import("../../orderPricing");
+      const baseTotals = calculateOrderTotals({ subtotal });
+
+      if (input.couponCode && input.couponCode.trim()) {
+        const { validateCouponForOrder } = await import("./couponRepository");
+        const valRes = await validateCouponForOrder({
+          code: input.couponCode.trim(),
+          subtotal,
+          customerEmail: input.customerEmail,
+          customerId: customerIdVal || undefined,
+          shippingFee: baseTotals.shippingFee,
+          items: processedItems.map((pi) => ({
+            productId: pi.productId || undefined,
+            sku: pi.sku,
+            unitPrice: pi.unitPrice,
+            quantity: pi.quantity,
+          })),
+        });
+
+        if (!valRes.valid) {
+          return {
+            success: false,
+            error: valRes.error || `Coupon '${input.couponCode}' is invalid or ineligible.`,
+          };
+        }
+
+        resolvedCouponCode = valRes.coupon?.code || input.couponCode.trim().toUpperCase();
+        discountAmount = valRes.discountAmount;
+        freeShippingCoupon = Boolean(valRes.freeShipping);
+      }
+
+      const {
+        shippingFee,
+        taxAmount,
+        totalAmount,
+        discountAmount: finalDiscount,
+      } = calculateOrderTotals({
         subtotal,
         discountAmount,
         freeShippingCoupon,
       });
-    discountAmount = finalDiscount;
+      discountAmount = finalDiscount;
 
-    // 3. Insert order record
-    const orderRes = await client.query<any>(
-      `INSERT INTO orders (
+      // 3. Insert order record
+      const orderRes = await client.query<any>(
+        `INSERT INTO orders (
         id, order_number, customer_id, customer_name, customer_email, customer_phone,
         company, gstin, order_status, payment_status,
         subtotal, shipping_fee, tax_amount, discount_amount, coupon_code, total_amount,
@@ -420,101 +456,114 @@ export async function createOrderInDb(input: CreateOrderDbInput): Promise<{
         $23, $24, $25, $26,
         $27, $28, $29, $30
       ) RETURNING *;`,
-      [
-        orderId,
-        orderNumber,
-        customerIdVal,
-        input.customerName.trim(),
-        input.customerEmail.toLowerCase().trim(),
-        input.customerPhone.trim(),
-        input.company || null,
-        input.gstin || null,
-        "PENDING",
-        "PENDING",
-        subtotal,
-        shippingFee,
-        taxAmount,
-        discountAmount,
-        resolvedCouponCode,
-        totalAmount,
-        input.paymentMethod || "UPI",
-        input.transactionReference || null,
-        input.shippingAddress?.recipientName || input.customerName,
-        input.shippingAddress?.phone || input.customerPhone,
-        input.shippingAddress?.line1 || "—",
-        input.shippingAddress?.line2 || null,
-        input.shippingAddress?.city || "—",
-        input.shippingAddress?.state || "—",
-        input.shippingAddress?.postalCode || "—",
-        input.shippingAddress?.country || "India",
-        input.notes || null,
-        null,
-        now,
-        now,
-      ],
-    );
+        [
+          orderId,
+          orderNumber,
+          customerIdVal,
+          input.customerName.trim(),
+          input.customerEmail.toLowerCase().trim(),
+          input.customerPhone.trim(),
+          input.company || null,
+          input.gstin || null,
+          "PENDING",
+          "PENDING",
+          subtotal,
+          shippingFee,
+          taxAmount,
+          discountAmount,
+          resolvedCouponCode,
+          totalAmount,
+          input.paymentMethod || "UPI",
+          input.transactionReference || null,
+          input.shippingAddress?.recipientName || input.customerName,
+          input.shippingAddress?.phone || input.customerPhone,
+          input.shippingAddress?.line1 || "—",
+          input.shippingAddress?.line2 || null,
+          input.shippingAddress?.city || "—",
+          input.shippingAddress?.state || "—",
+          input.shippingAddress?.postalCode || "—",
+          input.shippingAddress?.country || "India",
+          input.notes || null,
+          null,
+          now,
+          now,
+        ],
+      );
 
-    const insertedOrderRow = orderRes.rows[0];
+      const insertedOrderRow = orderRes.rows[0];
 
-    // 4. Insert order line items
-    const insertedItems: OrderLineItem[] = [];
-    for (const it of processedItems) {
-      const itemRes = await client.query<any>(
-        `INSERT INTO order_items (
+      // 4. Insert order line items
+      const insertedItems: OrderLineItem[] = [];
+      for (const it of processedItems) {
+        const itemRes = await client.query<any>(
+          `INSERT INTO order_items (
           id, order_id, product_id, product_name, variant_id, variant_name, sku,
           pack_size, quantity, unit_price, line_total, created_at
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         RETURNING *;`,
-        [
-          it.id,
-          orderId,
-          it.productId,
-          it.productName,
-          it.variantId,
-          it.variantName,
-          it.sku,
-          it.packSize,
-          it.quantity,
-          it.unitPrice,
-          it.lineTotal,
-          now,
-        ],
-      );
-      insertedItems.push(mapItemRow(itemRes.rows[0]));
-    }
-
-    // 5. Concurrency-safe Stock Reservation in Inventory & Movement Audit Ledger
-    for (const it of processedItems) {
-      if (it.variantId) {
-        const invTarget = await client.query<any>(
-          "SELECT quantity_available, quantity_reserved FROM inventory WHERE variant_id = $1 FOR UPDATE;",
-          [it.variantId],
+          [
+            it.id,
+            orderId,
+            it.productId,
+            it.productName,
+            it.variantId,
+            it.variantName,
+            it.sku,
+            it.packSize,
+            it.quantity,
+            it.unitPrice,
+            it.lineTotal,
+            now,
+          ],
         );
-        if (invTarget.rowCount && invTarget.rowCount > 0) {
-          const avail = Number(invTarget.rows[0].quantity_available) || 0;
-          const res = Number(invTarget.rows[0].quantity_reserved) || 0;
+        insertedItems.push(mapItemRow(itemRes.rows[0]));
+      }
 
+      // 5. Concurrency-safe Stock Reservation in Inventory & Movement Audit Ledger (sorted by variant_id ASC)
+      const reservationItems = [...processedItems]
+        .filter((it) => Boolean(it.variantId))
+        .sort((a, b) => String(a.variantId || "").localeCompare(String(b.variantId || "")));
+      for (const it of reservationItems) {
+        if (it.variantId) {
+          const invTarget = await client.query<any>(
+            "SELECT quantity_available, quantity_reserved FROM inventory WHERE variant_id = $1 FOR UPDATE;",
+            [it.variantId],
+          );
+          if (!invTarget.rowCount || invTarget.rowCount === 0 || !invTarget.rows[0]) {
+            throw new OrderValidationAbortError(
+              `Inventory unavailable for SKU '${it.sku}' (${it.productName}).`,
+            );
+          }
+          const avail = Number(invTarget.rows[0].quantity_available) || 0;
           if (avail < it.quantity) {
-            return {
-              success: false,
-              error: `Insufficient stock for SKU '${it.sku}'. Available: ${avail}, requested: ${it.quantity}.`,
-            };
+            throw new OrderValidationAbortError(
+              `Insufficient stock for SKU '${it.sku}'. Available: ${avail}, requested: ${it.quantity}.`,
+            );
           }
 
           const newAvail = avail - it.quantity;
-          const newRes = res + it.quantity;
 
-          await client.query(
-            "UPDATE inventory SET quantity_available = $1, quantity_reserved = $2, updated_at = NOW() WHERE variant_id = $3;",
-            [newAvail, newRes, it.variantId],
+          const updInvRes = await client.query(
+            `UPDATE inventory
+           SET quantity_available = quantity_available - $1,
+               quantity_reserved = quantity_reserved + $1,
+               updated_at = NOW()
+           WHERE variant_id = $2
+             AND quantity_available >= $1;`,
+            [it.quantity, it.variantId],
           );
+          if (!updInvRes.rowCount || updInvRes.rowCount !== 1) {
+            throw new OrderValidationAbortError(
+              `Insufficient stock for SKU '${it.sku}'. Unable to reserve ${it.quantity} pcs.`,
+            );
+          }
 
           const movId = `mov_${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
           await client.query(
             `INSERT INTO stock_movements (
-               id, variant_id, product_id, sku, movement_type, reference_type, reference_id,
-               order_id, previous_quantity, new_quantity, delta, reason, actor_id, created_at
-             ) VALUES ($1, $2, $3, $4, 'RESERVATION', 'ORDER', $5, $5, $6, $7, $8, $9, $10, NOW());`,
+             id, variant_id, product_id, sku, movement_type, reference_type, reference_id,
+             order_id, previous_quantity, new_quantity, delta, reason, actor_id, created_at
+           ) VALUES ($1, $2, $3, $4, 'RESERVATION', 'ORDER', $5, $5, $6, $7, $8, $9, $10, NOW());`,
             [
               movId,
               it.variantId,
@@ -530,11 +579,16 @@ export async function createOrderInDb(input: CreateOrderDbInput): Promise<{
           );
         }
       }
-    }
 
-    const completedOrder = mapOrderRow(insertedOrderRow, insertedItems);
-    return { success: true, order: completedOrder };
-  });
+      const completedOrder = mapOrderRow(insertedOrderRow, insertedItems);
+      return { success: true, order: completedOrder };
+    });
+  } catch (err: any) {
+    if (err instanceof OrderValidationAbortError) {
+      return { success: false, error: err.message };
+    }
+    throw err;
+  }
 }
 
 /**
@@ -750,71 +804,105 @@ export async function updateOrderStatusInDb(
   updates: OrderStatusUpdates,
   externalClient?: PoolClient,
 ): Promise<{ success: boolean; order?: StoredOrder; error?: string }> {
-  const current = await findOrderById(id);
-  if (!current.order) {
-    return { success: false, error: current.error || "Order not found." };
-  }
-
-  const existing = current.order;
-  let nextStatus = existing.orderStatus;
-
-  if (updates.orderStatus || updates.status) {
-    let candidate = normalizeOrderStatus(updates.orderStatus || updates.status);
-    if (candidate === "OUT_FOR_DELIVERY") {
-      candidate = "SHIPPED";
-    }
-    if (candidate === "REFUNDED") {
-      return {
-        success: false,
-        error: "Invalid orderStatus 'REFUNDED': use paymentStatus or refund workflow instead.",
-      };
+  const execute = async (
+    client: PoolClient,
+  ): Promise<{ success: boolean; order?: StoredOrder; error?: string }> => {
+    // 1. Acquire FOR UPDATE lock on the order row before inspecting or mutating state
+    const lockRes = await client.query<any>(
+      "SELECT * FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
+      [id],
+    );
+    if (lockRes.rowCount === 0 || !lockRes.rows[0]) {
+      return { success: false, error: `Order ${id} not found.` };
     }
 
-    // Business rule: Shipped and Delivered orders cannot be cancelled
-    if (candidate === "CANCELLED") {
-      if (existing.orderStatus === "SHIPPED") {
-        return { success: false, error: "Cannot cancel order: Order has already been shipped." };
+    const lockedOrderRow = lockRes.rows[0];
+    const itemsRes = await client.query<any>(
+      "SELECT * FROM order_items WHERE order_id = $1 ORDER BY id ASC;",
+      [lockedOrderRow.id],
+    );
+    const existing = mapOrderRow(lockedOrderRow, (itemsRes.rows || []).map(mapItemRow));
+
+    let nextStatus = existing.orderStatus;
+    if (updates.orderStatus || updates.status) {
+      let candidate = normalizeOrderStatus(updates.orderStatus || updates.status);
+      if (candidate === "OUT_FOR_DELIVERY") {
+        candidate = "SHIPPED";
       }
-      if (existing.orderStatus === "DELIVERED") {
-        return { success: false, error: "Cannot cancel order: Order has already been delivered." };
+      if (candidate === "REFUNDED") {
+        return {
+          success: false,
+          error: "Invalid orderStatus 'REFUNDED': use paymentStatus or refund workflow instead.",
+        };
+      }
+
+      // Business rule: Shipped and Delivered orders cannot be cancelled
+      if (candidate === "CANCELLED") {
+        if (existing.orderStatus === "SHIPPED") {
+          return { success: false, error: "Cannot cancel order: Order has already been shipped." };
+        }
+        if (existing.orderStatus === "DELIVERED") {
+          return {
+            success: false,
+            error: "Cannot cancel order: Order has already been delivered.",
+          };
+        }
+      }
+      nextStatus = candidate;
+    }
+
+    let nextPaymentStatus = existing.paymentStatus;
+    if (updates.paymentStatus) {
+      const candidatePay = normalizePaymentStatus(updates.paymentStatus);
+      const lockedPayUpper = String(existing.paymentStatus || "").toUpperCase();
+
+      if (lockedPayUpper === "REFUNDED") {
+        nextPaymentStatus = "REFUNDED";
+      } else if (lockedPayUpper === "PAID") {
+        if (candidatePay === "PAID" || candidatePay === "REFUNDED") {
+          nextPaymentStatus = candidatePay;
+        } else if (nextStatus === "CANCELLED" && candidatePay === "CANCELLED") {
+          return {
+            success: false,
+            error:
+              "Cannot cancel PAID order without refund processing; order payment_status is already PAID.",
+          };
+        } else {
+          // Never downgrade PAID payment_status to PENDING/FAILED/EXPIRED/CANCELLED
+          nextPaymentStatus = "PAID";
+        }
+      } else {
+        nextPaymentStatus = candidatePay;
       }
     }
-    nextStatus = candidate;
-  }
 
-  let nextPaymentStatus = existing.paymentStatus;
-  if (updates.paymentStatus) {
-    nextPaymentStatus = normalizePaymentStatus(updates.paymentStatus);
-  }
+    const carrier = updates.carrier !== undefined ? updates.carrier : existing.carrier;
+    const tracking =
+      updates.trackingNumber !== undefined
+        ? updates.trackingNumber
+        : updates.tracking !== undefined
+          ? updates.tracking
+          : existing.trackingNumber;
+    const adminNotes =
+      updates.adminNotes !== undefined
+        ? updates.adminNotes
+        : updates.notes !== undefined
+          ? updates.notes
+          : existing.adminNotes;
+    const paymentMethod =
+      updates.paymentMethod !== undefined ? updates.paymentMethod : existing.paymentMethod;
+    const transactionRef =
+      updates.transactionReference !== undefined
+        ? updates.transactionReference
+        : existing.transactionReference;
+    const deliveredAt =
+      nextStatus === "DELIVERED" && !existing.deliveredAt
+        ? new Date()
+        : existing.deliveredAt
+          ? new Date(existing.deliveredAt)
+          : null;
 
-  const carrier = updates.carrier !== undefined ? updates.carrier : existing.carrier;
-  const tracking =
-    updates.trackingNumber !== undefined
-      ? updates.trackingNumber
-      : updates.tracking !== undefined
-        ? updates.tracking
-        : existing.trackingNumber;
-  const adminNotes =
-    updates.adminNotes !== undefined
-      ? updates.adminNotes
-      : updates.notes !== undefined
-        ? updates.notes
-        : existing.adminNotes;
-  const paymentMethod =
-    updates.paymentMethod !== undefined ? updates.paymentMethod : existing.paymentMethod;
-  const transactionRef =
-    updates.transactionReference !== undefined
-      ? updates.transactionReference
-      : existing.transactionReference;
-  const deliveredAt =
-    nextStatus === "DELIVERED" && !existing.deliveredAt
-      ? new Date()
-      : existing.deliveredAt
-        ? new Date(existing.deliveredAt)
-        : null;
-
-  const execute = async (client: PoolClient): Promise<{ success: boolean; order?: StoredOrder; error?: string }> => {
-    // If order transitioned to CANCELLED, release reserved stock back to available stock
+    // 2. Execute inventory side effects strictly AFTER holding orders FOR UPDATE lock
     if (nextStatus === "CANCELLED" && existing.orderStatus !== "CANCELLED") {
       await releaseStockForOrder(
         client,
@@ -823,7 +911,6 @@ export async function updateOrderStatusInDb(
       );
     }
 
-    // If order transitioned to DELIVERED, confirm stock deduction (removes from reserved stock)
     if (nextStatus === "DELIVERED" && existing.orderStatus !== "DELIVERED") {
       await confirmDeductionForOrder(client, existing.id);
     }
@@ -839,7 +926,7 @@ export async function updateOrderStatusInDb(
         payment_method = $7,
         transaction_reference = $8,
         updated_at = NOW()
-       WHERE id = $9 OR order_number = $9
+       WHERE id = $9
        RETURNING *;`,
       [
         nextStatus,
@@ -1220,7 +1307,12 @@ export async function getDashboardStatsAdmin(): Promise<DashboardStatsAdmin> {
   }
 
   // 8. Top / Best-Selling Products
-  let bestSellingProducts: Array<{ productName: string; sku: string; totalQuantity: number; totalSales: number }> = [];
+  let bestSellingProducts: Array<{
+    productName: string;
+    sku: string;
+    totalQuantity: number;
+    totalSales: number;
+  }> = [];
   try {
     const bestRes = await adminQuery<any>(`
       SELECT

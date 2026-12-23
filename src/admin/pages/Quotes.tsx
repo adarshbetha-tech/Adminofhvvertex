@@ -75,7 +75,12 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quotes, setQuotes] = useState<any[]>([]);
-  const [pagination, setPagination] = useState({ totalItems: 0, page: 1, limit: 10, totalPages: 1 });
+  const [pagination, setPagination] = useState({
+    totalItems: 0,
+    page: 1,
+    limit: 10,
+    totalPages: 1,
+  });
 
   // Metrics
   const [metrics, setMetrics] = useState<{
@@ -101,7 +106,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
 
   // Inspect Modal State
   const [inspectingQuote, setInspectingQuote] = useState<any>(null);
-  const [activeModalTab, setActiveModalTab] = useState<"builder" | "details" | "history">("builder");
+  const [activeModalTab, setActiveModalTab] = useState<"builder" | "details" | "history">(
+    "builder",
+  );
   const [editStatus, setEditStatus] = useState("UNDER_REVIEW");
   const [editUnitPrice, setEditUnitPrice] = useState("");
   const [editQuantity, setEditQuantity] = useState("1");
@@ -114,48 +121,53 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
   const [storedAttachments, setStoredAttachments] = useState<any[]>([]);
   const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
-  const [updateFeedback, setUpdateFeedback] = useState<{ type: string; message: string } | null>(null);
+  const [updateFeedback, setUpdateFeedback] = useState<{ type: string; message: string } | null>(
+    null,
+  );
 
-  const loadQuotes = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      setError(null);
-
-      const [res, metricsRes, attachmentsRes] = await Promise.all([
-        getAdminQuotes({
-          status: statusFilter !== "all" ? statusFilter : "",
-          search: searchQuery.trim(),
-          page: pagination.page,
-          limit: pagination.limit,
-        }),
-        getAdminQuoteMetrics(),
-        getAdminQuoteAttachments(),
-      ]);
-
-      if (res && res.quotes) {
-        setQuotes(res.quotes);
-        if (res.pagination) {
-          setPagination(res.pagination);
+  const loadQuotes = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
         }
+        setError(null);
+
+        const [res, metricsRes, attachmentsRes] = await Promise.all([
+          getAdminQuotes({
+            status: statusFilter !== "all" ? statusFilter : "",
+            search: searchQuery.trim(),
+            page: pagination.page,
+            limit: pagination.limit,
+          }),
+          getAdminQuoteMetrics(),
+          getAdminQuoteAttachments(),
+        ]);
+
+        if (res && res.quotes) {
+          setQuotes(res.quotes);
+          if (res.pagination) {
+            setPagination(res.pagination);
+          }
+        }
+        if (metricsRes && metricsRes.metrics) {
+          setMetrics(metricsRes.metrics);
+        }
+        if (attachmentsRes && attachmentsRes.success && Array.isArray(attachmentsRes.attachments)) {
+          setStoredAttachments(attachmentsRes.attachments);
+        }
+      } catch (err: any) {
+        setError((err as any)?.message || "Failed to load commercial quote requests.");
+        setQuotes([]);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      if (metricsRes && metricsRes.metrics) {
-        setMetrics(metricsRes.metrics);
-      }
-      if (attachmentsRes && attachmentsRes.success && Array.isArray(attachmentsRes.attachments)) {
-        setStoredAttachments(attachmentsRes.attachments);
-      }
-    } catch (err: any) {
-      setError((err as any)?.message || "Failed to load commercial quote requests.");
-      setQuotes([]);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [statusFilter, searchQuery, pagination.page, pagination.limit]);
+    },
+    [statusFilter, searchQuery, pagination.page, pagination.limit],
+  );
 
   useEffect(() => {
     loadQuotes();
@@ -188,7 +200,7 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
         ? String(quote.quotedPrice)
         : quote.quotedAmount !== null && quote.quotedAmount !== undefined
           ? String(quote.quotedAmount)
-          : ""
+          : "",
     );
     setEditQuantity(String(quote.quotedQuantity || quote.quantity || 1));
     setEditShippingFee(String(quote.shippingFee ?? 0));
@@ -276,7 +288,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
       setUpdating(true);
       const res = await convertAdminQuoteToOrder(inspectingQuote.id);
       if (res && res.success) {
-        toast.success(res.message || `Quotation successfully converted to Order #${res.orderNumber}!`);
+        toast.success(
+          res.message || `Quotation successfully converted to Order #${res.orderNumber}!`,
+        );
         setUpdateFeedback({
           type: "success",
           message: res.message || `Quotation converted to Customer Order #${res.orderNumber}.`,
@@ -305,7 +319,8 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
       setUpdateFeedback(null);
 
       const unitPrice = editUnitPrice !== "" ? Number(editUnitPrice) : undefined;
-      const quantity = editQuantity !== "" ? Number(editQuantity) : Number(inspectingQuote.quantity || 1);
+      const quantity =
+        editQuantity !== "" ? Number(editQuantity) : Number(inspectingQuote.quantity || 1);
       const shipping = Number(editShippingFee) || 0;
       const tax = Number(editTaxAmount) || 0;
 
@@ -335,7 +350,7 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
 
       // Refresh list & history
       setQuotes((prev) =>
-        prev.map((q) => (q.id === updatedQuote.id ? { ...q, ...updatedQuote } : q))
+        prev.map((q) => (q.id === updatedQuote.id ? { ...q, ...updatedQuote } : q)),
       );
       loadHistory(updatedQuote.id);
     } catch (err: any) {
@@ -360,7 +375,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
   const pendingCount =
     metrics !== null
       ? Number(metrics.newInquiries || 0) + Number(metrics.underReview || 0)
-      : quotes.filter((q) => q.status === "NEW" || q.status === "PENDING" || q.status === "UNDER_REVIEW").length;
+      : quotes.filter(
+          (q) => q.status === "NEW" || q.status === "PENDING" || q.status === "UNDER_REVIEW",
+        ).length;
   const quotedCount =
     metrics !== null
       ? Number(metrics.quotationsSent ?? 0)
@@ -372,7 +389,7 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
   const totalQuotedValue =
     Number(
       metrics?.totalQuotedValue ??
-      quotes.reduce((acc, q) => acc + (Number(q.quotedAmount ?? q.quotedPrice) || 0), 0)
+        quotes.reduce((acc, q) => acc + (Number(q.quotedAmount ?? q.quotedPrice) || 0), 0),
     ) || 0;
 
   const hasActiveFilters = Boolean(searchQuery || statusFilter !== "all");
@@ -392,19 +409,23 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
           const quote = row.original;
           const refNumber =
             quote.rfqNumber ||
-            (quote.id.startsWith("rfq-") ? quote.id.toUpperCase() : `RFQ-${quote.id.slice(0, 8).toUpperCase()}`);
+            (quote.id.startsWith("rfq-")
+              ? quote.id.toUpperCase()
+              : `RFQ-${quote.id.slice(0, 8).toUpperCase()}`);
           return (
             <div className="space-y-1">
               <div className="font-mono text-xs font-semibold text-foreground">{refNumber}</div>
               <div className="text-xs text-muted-foreground">
                 {quote.createdAt ? new Date(quote.createdAt).toLocaleDateString("en-IN") : "—"}
               </div>
-              {quote.attachments && Array.isArray(quote.attachments) && quote.attachments.length > 0 && (
-                <Badge variant="secondary" className="gap-1 text-[11px] font-medium">
-                  <Paperclip className="h-3 w-3" aria-hidden="true" />
-                  {quote.attachments.length} file{quote.attachments.length > 1 ? "s" : ""}
-                </Badge>
-              )}
+              {quote.attachments &&
+                Array.isArray(quote.attachments) &&
+                quote.attachments.length > 0 && (
+                  <Badge variant="secondary" className="gap-1 text-[11px] font-medium">
+                    <Paperclip className="h-3 w-3" aria-hidden="true" />
+                    {quote.attachments.length} file{quote.attachments.length > 1 ? "s" : ""}
+                  </Badge>
+                )}
             </div>
           );
         },
@@ -474,7 +495,7 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                 ₹
                 {Number(
                   quote.quotedAmount ??
-                  Number(quote.quotedPrice) * Number(quote.quotedQuantity || quote.quantity)
+                    Number(quote.quotedPrice) * Number(quote.quotedQuantity || quote.quantity),
                 ).toLocaleString("en-IN")}
               </div>
               <div className="text-xs text-muted-foreground">
@@ -510,7 +531,7 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
         },
       },
     ],
-    []
+    [],
   );
 
   return (
@@ -526,7 +547,10 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
             onClick={() => loadQuotes(true)}
             disabled={loading || refreshing}
           >
-            <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
+            <RefreshCw
+              className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
             {refreshing ? "Refreshing..." : "Refresh RFQs"}
           </Button>
         }
@@ -632,7 +656,8 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
           page: pagination.page,
           limit: pagination.limit,
           totalItems: pagination.totalItems,
-          totalPages: pagination.totalPages || Math.ceil((pagination.totalItems || 1) / pagination.limit),
+          totalPages:
+            pagination.totalPages || Math.ceil((pagination.totalItems || 1) / pagination.limit),
         }}
         pageSizeOptions={[10, 25, 50]}
         onPageChange={(page) => setPagination((prev) => ({ ...prev, page }))}
@@ -674,10 +699,11 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
               {updateFeedback && (
                 <div
                   role="alert"
-                  className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${updateFeedback.type === "success"
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-destructive/30 bg-destructive/10 text-destructive"
-                    }`}
+                  className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
+                    updateFeedback.type === "success"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : "border-destructive/30 bg-destructive/10 text-destructive"
+                  }`}
                 >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{updateFeedback.message}</span>
@@ -693,7 +719,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                   <TabsTrigger value="builder">Quotation Builder</TabsTrigger>
                   <TabsTrigger value="details">
                     Customer Specs &amp; Files{" "}
-                    {inspectingQuote.attachments?.length ? `(${inspectingQuote.attachments.length})` : ""}
+                    {inspectingQuote.attachments?.length
+                      ? `(${inspectingQuote.attachments.length})`
+                      : ""}
                   </TabsTrigger>
                   <TabsTrigger value="history">
                     Quotation History ({historyList.length})
@@ -708,11 +736,16 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                         Customer &amp; Product
                       </div>
                       <div className="text-sm font-semibold text-foreground">
-                        {inspectingQuote.contactPerson || inspectingQuote.contactName} ({inspectingQuote.email})
+                        {inspectingQuote.contactPerson || inspectingQuote.contactName} (
+                        {inspectingQuote.email})
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        Item: <strong className="text-foreground">{inspectingQuote.productName}</strong> · Requested:{" "}
-                        <strong className="text-foreground">{inspectingQuote.quantity} units</strong>
+                        Item:{" "}
+                        <strong className="text-foreground">{inspectingQuote.productName}</strong> ·
+                        Requested:{" "}
+                        <strong className="text-foreground">
+                          {inspectingQuote.quantity} units
+                        </strong>
                       </div>
                     </div>
                     <StatusBadge status={inspectingQuote.status} />
@@ -914,7 +947,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                       </div>
                       <div>
                         <span className="text-xs text-muted-foreground">Phone Number</span>
-                        <div className="font-medium text-foreground">{inspectingQuote.phone || "—"}</div>
+                        <div className="font-medium text-foreground">
+                          {inspectingQuote.phone || "—"}
+                        </div>
                       </div>
                       <div>
                         <span className="text-xs text-muted-foreground">Company</span>
@@ -924,9 +959,14 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                       </div>
                       {inspectingQuote.deliveryLocation && (
                         <div className="sm:col-span-2">
-                          <span className="text-xs text-muted-foreground">Delivery Destination</span>
+                          <span className="text-xs text-muted-foreground">
+                            Delivery Destination
+                          </span>
                           <div className="mt-0.5 flex items-center gap-1.5 font-medium text-foreground">
-                            <MapPin className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                            <MapPin
+                              className="h-3.5 w-3.5 text-muted-foreground"
+                              aria-hidden="true"
+                            />
                             <span>{inspectingQuote.deliveryLocation}</span>
                           </div>
                         </div>
@@ -965,8 +1005,8 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                       Customer File Attachments (Drawings, Specs, PDFs)
                     </h4>
                     {inspectingQuote.attachments &&
-                      Array.isArray(inspectingQuote.attachments) &&
-                      inspectingQuote.attachments.length > 0 ? (
+                    Array.isArray(inspectingQuote.attachments) &&
+                    inspectingQuote.attachments.length > 0 ? (
                       <div className="space-y-2">
                         {inspectingQuote.attachments.map((att: any, idx: number) => (
                           <div
@@ -974,14 +1014,18 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                             className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3.5 py-2.5"
                           >
                             <div className="flex items-center gap-2.5">
-                              <FileText className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                              <FileText
+                                className="h-5 w-5 text-muted-foreground"
+                                aria-hidden="true"
+                              />
                               <div>
                                 <div className="text-sm font-medium text-foreground">
                                   {att.fileName || `Attachment-${idx + 1}`}
                                 </div>
                                 {att.fileSize && (
                                   <div className="text-xs text-muted-foreground">
-                                    {(att.fileSize / 1024).toFixed(1)} KB · {att.fileType || "Document"}
+                                    {(att.fileSize / 1024).toFixed(1)} KB ·{" "}
+                                    {att.fileType || "Document"}
                                   </div>
                                 )}
                               </div>
@@ -1002,7 +1046,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                                 onClick={() => handleDownloadStoredAttachment(att)}
                               >
                                 <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                                {downloadingAttachmentId === att.id ? "Loading..." : "Download / View"}
+                                {downloadingAttachmentId === att.id
+                                  ? "Loading..."
+                                  : "Download / View"}
                               </Button>
                             )}
                           </div>
@@ -1025,9 +1071,10 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                           .map((a: any) => String(a?.fileName || "").trim())
                           .filter(Boolean),
                       );
-                      const scopedStoredAttachments = storedAttachments.filter((att: any) =>
-                        linkedIds.has(String(att.id || "")) ||
-                        (linkedIds.size === 0 && linkedNames.has(String(att.fileName || ""))),
+                      const scopedStoredAttachments = storedAttachments.filter(
+                        (att: any) =>
+                          linkedIds.has(String(att.id || "")) ||
+                          (linkedIds.size === 0 && linkedNames.has(String(att.fileName || ""))),
                       );
                       if (scopedStoredAttachments.length === 0) return null;
                       return (
@@ -1042,13 +1089,18 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                                 className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3.5 py-2"
                               >
                                 <div className="flex items-center gap-2.5">
-                                  <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                                  <FileText
+                                    className="h-4 w-4 text-muted-foreground"
+                                    aria-hidden="true"
+                                  />
                                   <div>
                                     <div className="text-sm font-medium text-foreground">
                                       {att.fileName || att.id}
                                     </div>
                                     <div className="text-xs text-muted-foreground">
-                                      {att.fileSize ? `${(att.fileSize / 1024).toFixed(1)} KB · ` : ""}
+                                      {att.fileSize
+                                        ? `${(att.fileSize / 1024).toFixed(1)} KB · `
+                                        : ""}
                                       {att.fileType || "Document"}
                                     </div>
                                   </div>
@@ -1061,7 +1113,9 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                                   onClick={() => handleDownloadStoredAttachment(att)}
                                 >
                                   <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                                  {downloadingAttachmentId === att.id ? "Loading..." : "Download / View"}
+                                  {downloadingAttachmentId === att.id
+                                    ? "Loading..."
+                                    : "Download / View"}
                                 </Button>
                               </div>
                             ))}
@@ -1088,7 +1142,10 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
                   ) : (
                     <div className="space-y-3">
                       {historyList.map((item: any, idx: number) => (
-                        <div key={item.id || idx} className="rounded-lg border border-border bg-card p-3.5">
+                        <div
+                          key={item.id || idx}
+                          className="rounded-lg border border-border bg-card p-3.5"
+                        >
                           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                             <div className="text-xs font-semibold text-primary">
                               Revision #{historyList.length - idx} ·{" "}
@@ -1131,7 +1188,8 @@ export default function AdminQuotes({ initialStatusFilter }: AdminQuotesProps = 
 
                           {item.adminNotes && (
                             <div className="rounded bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">
-                              <strong className="text-foreground">Terms/Notes:</strong> {item.adminNotes}
+                              <strong className="text-foreground">Terms/Notes:</strong>{" "}
+                              {item.adminNotes}
                             </div>
                           )}
 

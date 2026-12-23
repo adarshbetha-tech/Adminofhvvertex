@@ -170,7 +170,8 @@ function getValidityBadge(c: StoredCouponItem): {
 
   const now = Date.now();
   const start = c.startDate || c.validFrom ? new Date(c.startDate || c.validFrom!).getTime() : null;
-  const expiry = c.expiryDate || c.validUntil ? new Date(c.expiryDate || c.validUntil!).getTime() : null;
+  const expiry =
+    c.expiryDate || c.validUntil ? new Date(c.expiryDate || c.validUntil!).getTime() : null;
 
   if (start && start > now) {
     const days = Math.ceil((start - now) / (1000 * 60 * 60 * 24));
@@ -286,7 +287,16 @@ export default function Discounts() {
         setRefreshing(false);
       }
     },
-    [searchQuery, statusFilter, categoryFilter, promotionTypeFilter, typeFilter, page, limit, toast]
+    [
+      searchQuery,
+      statusFilter,
+      categoryFilter,
+      promotionTypeFilter,
+      typeFilter,
+      page,
+      limit,
+      toast,
+    ],
   );
 
   useEffect(() => {
@@ -312,7 +322,7 @@ export default function Discounts() {
     setFormDesc("");
     setFormCategory(presetCategory);
     setFormPromotionType(
-      presetCategory === "college_promotion" ? "limited_time_unlimited" : "one_time_per_customer"
+      presetCategory === "college_promotion" ? "limited_time_unlimited" : "one_time_per_customer",
     );
     setFormIsUnlimited(true);
     setFormType("percentage");
@@ -347,7 +357,9 @@ export default function Discounts() {
     setFormMinOrder(String(c.minOrderAmount || 0));
     setFormMaxDiscount(c.maxDiscountAmount ? String(c.maxDiscountAmount) : "");
     setFormStartDate(c.startDate || c.validFrom ? (c.startDate || c.validFrom)!.slice(0, 10) : "");
-    setFormExpiryDate(c.expiryDate || c.validUntil ? (c.expiryDate || c.validUntil)!.slice(0, 10) : "");
+    setFormExpiryDate(
+      c.expiryDate || c.validUntil ? (c.expiryDate || c.validUntil)!.slice(0, 10) : "",
+    );
     setFormTotalLimit(String(c.totalUsageLimit ?? c.totalUsesLimit ?? 100));
     setFormPerCustomerLimit(String(c.usageLimitPerCustomer ?? c.perCustomerLimit ?? 1));
     setFormEligibleProducts((c.eligibleProducts || []).join(", "));
@@ -502,7 +514,7 @@ export default function Discounts() {
         toast.error(err.message || "Failed to toggle coupon status.");
       }
     },
-    [loadData, toast]
+    [loadData, toast],
   );
 
   // Delete Coupon
@@ -541,7 +553,7 @@ export default function Discounts() {
         setLoadingRedemptions(false);
       }
     },
-    [toast]
+    [toast],
   );
 
   // Copy code helper
@@ -550,16 +562,16 @@ export default function Discounts() {
       navigator.clipboard?.writeText(code);
       toast.success(`Copied '${code}' to clipboard!`);
     },
-    [toast]
+    [toast],
   );
 
   const totalPages = Math.max(1, Math.ceil(totalItems / limit));
   const hasActiveFilters = Boolean(
     searchQuery ||
-      statusFilter !== "all" ||
-      categoryFilter !== "all" ||
-      promotionTypeFilter !== "all" ||
-      typeFilter !== "all"
+    statusFilter !== "all" ||
+    categoryFilter !== "all" ||
+    promotionTypeFilter !== "all" ||
+    typeFilter !== "all",
   );
 
   const clearAllFilters = () => {
@@ -652,7 +664,9 @@ export default function Discounts() {
                   ) : null}
                 </div>
               ) : (
-                <span className="font-semibold text-foreground">{formatINR(c.discountValue)} Off</span>
+                <span className="font-semibold text-foreground">
+                  {formatINR(c.discountValue)} Off
+                </span>
               )}
               {c.minOrderAmount > 0 && (
                 <div className="text-xs text-muted-foreground">
@@ -802,7 +816,7 @@ export default function Discounts() {
         },
       },
     ],
-    [copyCode, handleToggleStatus, handleViewRedemptions, openEditModal, openExtendModal]
+    [copyCode, handleToggleStatus, handleViewRedemptions, openEditModal, openExtendModal],
   );
 
   return (
@@ -833,11 +847,7 @@ export default function Discounts() {
             >
               <Building2 className="mr-1.5 h-4 w-4" aria-hidden="true" />+ College Promotion
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => openCreateModal("general_promotion")}
-            >
+            <Button type="button" size="sm" onClick={() => openCreateModal("general_promotion")}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Create Coupon
             </Button>
@@ -867,7 +877,7 @@ export default function Discounts() {
           value={(
             (metrics.collegeCoupons || 0) + (metrics.generalPromotions || 0) ||
             coupons.filter(
-              (c) => c.category === "college_promotion" || c.category === "general_promotion"
+              (c) => c.category === "college_promotion" || c.category === "general_promotion",
             ).length
           ).toLocaleString("en-IN")}
           hint="College & general campaigns"
@@ -976,11 +986,7 @@ export default function Discounts() {
       />
 
       {error && (
-        <ErrorState
-          title="Could not load coupons"
-          message={error}
-          onRetry={() => loadData(true)}
-        />
+        <ErrorState title="Could not load coupons" message={error} onRetry={() => loadData(true)} />
       )}
 
       {/* Coupons Table */}
@@ -993,11 +999,7 @@ export default function Discounts() {
         emptyTitle="No Coupons Found"
         emptyDescription="Create your first promotional discount coupon or adjust your filters."
         emptyAction={
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => openCreateModal("college_promotion")}
-          >
+          <Button type="button" size="sm" onClick={() => openCreateModal("college_promotion")}>
             <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
             Create Coupon
           </Button>
@@ -1084,7 +1086,9 @@ export default function Discounts() {
                     }
                   }}
                 >
-                  <option value="college_promotion">College Promotion (Institutional / Students)</option>
+                  <option value="college_promotion">
+                    College Promotion (Institutional / Students)
+                  </option>
                   <option value="general_promotion">General Promotion</option>
                   <option value="seasonal_sale">Seasonal Sale / Festive</option>
                   <option value="regular">Regular Storefront Coupon</option>
@@ -1134,7 +1138,9 @@ export default function Discounts() {
 
             <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-foreground">Flexible Duration Presets</span>
+                <span className="text-xs font-semibold text-foreground">
+                  Flexible Duration Presets
+                </span>
                 <span className="text-xs text-muted-foreground">
                   Automatically calculates expiry date
                 </span>
@@ -1207,8 +1213,8 @@ export default function Discounts() {
                   {formType === "percentage"
                     ? "Discount Percentage (%) *"
                     : formType === "fixed"
-                    ? "Discount Amount (₹) *"
-                    : "Discount Value"}
+                      ? "Discount Amount (₹) *"
+                      : "Discount Value"}
                 </Label>
                 <Input
                   id="coupon-value-input"
@@ -1326,8 +1332,8 @@ export default function Discounts() {
                 {submitting
                   ? "Saving..."
                   : modalMode === "create"
-                  ? "Create Coupon"
-                  : "Save Changes"}
+                    ? "Create Coupon"
+                    : "Save Changes"}
               </Button>
             </DialogFooter>
           </form>
@@ -1348,7 +1354,7 @@ export default function Discounts() {
                   Current Expiry:{" "}
                   {extendingCoupon.expiryDate || extendingCoupon.validUntil
                     ? new Date(
-                        extendingCoupon.expiryDate || extendingCoupon.validUntil!
+                        extendingCoupon.expiryDate || extendingCoupon.validUntil!,
                       ).toLocaleDateString("en-IN")
                     : "No Expiry"}
                 </DialogDescription>
@@ -1444,11 +1450,21 @@ export default function Discounts() {
                     <table className="w-full text-sm">
                       <thead className="border-b border-border bg-muted/50 text-xs uppercase text-muted-foreground">
                         <tr>
-                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Order ID</th>
-                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Customer Email</th>
-                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Discount</th>
-                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Date</th>
-                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">Status</th>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                            Order ID
+                          </th>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                            Customer Email
+                          </th>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                            Discount
+                          </th>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                            Date
+                          </th>
+                          <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                            Status
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">

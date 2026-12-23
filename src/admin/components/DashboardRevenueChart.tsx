@@ -1,12 +1,5 @@
 import React from "react";
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartLegend,
@@ -49,26 +42,12 @@ function formatCompactINR(value: number): string {
 /**
  * Lazy-loaded Recharts revenue and order volume chart for the Admin Dashboard.
  */
-export default function DashboardRevenueChart({
-  buckets,
-}: DashboardRevenueChartProps) {
+export default function DashboardRevenueChart({ buckets }: DashboardRevenueChartProps) {
   return (
-    <ChartContainer
-      config={chartConfig}
-      className="aspect-auto h-[280px] w-full"
-    >
-      <ComposedChart
-        data={buckets}
-        margin={{ top: 12, right: 12, left: 4, bottom: 4 }}
-      >
+    <ChartContainer config={chartConfig} className="aspect-auto h-[280px] w-full">
+      <ComposedChart data={buckets} margin={{ top: 12, right: 12, left: 4, bottom: 4 }}>
         <CartesianGrid vertical={false} strokeDasharray="3 3" />
-        <XAxis
-          dataKey="label"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          minTickGap={24}
-        />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
         <YAxis
           yAxisId="revenue"
           tickLine={false}

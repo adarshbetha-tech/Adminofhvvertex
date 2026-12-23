@@ -69,7 +69,11 @@ export default function AdminSidebar({
       : "Database Disconnected";
 
   return (
-    <Sidebar collapsible="icon" aria-label="Admin Navigation" className="border-r border-sidebar-border">
+    <Sidebar
+      collapsible="icon"
+      aria-label="Admin Navigation"
+      className="border-r border-sidebar-border"
+    >
       <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
         <div
           className={cn(

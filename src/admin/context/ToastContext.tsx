@@ -13,7 +13,12 @@ export interface ToastItem {
 
 export interface ToastContextType {
   toasts: ToastItem[];
-  addToast: (toast: Omit<ToastItem, "id"> | string, type?: ToastType, title?: string, duration?: number) => string;
+  addToast: (
+    toast: Omit<ToastItem, "id"> | string,
+    type?: ToastType,
+    title?: string,
+    duration?: number,
+  ) => string;
   removeToast: (id: string) => void;
   success: (message: string, title?: string, duration?: number) => string;
   error: (message: string, title?: string, duration?: number) => string;
@@ -43,7 +48,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       toastOrMsg: Omit<ToastItem, "id"> | string,
       type: ToastType = "info",
       title?: string,
-      duration = 4000
+      duration = 4000,
     ): string => {
       const id = `toast-${Date.now()}-${++toastCounter}`;
       let newItem: ToastItem;
@@ -69,7 +74,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       setToasts((prev) => {
         // Prevent immediate duplicates within 500ms
         const isDuplicate = prev.some(
-          (t) => t.message === newItem.message && t.type === newItem.type
+          (t) => t.message === newItem.message && t.type === newItem.type,
         );
         if (isDuplicate) return prev;
         // Limit to 5 concurrent toasts to avoid screen clutter
@@ -89,31 +94,31 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
       return id;
     },
-    [removeToast]
+    [removeToast],
   );
 
   const success = useCallback(
     (message: string, title?: string, duration?: number) =>
       addToast(message, "success", title || "Success", duration),
-    [addToast]
+    [addToast],
   );
 
   const error = useCallback(
     (message: string, title?: string, duration?: number) =>
       addToast(message, "error", title || "Error", duration || 5000),
-    [addToast]
+    [addToast],
   );
 
   const warning = useCallback(
     (message: string, title?: string, duration?: number) =>
       addToast(message, "warning", title || "Warning", duration),
-    [addToast]
+    [addToast],
   );
 
   const info = useCallback(
     (message: string, title?: string, duration?: number) =>
       addToast(message, "info", title || "Information", duration),
-    [addToast]
+    [addToast],
   );
 
   useEffect(() => {
@@ -193,13 +198,7 @@ function ToastContainer({
   );
 }
 
-function ToastCard({
-  toast,
-  onRemove,
-}: {
-  toast: ToastItem;
-  onRemove: (id: string) => void;
-}) {
+function ToastCard({ toast, onRemove }: { toast: ToastItem; onRemove: (id: string) => void }) {
   const getIcon = () => {
     switch (toast.type) {
       case "success":

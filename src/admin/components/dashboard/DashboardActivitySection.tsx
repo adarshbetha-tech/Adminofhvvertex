@@ -45,9 +45,7 @@ export function DashboardActivitySection({
         <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="text-base font-semibold">Recent Payments</CardTitle>
-            <CardDescription>
-              Payment gateway records and settlement status
-            </CardDescription>
+            <CardDescription>Payment gateway records and settlement status</CardDescription>
           </div>
           <Button
             type="button"
@@ -71,39 +69,27 @@ export function DashboardActivitySection({
 
           <div className="grid grid-cols-1 divide-y divide-border rounded-lg border border-border bg-muted/30 sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
             <div className="p-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                Successful Payments
-              </div>
+              <div className="text-xs font-medium text-muted-foreground">Successful Payments</div>
               <div className="mt-1 font-display text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                 {dashboardStats?.payments?.successful ?? 0}
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                Captured transactions
-              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">Captured transactions</div>
             </div>
 
             <div className="p-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                Pending Payments
-              </div>
+              <div className="text-xs font-medium text-muted-foreground">Pending Payments</div>
               <div className="mt-1 font-display text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
                 {dashboardStats?.payments?.pending ?? 0}
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                Awaiting confirmation
-              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">Awaiting confirmation</div>
             </div>
 
             <div className="p-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                Failed / Dropped
-              </div>
+              <div className="text-xs font-medium text-muted-foreground">Failed / Dropped</div>
               <div className="mt-1 font-display text-xl font-bold tabular-nums text-destructive">
                 {dashboardStats?.payments?.failed ?? 0}
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                Declined or cancelled
-              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">Declined or cancelled</div>
             </div>
 
             <div className="p-3.5">
@@ -111,9 +97,7 @@ export function DashboardActivitySection({
               <div className="mt-1 font-display text-xl font-bold tabular-nums text-foreground">
                 {dashboardStats?.payments?.refunded ?? 0}
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                Returned to customer
-              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">Returned to customer</div>
             </div>
           </div>
 
@@ -140,12 +124,8 @@ export function DashboardActivitySection({
       <Card data-testid="live-customers-card">
         <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-base font-semibold">
-              Recent Customer Registrations
-            </CardTitle>
-            <CardDescription>
-              Latest accounts registered across the storefront
-            </CardDescription>
+            <CardTitle className="text-base font-semibold">Recent Customer Registrations</CardTitle>
+            <CardDescription>Latest accounts registered across the storefront</CardDescription>
           </div>
           <Button
             type="button"
@@ -205,8 +185,7 @@ export function DashboardActivitySection({
             <div className="p-3.5">
               <div className="text-xs font-medium text-muted-foreground">Database</div>
               <div className="mt-1 text-sm font-semibold text-foreground">
-                {health?.mode === "LIVE_POSTGRESQL" ||
-                health?.database?.type === "PostgreSQL"
+                {health?.mode === "LIVE_POSTGRESQL" || health?.database?.type === "PostgreSQL"
                   ? "Live Database Pool"
                   : "Database (With Cache)"}
               </div>
@@ -218,9 +197,7 @@ export function DashboardActivitySection({
             </div>
 
             <div className="p-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                API Server
-              </div>
+              <div className="text-xs font-medium text-muted-foreground">API Server</div>
               <div
                 className={cn(
                   "mt-1 text-sm font-semibold",
@@ -231,27 +208,19 @@ export function DashboardActivitySection({
               >
                 {health?.status === "UP" ? "Online" : "Degraded"}
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                Node.js REST service
-              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">Node.js REST service</div>
             </div>
 
             <div className="p-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                Access Control
-              </div>
-              <div className="mt-1 text-sm font-semibold text-primary">
-                RBAC Active
-              </div>
+              <div className="text-xs font-medium text-muted-foreground">Access Control</div>
+              <div className="mt-1 text-sm font-semibold text-primary">RBAC Active</div>
               <div className="mt-0.5 text-xs text-muted-foreground">
                 Admin session authorization enforced
               </div>
             </div>
 
             <div className="p-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                Last Updated
-              </div>
+              <div className="text-xs font-medium text-muted-foreground">Last Updated</div>
               <div className="mt-1 text-sm font-semibold text-foreground tabular-nums">
                 {health?.timestamp
                   ? formatDate(health.timestamp)

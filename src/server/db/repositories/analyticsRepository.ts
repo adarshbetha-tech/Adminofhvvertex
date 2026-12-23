@@ -1,13 +1,6 @@
 import { query } from "../index";
 
-export type AnalyticsDatePreset =
-  | "all"
-  | "today"
-  | "7d"
-  | "30d"
-  | "month"
-  | "year"
-  | "custom";
+export type AnalyticsDatePreset = "all" | "today" | "7d" | "30d" | "month" | "year" | "custom";
 
 export type AnalyticsGranularity = "daily" | "weekly" | "monthly" | "yearly";
 
@@ -147,15 +140,7 @@ export interface AnalyticsCategoryMetric {
   sharePercent: number;
 }
 
-const VALID_PRESETS = new Set<string>([
-  "all",
-  "today",
-  "7d",
-  "30d",
-  "month",
-  "year",
-  "custom",
-]);
+const VALID_PRESETS = new Set<string>(["all", "today", "7d", "30d", "month", "year", "custom"]);
 
 const VALID_GRANULARITIES = new Set<string>(["daily", "weekly", "monthly", "yearly"]);
 
@@ -180,12 +165,14 @@ function parseBoundaryDate(raw: string, bound: "start" | "end"): Date {
   return parsed;
 }
 
-export function resolveAnalyticsDateWindow(input: {
-  preset?: unknown;
-  startDate?: unknown;
-  endDate?: unknown;
-  now?: Date;
-} = {}): AnalyticsDateWindow {
+export function resolveAnalyticsDateWindow(
+  input: {
+    preset?: unknown;
+    startDate?: unknown;
+    endDate?: unknown;
+    now?: Date;
+  } = {},
+): AnalyticsDateWindow {
   const rawPreset =
     typeof input.preset === "string" && input.preset.trim()
       ? input.preset.trim().toLowerCase()
@@ -386,10 +373,7 @@ async function queryOrdersAndPaymentsBreakdown(
   const cancelledOrders = Number(r.cancelled_orders || 0);
   const grossRevenue = roundCurrency(r.gross_revenue);
   const refundedOrderAmount = roundCurrency(r.refunded_order_amount);
-  const netRevenue = Math.max(
-    0,
-    roundCurrency(grossRevenue - refundStats.totalRefundedAmount),
-  );
+  const netRevenue = Math.max(0, roundCurrency(grossRevenue - refundStats.totalRefundedAmount));
   const averageOrderValue = activeOrders > 0 ? roundCurrency(grossRevenue / activeOrders) : 0;
   const cancellationRate =
     totalOrders > 0 ? roundCurrency((cancelledOrders / totalOrders) * 100) : 0;
@@ -438,7 +422,8 @@ async function queryOrdersAndPaymentsBreakdown(
     paymentBreakdown: {
       prepaidOrders,
       prepaidRevenue,
-      prepaidShare: breakdownTotalRev > 0 ? roundCurrency((prepaidRevenue / breakdownTotalRev) * 100) : 0,
+      prepaidShare:
+        breakdownTotalRev > 0 ? roundCurrency((prepaidRevenue / breakdownTotalRev) * 100) : 0,
       codOrders,
       codRevenue,
       codShare: breakdownTotalRev > 0 ? roundCurrency((codRevenue / breakdownTotalRev) * 100) : 0,
@@ -487,11 +472,7 @@ async function queryTimeSeries(
           : "day";
 
   const formatPattern =
-    granularity === "yearly"
-      ? "YYYY"
-      : granularity === "monthly"
-        ? "YYYY-MM"
-        : "YYYY-MM-DD";
+    granularity === "yearly" ? "YYYY" : granularity === "monthly" ? "YYYY-MM" : "YYYY-MM-DD";
 
   const res = await query<any>(
     `
@@ -944,8 +925,7 @@ export async function queryProductAndCategorySales(
   });
 
   const page = options.page && options.page >= 1 ? Math.floor(options.page) : 1;
-  const limit =
-    options.limit && options.limit >= 1 ? Math.min(200, Math.floor(options.limit)) : 20;
+  const limit = options.limit && options.limit >= 1 ? Math.min(200, Math.floor(options.limit)) : 20;
   const totalItems = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / limit));
   const pagedProducts = filtered.slice((page - 1) * limit, page * limit);
@@ -963,9 +943,7 @@ export async function queryProductAndCategorySales(
   };
 }
 
-export async function getAdminAnalyticsOverview(
-  window: AnalyticsDateWindow,
-): Promise<{
+export async function getAdminAnalyticsOverview(window: AnalyticsDateWindow): Promise<{
   currency: "INR";
   dateRange: AnalyticsDateWindow;
   orders: AnalyticsOrdersSummary;

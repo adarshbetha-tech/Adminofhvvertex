@@ -82,6 +82,16 @@ export function isTransientConnectionError(err: any): boolean {
 }
 
 /**
+ * Detects PostgreSQL serialization/deadlock SQLSTATE codes (40001, 40P01) where
+ * PostgreSQL explicitly aborted and rolled back the transaction.
+ */
+export function isRetryableSqlState(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || "").toUpperCase();
+  return code === "40001" || code === "40P01";
+}
+
+/**
  * Re-configures the active PostgreSQL pool with a resolved direct IP to bypass DNS stalls.
  */
 export function switchPoolToIp(targetProvider: DatabaseProvider, ip: string): Pool {
@@ -150,11 +160,11 @@ function assertLiveSupabaseQueryAllowedInTests(): void {
   if (
     typeof process !== "undefined" &&
     process.env["VITEST"] === "true" &&
-    process.env["RUN_LIVE_DB_TESTS"] !== "true" &&
+    process.env["ALLOW_SUPABASE_LIVE_TESTS"] !== "true" &&
     getDatabaseProvider() === "supabase"
   ) {
     throw new Error(
-      "[Vitest Guard] Blocked live query against production Supabase during ordinary Vitest run. Mock repository/db calls or run DB integration tests with RUN_LIVE_DB_TESTS=true.",
+      "[Vitest Guard] Blocked live query against production Supabase during Vitest execution. Use DATABASE_PROVIDER=local with an isolated local PostgreSQL instance.",
     );
   }
 }
@@ -280,16 +290,26 @@ export async function withTransaction<T>(
   while (attempt < maxRetries) {
     attempt++;
     const client = await getClient();
+    let commitAttempted = false;
     try {
       await client.query("BEGIN");
       const result = await callback(client);
+      commitAttempted = true;
       await client.query("COMMIT");
       return result;
     } catch (error: any) {
-      try {
-        await client.query("ROLLBACK");
-      } catch {
-        // Rollback may fail if connection was severed
+      if (!commitAttempted) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          // Rollback may fail if connection was severed
+        }
+      }
+      if (commitAttempted && !isRetryableSqlState(error)) {
+        console.error(
+          `[PostgreSQL Transaction] Failure during COMMIT (outcome ambiguous; not retrying): ${error?.message || error}`,
+        );
+        throw error;
       }
       if (isDnsResolutionError(error) && attempt < maxRetries) {
         console.warn(
@@ -305,7 +325,10 @@ export async function withTransaction<T>(
           }
         }
       }
-      if (isTransientConnectionError(error) && attempt < maxRetries) {
+      if (
+        (isTransientConnectionError(error) || isRetryableSqlState(error)) &&
+        attempt < maxRetries
+      ) {
         console.warn(
           `[PostgreSQL Transaction] Transient error during transaction (${error.message}). Retrying (attempt ${attempt}/${maxRetries})...`,
         );

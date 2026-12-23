@@ -46,9 +46,7 @@ export function DashboardCatalogSection({
       <Card data-testid="product-performance-card">
         <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-base font-semibold">
-              Product Performance
-            </CardTitle>
+            <CardTitle className="text-base font-semibold">Product Performance</CardTitle>
             <CardDescription>
               Units sold and gross revenue from recorded order items
             </CardDescription>
@@ -96,7 +94,8 @@ export function DashboardCatalogSection({
           <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
-              Rankings reflect gross sales revenue based on recorded order items (acquisition cost is not stored).
+              Rankings reflect gross sales revenue based on recorded order items (acquisition cost
+              is not stored).
             </span>
           </div>
 
@@ -118,9 +117,7 @@ export function DashboardCatalogSection({
       <Card data-testid="category-performance-card">
         <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-base font-semibold">
-              Category Breakdown
-            </CardTitle>
+            <CardTitle className="text-base font-semibold">Category Breakdown</CardTitle>
             <CardDescription>
               Revenue share and unit volume across catalog categories
             </CardDescription>
@@ -156,9 +153,7 @@ export function DashboardCatalogSection({
             <div className="divide-y divide-border rounded-lg border border-border">
               {categoryStats.map((cat) => {
                 const revSharePct =
-                  currentRevenue > 0
-                    ? Math.round((cat.revenue / currentRevenue) * 100)
-                    : 0;
+                  currentRevenue > 0 ? Math.round((cat.revenue / currentRevenue) * 100) : 0;
                 return (
                   <div key={cat.name} className="space-y-2 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -173,9 +168,7 @@ export function DashboardCatalogSection({
                         </Badge>
                       </div>
                       <div className="text-right tabular-nums">
-                        <span className="font-semibold text-primary">
-                          {formatINR(cat.revenue)}
-                        </span>
+                        <span className="font-semibold text-primary">{formatINR(cat.revenue)}</span>
                         <span className="ml-1.5 text-xs text-muted-foreground">
                           ({revSharePct}%)
                         </span>
@@ -192,9 +185,7 @@ export function DashboardCatalogSection({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                       <span>
                         Units sold:{" "}
-                        <strong className="font-medium text-foreground">
-                          {cat.units}
-                        </strong>
+                        <strong className="font-medium text-foreground">{cat.units}</strong>
                       </span>
                       <span>
                         Avg unit value:{" "}

@@ -65,14 +65,12 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
 const TONE_CLASSES: Record<StatusTone, string> = {
   success:
     "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300",
-  info:
-    "border-sky-600/30 bg-sky-500/10 text-sky-800 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300",
+  info: "border-sky-600/30 bg-sky-500/10 text-sky-800 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300",
   warning:
     "border-amber-600/30 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300",
   danger:
     "border-red-600/30 bg-red-500/10 text-red-800 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-300",
-  neutral:
-    "border-border bg-muted text-muted-foreground",
+  neutral: "border-border bg-muted text-muted-foreground",
 };
 
 export function normalizeStatusKey(status?: string | null): string {
@@ -107,13 +105,7 @@ export interface StatusBadgeProps {
 /**
  * Consistent semantic badge for order, payment, catalog, and operational statuses.
  */
-export function StatusBadge({
-  status,
-  label,
-  tone,
-  className,
-  testId,
-}: StatusBadgeProps) {
+export function StatusBadge({ status, label, tone, className, testId }: StatusBadgeProps) {
   const resolvedTone = tone ?? getStatusBadgeTone(status);
   const displayLabel = label ?? formatStatusLabel(status);
 

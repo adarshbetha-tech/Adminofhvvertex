@@ -29,7 +29,9 @@ export function AdminThemeProvider({
   children: React.ReactNode;
   defaultTheme?: AdminTheme;
 }) {
-  const [theme, setThemeState] = useState<AdminTheme>(() => defaultTheme ?? readInitialAdminTheme());
+  const [theme, setThemeState] = useState<AdminTheme>(
+    () => defaultTheme ?? readInitialAdminTheme(),
+  );
 
   const setTheme = useCallback((next: AdminTheme) => {
     setThemeState(next);

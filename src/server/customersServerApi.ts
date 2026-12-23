@@ -5,7 +5,11 @@ import * as addressRepo from "./db/repositories/addressRepository";
 import { sanitizeUser } from "./authServerApi";
 import type { CustomerDirectoryEntry, StoredUser } from "./types";
 
-function mapAddressList(dbAddrs: addressRepo.AddressRecord[], fallbackAddress?: string, fallbackName?: string) {
+function mapAddressList(
+  dbAddrs: addressRepo.AddressRecord[],
+  fallbackAddress?: string,
+  fallbackName?: string,
+) {
   const addresses: any[] = dbAddrs.map((a) => ({
     id: a.id,
     recipientName: a.recipientName,
@@ -39,13 +43,15 @@ function mapAddressList(dbAddrs: addressRepo.AddressRecord[], fallbackAddress?: 
  * Uses SQL-side filtering, aggregation, and pagination (default limit 50, max 200)
  * plus batched address/order loading for only the active page.
  */
-export async function getCustomerDirectoryAsync(params: {
-  search?: string;
-  q?: string;
-  role?: string;
-  page?: number;
-  limit?: number;
-} = {}): Promise<{
+export async function getCustomerDirectoryAsync(
+  params: {
+    search?: string;
+    q?: string;
+    role?: string;
+    page?: number;
+    limit?: number;
+  } = {},
+): Promise<{
   success: boolean;
   count: number;
   total: number;
@@ -189,7 +195,11 @@ export async function getCustomerDirectoryAsync(params: {
 
   const pageUserIds = pagedRows.map((r) => String(r.id));
   const pageUserEmails = pagedRows
-    .map((r) => String(r.email || "").trim().toLowerCase())
+    .map((r) =>
+      String(r.email || "")
+        .trim()
+        .toLowerCase(),
+    )
     .filter(Boolean);
 
   // Batched fetches ONLY for the current page's <= 50..200 customers (eliminates N+1 loops)
@@ -235,7 +245,9 @@ export async function getCustomerDirectoryAsync(params: {
     const userOrders = pageOrders.filter((o: any) => {
       const orderEmail = (o.customerEmail || o.email || "").toLowerCase().trim();
       const orderCustId = o.customerId || o.userId;
-      return (orderCustId && orderCustId === storedUser.id) || (orderEmail && orderEmail === userEmail);
+      return (
+        (orderCustId && orderCustId === storedUser.id) || (orderEmail && orderEmail === userEmail)
+      );
     });
 
     const mostRecent = userOrders[0];
@@ -300,9 +312,9 @@ export async function getCustomerDetailsAsync(idOrEmail: string): Promise<{
   }
 
   const [orders, dbAddrs] = await Promise.all([
-    orderRepo.findOrdersByCustomer(storedUser.id).then((list) =>
-      list.length > 0 ? list : orderRepo.findOrdersByCustomer(storedUser!.email),
-    ),
+    orderRepo
+      .findOrdersByCustomer(storedUser.id)
+      .then((list) => (list.length > 0 ? list : orderRepo.findOrdersByCustomer(storedUser!.email))),
     addressRepo.getAddressesByUserId(storedUser.id),
   ]);
 
@@ -327,11 +339,13 @@ export async function getCustomerDetailsAsync(idOrEmail: string): Promise<{
 }
 
 // Synchronous wrapper for backward compatibility with synchronous callers
-export function getCustomerDirectory(params: {
-  search?: string;
-  q?: string;
-  role?: string;
-} = {}): {
+export function getCustomerDirectory(
+  params: {
+    search?: string;
+    q?: string;
+    role?: string;
+  } = {},
+): {
   success: boolean;
   count: number;
   customers: CustomerDirectoryEntry[];

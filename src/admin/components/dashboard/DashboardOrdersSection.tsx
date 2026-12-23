@@ -117,9 +117,7 @@ export function DashboardOrdersSection({
             <span className="font-display text-2xl font-bold tabular-nums text-primary">
               {completedOrders}
             </span>
-            <span className="text-xs font-semibold text-foreground">
-              Completed Orders
-            </span>
+            <span className="text-xs font-semibold text-foreground">Completed Orders</span>
             <span className="text-xs text-muted-foreground">Delivered to customer</span>
           </button>
 
@@ -132,9 +130,7 @@ export function DashboardOrdersSection({
             <span className="font-display text-2xl font-bold tabular-nums text-sky-700 dark:text-sky-400">
               {shippedOrders}
             </span>
-            <span className="text-xs font-semibold text-foreground">
-              Shipped Orders
-            </span>
+            <span className="text-xs font-semibold text-foreground">Shipped Orders</span>
             <span className="text-xs text-muted-foreground">In transit</span>
           </button>
 
@@ -147,9 +143,7 @@ export function DashboardOrdersSection({
             <span className="font-display text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-400">
               {processingOrders}
             </span>
-            <span className="text-xs font-semibold text-foreground">
-              Processing Orders
-            </span>
+            <span className="text-xs font-semibold text-foreground">Processing Orders</span>
             <span className="text-xs text-muted-foreground">Picking and packing</span>
           </button>
 
@@ -162,9 +156,7 @@ export function DashboardOrdersSection({
             <span className="font-display text-2xl font-bold tabular-nums text-foreground">
               {pendingOrders}
             </span>
-            <span className="text-xs font-semibold text-foreground">
-              Pending Orders
-            </span>
+            <span className="text-xs font-semibold text-foreground">Pending Orders</span>
             <span className="text-xs text-muted-foreground">Awaiting confirmation</span>
           </button>
 
@@ -177,18 +169,14 @@ export function DashboardOrdersSection({
             <span className="font-display text-2xl font-bold tabular-nums text-destructive">
               {cancelledOrders}
             </span>
-            <span className="text-xs font-semibold text-foreground">
-              Cancelled Orders
-            </span>
+            <span className="text-xs font-semibold text-foreground">Cancelled Orders</span>
             <span className="text-xs text-muted-foreground">Voided or returned</span>
           </button>
         </div>
 
         {/* Recent Orders DataTable */}
         <div>
-          <h3 className="mb-3 text-sm font-semibold text-foreground">
-            Recent Orders in Window
-          </h3>
+          <h3 className="mb-3 text-sm font-semibold text-foreground">Recent Orders in Window</h3>
           <DataTable
             columns={recentOrderColumns}
             data={recentOrdersSlice}

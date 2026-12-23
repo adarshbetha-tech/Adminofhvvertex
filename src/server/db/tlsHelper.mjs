@@ -20,7 +20,9 @@ function defaultEnvLookup(key) {
 }
 
 export function isIPv4Literal(host) {
-  const parts = String(host || "").trim().split(".");
+  const parts = String(host || "")
+    .trim()
+    .split(".");
   if (parts.length !== 4) return false;
   return parts.every((p) => {
     const n = Number(p);
@@ -62,9 +64,7 @@ export function parseAndValidatePemCa(rawInput, sourceLabel = "SUPABASE_SSL_CA")
   let candidate = trimmed.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n");
   if (!candidate.includes("-----BEGIN CERTIFICATE-----")) {
     try {
-      const decoded = Buffer.from(trimmed.replace(/\s+/g, ""), "base64")
-        .toString("utf-8")
-        .trim();
+      const decoded = Buffer.from(trimmed.replace(/\s+/g, ""), "base64").toString("utf-8").trim();
       if (decoded.includes("-----BEGIN CERTIFICATE-----")) {
         candidate = decoded.replace(/\r\n/g, "\n");
       }
@@ -96,9 +96,7 @@ export function parseAndValidatePemCa(rawInput, sourceLabel = "SUPABASE_SSL_CA")
     const validFromMs = Date.parse(cert.validFrom);
     const validToMs = Date.parse(cert.validTo);
     if (!Number.isNaN(validToMs) && now > validToMs) {
-      throw new Error(
-        `[Database TLS Error]: Configured ${sourceLabel} certificate has expired.`,
-      );
+      throw new Error(`[Database TLS Error]: Configured ${sourceLabel} certificate has expired.`);
     }
     if (!Number.isNaN(validFromMs) && now < validFromMs) {
       throw new Error(
@@ -143,11 +141,7 @@ export function resolveSupabaseCaPem(envLookup = defaultEnvLookup) {
 /**
  * Builds strict verified TLS options for Supabase PostgreSQL connections.
  */
-export function resolveSupabaseSslConfig(
-  connectionString,
-  hostname,
-  envLookup = defaultEnvLookup,
-) {
+export function resolveSupabaseSslConfig(connectionString, hostname, envLookup = defaultEnvLookup) {
   let resolvedHost = hostname;
   let urlSslMode = "";
   try {
@@ -178,11 +172,7 @@ export function resolveSupabaseSslConfig(
  * Resolves SSL options for local PostgreSQL connections.
  * Returns undefined by default; enforces rejectUnauthorized: true when SSL is requested.
  */
-export function resolveLocalSslConfig(
-  connectionString,
-  hostname,
-  envLookup = defaultEnvLookup,
-) {
+export function resolveLocalSslConfig(connectionString, hostname, envLookup = defaultEnvLookup) {
   let urlSslMode = "";
   let resolvedHost = hostname;
   try {
@@ -239,7 +229,10 @@ export function createSupabasePoolOptions(
   extraOptions = {},
   envLookup = defaultEnvLookup,
 ) {
-  const cleanUrl = String(connectionString || "").trim().replace(/^["']|["']$/g, "").trim();
+  const cleanUrl = String(connectionString || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
   if (!cleanUrl) {
     throw new Error("SUPABASE_DATABASE_URL is not configured.");
   }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { adminQuery, normalizeAdminPagination, query, withTransaction } from "../index";
 
 export interface StoredPaymentRecord {
@@ -60,10 +61,13 @@ function mapPaymentRow(row: any): StoredPaymentRecord {
     cfPaymentId: row.cf_payment_id,
     currency: row.currency || "INR",
     gatewayName: row.gateway_name || "CASHFREE",
-    environment: (row.environment || "sandbox").toLowerCase() === "production" ? "production" : "sandbox",
+    environment:
+      (row.environment || "sandbox").toLowerCase() === "production" ? "production" : "sandbox",
     paymentMethodType: row.payment_method_type || null,
     bankReference: row.bank_reference || null,
-    paymentCompletionTime: row.payment_completion_time ? new Date(row.payment_completion_time).toISOString() : null,
+    paymentCompletionTime: row.payment_completion_time
+      ? new Date(row.payment_completion_time).toISOString()
+      : null,
     maskedPaymentDetail: row.masked_payment_detail || null,
     gatewayResponse: row.gateway_response,
     errorDetails: row.error_details,
@@ -171,8 +175,10 @@ export async function updatePaymentStatus(
     gatewayResponse?: Record<string, any> | null;
     errorDetails?: string | null;
   },
+  externalClient?: PoolClient,
 ): Promise<StoredPaymentRecord | null> {
-  const res = await query<any>(
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     `UPDATE payments SET
       status = COALESCE($1, status),
       transaction_ref = COALESCE($2, transaction_ref),
@@ -199,27 +205,35 @@ export async function updatePaymentStatus(
 /**
  * Upserts a payments row when reconciling a synthetic `pay-*` order record that has no payments row yet.
  */
-export async function upsertPaymentForReconcile(input: {
-  id: string;
-  orderId: string;
-  customerId?: string | null;
-  method: string;
-  amount: number;
-  status: StoredPaymentRecord["status"];
-  transactionRef?: string | null;
-  currency?: string;
-  gatewayName?: string;
-  environment?: string;
-  errorDetails?: string | null;
-}): Promise<StoredPaymentRecord> {
-  const res = await query<any>(
+export async function upsertPaymentForReconcile(
+  input: {
+    id: string;
+    orderId: string;
+    customerId?: string | null;
+    method: string;
+    amount: number;
+    status: StoredPaymentRecord["status"];
+    transactionRef?: string | null;
+    cfPaymentId?: string | null;
+    gatewayResponse?: Record<string, any> | null;
+    currency?: string;
+    gatewayName?: string;
+    environment?: string;
+    errorDetails?: string | null;
+  },
+  externalClient?: PoolClient,
+): Promise<StoredPaymentRecord> {
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     `INSERT INTO payments (
-      id, order_id, customer_id, method, amount, status, transaction_ref,
+      id, order_id, customer_id, method, amount, status, transaction_ref, cf_payment_id, gateway_response,
       currency, gateway_name, environment, error_details, created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW())
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
     ON CONFLICT (id) DO UPDATE SET
       status = EXCLUDED.status,
       transaction_ref = COALESCE(EXCLUDED.transaction_ref, payments.transaction_ref),
+      cf_payment_id = COALESCE(EXCLUDED.cf_payment_id, payments.cf_payment_id),
+      gateway_response = COALESCE(EXCLUDED.gateway_response, payments.gateway_response),
       error_details = COALESCE(EXCLUDED.error_details, payments.error_details),
       updated_at = NOW()
     RETURNING *;`,
@@ -231,6 +245,8 @@ export async function upsertPaymentForReconcile(input: {
       input.amount,
       input.status,
       input.transactionRef || null,
+      input.cfPaymentId || null,
+      input.gatewayResponse ? JSON.stringify(input.gatewayResponse) : null,
       input.currency || "INR",
       input.gatewayName || "OFFLINE_COD",
       input.environment || "sandbox",
@@ -245,8 +261,10 @@ export async function upsertPaymentForReconcile(input: {
  */
 export async function getSuccessfulPaymentForOrder(
   orderId: string,
+  externalClient?: PoolClient,
 ): Promise<StoredPaymentRecord | null> {
-  const res = await query<any>(
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     "SELECT * FROM payments WHERE order_id = $1 AND status = 'PAID' ORDER BY created_at DESC LIMIT 1;",
     [orderId],
   );
@@ -257,8 +275,12 @@ export async function getSuccessfulPaymentForOrder(
 /**
  * Calculates the total successfully paid amount for an order.
  */
-export async function getTotalPaidAmountForOrder(orderId: string): Promise<number> {
-  const res = await query<any>(
+export async function getTotalPaidAmountForOrder(
+  orderId: string,
+  externalClient?: PoolClient,
+): Promise<number> {
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     "SELECT COALESCE(SUM(amount), 0) AS total_paid FROM payments WHERE order_id = $1 AND status = 'PAID';",
     [orderId],
   );
@@ -266,10 +288,231 @@ export async function getTotalPaidAmountForOrder(orderId: string): Promise<numbe
 }
 
 /**
- * Captures payment atomically using PostgreSQL row-level locks (FOR UPDATE)
- * on both the payments and orders tables within a transaction.
- * Prevents concurrent verify and webhook race conditions, double captures,
- * duplicate emails, and protects already PAID orders from being downgraded.
+ * Classifies whether a payment method/gateway is an online Cashfree flow.
+ */
+export function isOnlineCashfreeMethod(
+  method?: string | null,
+  gatewayName?: string | null,
+): boolean {
+  const m = String(method || "")
+    .trim()
+    .toUpperCase();
+  const g = String(gatewayName || "")
+    .trim()
+    .toUpperCase();
+  if (
+    g === "OFFLINE_COD" ||
+    m === "COD" ||
+    m === "CASH ON DELIVERY" ||
+    m === "CASH_ON_DELIVERY" ||
+    m === "OFFLINE"
+  ) {
+    return false;
+  }
+  return (
+    m === "CASHFREE" ||
+    m === "UPI_QR" ||
+    m === "UPI" ||
+    m === "CARD" ||
+    m === "ONLINE" ||
+    m === "NETBANKING" ||
+    g === "CASHFREE"
+  );
+}
+
+/**
+ * Classifies whether a payment method/gateway is an eligible offline settlement method.
+ */
+export function isOfflineSettlementMethod(
+  method?: string | null,
+  gatewayName?: string | null,
+): boolean {
+  const m = String(method || "")
+    .trim()
+    .toUpperCase();
+  const g = String(gatewayName || "")
+    .trim()
+    .toUpperCase();
+  return (
+    m === "COD" ||
+    m === "CASH ON DELIVERY" ||
+    m === "CASH_ON_DELIVERY" ||
+    m === "OFFLINE" ||
+    g === "OFFLINE_COD"
+  );
+}
+
+function appendOrderAdminNote(
+  client: PoolClient,
+  orderId: string,
+  note: string,
+  nextPaymentStatus?: string | null,
+) {
+  if (nextPaymentStatus) {
+    return client.query(
+      `UPDATE orders SET
+        payment_status = CASE WHEN payment_status IN ('PAID', 'REFUNDED') THEN payment_status ELSE $1 END,
+        admin_notes = COALESCE(admin_notes, '') || $2,
+        updated_at = NOW()
+       WHERE id = $3;`,
+      [nextPaymentStatus, note, orderId],
+    );
+  }
+  return client.query(
+    `UPDATE orders SET
+      admin_notes = COALESCE(admin_notes, '') || $1,
+      updated_at = NOW()
+     WHERE id = $2;`,
+    [note, orderId],
+  );
+}
+
+/**
+ * Records a completed coupon redemption atomically within the caller's locked transaction.
+ * Acquires Level 3 lock on coupons (after orders -> payments) and ensures at-most-once counting.
+ */
+async function recordCouponRedemptionTx(
+  client: PoolClient,
+  params: {
+    orderRow: any;
+    orderId: string;
+    customerId?: string | null | undefined;
+  },
+): Promise<void> {
+  if (!params.orderRow?.coupon_code) return;
+  const cleanCouponCode = String(params.orderRow.coupon_code).trim().toUpperCase();
+  if (!cleanCouponCode) return;
+
+  const coupRow = await client.query<any>(
+    "SELECT id, code, times_used, total_uses_limit FROM coupons WHERE UPPER(code) = $1 LIMIT 1 FOR UPDATE;",
+    [cleanCouponCode],
+  );
+  if (!coupRow.rowCount || coupRow.rowCount === 0 || !coupRow.rows[0]) {
+    return;
+  }
+
+  const coupon = coupRow.rows[0];
+  const redId = `red_${Date.now()}_${randomUUID().slice(0, 8)}`;
+  const discountAmt = Number(params.orderRow.discount_amount || 0);
+  const custEmail = params.orderRow.customer_email || "customer@vertex.in";
+  const custId = params.customerId || null;
+
+  const insertRes = await client.query<any>(
+    `INSERT INTO coupon_redemptions (
+      id, coupon_id, coupon_code, customer_id, customer_email, order_id,
+      discount_amount, redemption_date, redemption_status, created_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), 'COMPLETED', NOW())
+    ON CONFLICT (coupon_id, order_id) DO NOTHING
+    RETURNING id;`,
+    [redId, coupon.id, coupon.code, custId, custEmail, params.orderId, discountAmt],
+  );
+
+  if (insertRes.rowCount && insertRes.rowCount > 0) {
+    await client.query(
+      "UPDATE coupons SET times_used = times_used + 1, updated_at = NOW() WHERE id = $1;",
+      [coupon.id],
+    );
+
+    await client
+      .query(
+        `INSERT INTO coupon_usages (id, coupon_id, order_id, customer_id, customer_email, discount_applied, used_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NOW())
+         ON CONFLICT (id) DO NOTHING;`,
+        [redId, coupon.id, params.orderId, custId, custEmail, discountAmt],
+      )
+      .catch(() => {});
+  }
+}
+
+async function persistAttemptFailureTx(
+  client: PoolClient,
+  params: {
+    targetRow: any | null;
+    paymentId: string;
+    orderId: string;
+    orderRow: any;
+    isSynthetic?: boolean | undefined;
+    status?: StoredPaymentRecord["status"] | undefined;
+    errorDetails: string;
+    gatewayResponse?: any;
+    environment?: "sandbox" | "production" | undefined;
+  },
+): Promise<StoredPaymentRecord | undefined> {
+  const failureStatus = params.status || "FAILED";
+  const rawGatewayJson = params.gatewayResponse ? JSON.stringify(params.gatewayResponse) : null;
+
+  if (params.targetRow) {
+    if (params.targetRow.status === "PAID") {
+      return mapPaymentRow(params.targetRow);
+    }
+    const res = await client.query<any>(
+      `UPDATE payments SET
+        status = $1,
+        error_details = $2,
+        gateway_response = COALESCE($3, gateway_response),
+        updated_at = NOW()
+       WHERE id = $4 AND status <> 'PAID'
+       RETURNING *;`,
+      [failureStatus, params.errorDetails, rawGatewayJson, params.targetRow.id],
+    );
+    return res.rows[0] ? mapPaymentRow(res.rows[0]) : mapPaymentRow(params.targetRow);
+  }
+
+  if (params.isSynthetic) {
+    const method = String(params.orderRow?.payment_method || "CASHFREE");
+    const gatewayName = isOfflineSettlementMethod(method, null) ? "OFFLINE_COD" : "CASHFREE";
+    const res = await client.query<any>(
+      `INSERT INTO payments (
+        id, order_id, customer_id, method, amount, status, transaction_ref, cf_payment_id, gateway_response,
+        currency, gateway_name, environment, error_details, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, 'INR', $9, $10, $11, NOW(), NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        status = CASE WHEN payments.status = 'PAID' THEN payments.status ELSE EXCLUDED.status END,
+        error_details = CASE WHEN payments.status = 'PAID' THEN payments.error_details ELSE EXCLUDED.error_details END,
+        gateway_response = COALESCE(EXCLUDED.gateway_response, payments.gateway_response),
+        updated_at = NOW()
+      RETURNING *;`,
+      [
+        params.paymentId,
+        params.orderId,
+        params.orderRow?.customer_id || null,
+        method,
+        Number(params.orderRow?.total_amount || 0),
+        failureStatus,
+        params.orderRow?.transaction_reference || params.paymentId,
+        rawGatewayJson,
+        gatewayName,
+        params.environment || "sandbox",
+        params.errorDetails,
+      ],
+    );
+    return res.rows[0] ? mapPaymentRow(res.rows[0]) : undefined;
+  }
+
+  return undefined;
+}
+
+export interface CapturePaymentResult {
+  success: boolean;
+  alreadyPaid: boolean;
+  amountMismatch: boolean;
+  orderCancelled?: boolean;
+  orderRefunded?: boolean;
+  currencyMismatch?: boolean;
+  gatewayIdMismatch?: boolean;
+  duplicateConflict?: boolean;
+  previousStatus?: string;
+  newStatus?: string;
+  paymentId?: string;
+  error?: string;
+  paymentRecord?: StoredPaymentRecord | undefined;
+}
+
+/**
+ * Captures payment atomically using PostgreSQL row-level locks in canonical order:
+ * Level 1: orders (FOR UPDATE) -> Level 2: payments (ORDER BY id ASC FOR UPDATE) -> Level 3: coupons (FOR UPDATE).
+ * Prevents concurrent race conditions, cancelled/refunded order captures, currency/gateway mismatches,
+ * duplicate cf_payment_id conflicts, and sibling PENDING order status downgrades.
  */
 export async function capturePaymentWithRowLock(params: {
   paymentId: string;
@@ -278,6 +521,12 @@ export async function capturePaymentWithRowLock(params: {
   transactionRef?: string | null | undefined;
   gatewayResponse?: any;
   gatewayAmount?: number | undefined;
+  gatewayCurrency?: string | null | undefined;
+  gatewayOrderId?: string | null | undefined;
+  expectedGatewayOrderId?: string | null | undefined;
+  requireStrictGatewayFields?: boolean | undefined;
+  isSynthetic?: boolean | undefined;
+  adminNotesNote?: string | null | undefined;
   amount?: number | undefined;
   environment?: "sandbox" | "production" | undefined;
   paymentMethodType?: string | null | undefined;
@@ -285,133 +534,361 @@ export async function capturePaymentWithRowLock(params: {
   paymentCompletionTime?: string | null | undefined;
   maskedPaymentDetail?: string | null | undefined;
   customerId?: string | null | undefined;
-}): Promise<{
-  success: boolean;
-  alreadyPaid: boolean;
-  amountMismatch: boolean;
-  error?: string;
-  paymentRecord?: StoredPaymentRecord;
-}> {
+}): Promise<CapturePaymentResult> {
   return withTransaction(async (client) => {
-    // 1. Lock payment attempt row FOR UPDATE
-    const payRes = await client.query<any>(
-      "SELECT * FROM payments WHERE id = $1 FOR UPDATE;",
-      [params.paymentId],
-    );
-
-    if (payRes.rowCount === 0 || !payRes.rows[0]) {
-      return { success: false, alreadyPaid: false, amountMismatch: false, error: "Payment not found" };
-    }
-
-    const paymentRow = payRes.rows[0];
-
-    // 2. Lock order row FOR UPDATE
+    // 1. Level 1 Lock: orders FOR UPDATE
     const orderRes = await client.query<any>(
-      "SELECT id, order_status, payment_status, total_amount, order_number, customer_id, customer_email, coupon_code, discount_amount FROM orders WHERE id = $1 FOR UPDATE;",
+      "SELECT id, order_status, payment_status, total_amount, order_number, customer_id, customer_email, coupon_code, discount_amount, payment_method, cf_order_id, transaction_reference FROM orders WHERE id = $1 FOR UPDATE;",
       [params.orderId],
     );
 
     if (orderRes.rowCount === 0 || !orderRes.rows[0]) {
-      return { success: false, alreadyPaid: false, amountMismatch: false, error: "Order not found" };
+      return {
+        success: false,
+        alreadyPaid: false,
+        amountMismatch: false,
+        error: "Order not found",
+      };
     }
 
     const orderRow = orderRes.rows[0];
 
-    // 3. Idempotency guard: If payment attempt or order is already marked PAID, return without re-processing
-    if (paymentRow.status === "PAID" || orderRow.payment_status === "PAID") {
+    // 2. Level 2 Lock: all payments for this order in deterministic order
+    const payRes = await client.query<any>(
+      "SELECT * FROM payments WHERE order_id = $1 ORDER BY id ASC FOR UPDATE;",
+      [params.orderId],
+    );
+
+    const orderPayments: any[] = payRes.rows || [];
+    let paymentRow = orderPayments.find((p) => p.id === params.paymentId) || null;
+    if (!paymentRow && params.isSynthetic && orderPayments.length > 0) {
+      paymentRow =
+        orderPayments.find((p) => p.status === "PAID") ||
+        (params.expectedGatewayOrderId
+          ? orderPayments.find((p) => p.cf_order_id === params.expectedGatewayOrderId)
+          : undefined) ||
+        orderPayments[0] ||
+        null;
+    }
+
+    if (!paymentRow && !params.isSynthetic) {
+      return {
+        success: false,
+        alreadyPaid: false,
+        amountMismatch: false,
+        error: "Payment not found",
+      };
+    }
+
+    const targetPaymentId = paymentRow?.id || params.paymentId;
+    const prevStatus = String(paymentRow?.status || orderRow.payment_status || "PENDING");
+    const orderStatus = String(orderRow.order_status || "").toUpperCase();
+    const orderPayStatus = String(orderRow.payment_status || "").toUpperCase();
+    const cleanCfPaymentId = String(params.cfPaymentId || "").trim();
+
+    // 3. DEF-02 Guard: Late payment capture on a CANCELLED order must be rejected and flagged
+    if (orderStatus === "CANCELLED") {
+      const cancelMsg = `Late payment capture rejected for CANCELLED order ${orderRow.order_number || params.orderId} (Gateway Payment ID: ${cleanCfPaymentId || "UNKNOWN"}).`;
+      const savedFailure = await persistAttemptFailureTx(client, {
+        targetRow: paymentRow,
+        paymentId: targetPaymentId,
+        orderId: params.orderId,
+        orderRow,
+        isSynthetic: params.isSynthetic,
+        status: "FAILED",
+        errorDetails: cancelMsg,
+        gatewayResponse: params.gatewayResponse,
+        environment: params.environment,
+      });
+
+      await appendOrderAdminNote(client, params.orderId, `\n[REVIEW REQUIRED] ${cancelMsg}`);
+
+      return {
+        success: false,
+        alreadyPaid: false,
+        amountMismatch: false,
+        orderCancelled: true,
+        previousStatus: prevStatus,
+        newStatus: paymentRow?.status === "PAID" ? "PAID" : "FAILED",
+        paymentId: targetPaymentId,
+        paymentRecord: savedFailure,
+        error: "Order is CANCELLED. Payment capture rejected and flagged for manual review.",
+      };
+    }
+
+    // 4. Refunded order guard: never settle a payment on a REFUNDED order
+    if (orderPayStatus === "REFUNDED") {
+      const refundMsg = `Payment capture rejected for REFUNDED order ${orderRow.order_number || params.orderId} (Gateway Payment ID: ${cleanCfPaymentId || "UNKNOWN"}).`;
+      const savedFailure = await persistAttemptFailureTx(client, {
+        targetRow: paymentRow,
+        paymentId: targetPaymentId,
+        orderId: params.orderId,
+        orderRow,
+        isSynthetic: params.isSynthetic,
+        status: "FAILED",
+        errorDetails: refundMsg,
+        gatewayResponse: params.gatewayResponse,
+        environment: params.environment,
+      });
+
+      await appendOrderAdminNote(client, params.orderId, `\n[REVIEW REQUIRED] ${refundMsg}`);
+
+      return {
+        success: false,
+        alreadyPaid: false,
+        amountMismatch: false,
+        orderRefunded: true,
+        previousStatus: prevStatus,
+        newStatus: paymentRow?.status === "PAID" ? "PAID" : "FAILED",
+        paymentId: targetPaymentId,
+        paymentRecord: savedFailure,
+        error: "Order payment is already REFUNDED. Capture rejected and flagged for review.",
+      };
+    }
+
+    // 5. Idempotency & Duplicate-Gateway-Payment Conflict Guard
+    const paidSibling = orderPayments.find((p) => p.status === "PAID") || null;
+    if (orderPayStatus === "PAID" || paymentRow?.status === "PAID" || paidSibling) {
+      const canonicalPaidRow =
+        (paymentRow?.status === "PAID" ? paymentRow : null) || paidSibling || paymentRow;
+      const existingCfPayId = String(canonicalPaidRow?.cf_payment_id || "").trim();
+
+      if (existingCfPayId && cleanCfPaymentId && existingCfPayId !== cleanCfPaymentId) {
+        const conflictMsg = `Potential duplicate gateway payment ${cleanCfPaymentId} on already-PAID order (existing payment: ${existingCfPayId}).`;
+        await appendOrderAdminNote(client, params.orderId, `\n[REVIEW REQUIRED] ${conflictMsg}`);
+        return {
+          success: false,
+          alreadyPaid: false,
+          amountMismatch: false,
+          duplicateConflict: true,
+          previousStatus: String(canonicalPaidRow?.status || orderPayStatus || "PAID"),
+          newStatus: String(canonicalPaidRow?.status || orderPayStatus || "PAID"),
+          paymentId: canonicalPaidRow?.id || targetPaymentId,
+          paymentRecord: canonicalPaidRow ? mapPaymentRow(canonicalPaidRow) : undefined,
+          error: conflictMsg,
+        };
+      }
+
       return {
         success: true,
         alreadyPaid: true,
         amountMismatch: false,
-        paymentRecord: mapPaymentRow(paymentRow),
+        previousStatus: String(canonicalPaidRow?.status || orderPayStatus || "PAID"),
+        newStatus: "PAID",
+        paymentId: canonicalPaidRow?.id || targetPaymentId,
+        paymentRecord: canonicalPaidRow ? mapPaymentRow(canonicalPaidRow) : undefined,
       };
     }
 
-    // 4. Amount mismatch / underpayment validation under row lock against the ORDER's final total
-    const round2 = (v: number) => Math.round(v * 100) / 100;
-    const expectedOrderTotal = round2(Number(orderRow.total_amount ?? paymentRow.amount ?? 0));
+    // 6. Strict Gateway Identifier, Currency, and Paise-Accurate Amount Validation
+    const hasPendingSibling = orderPayments.some(
+      (p) => p.id !== targetPaymentId && p.status === "PENDING",
+    );
+    const strictFields = Boolean(params.requireStrictGatewayFields);
+
+    let gatewayIdMismatch = !cleanCfPaymentId;
+    let idMismatchReason = !cleanCfPaymentId ? "Missing gateway cf_payment_id." : "";
+
+    if (!gatewayIdMismatch && paymentRow?.cf_payment_id) {
+      const boundCfPayId = String(paymentRow.cf_payment_id).trim();
+      if (boundCfPayId && boundCfPayId !== cleanCfPaymentId) {
+        gatewayIdMismatch = true;
+        idMismatchReason = `Gateway cf_payment_id mismatch: received ${cleanCfPaymentId}, attempt already bound to ${boundCfPayId}.`;
+      }
+    }
+
+    if (!gatewayIdMismatch && cleanCfPaymentId) {
+      const dupCfRes = await client.query<any>(
+        "SELECT id, order_id FROM payments WHERE cf_payment_id = $1 AND id <> $2 LIMIT 1;",
+        [cleanCfPaymentId, targetPaymentId],
+      );
+      if (dupCfRes.rowCount && dupCfRes.rowCount > 0) {
+        gatewayIdMismatch = true;
+        idMismatchReason = `Gateway cf_payment_id ${cleanCfPaymentId} is already bound to another payment (${dupCfRes.rows[0].id}).`;
+      }
+    }
+
+    const expectedGatewayOrderId = String(
+      params.expectedGatewayOrderId ||
+        paymentRow?.cf_order_id ||
+        orderRow.cf_order_id ||
+        params.orderId ||
+        "",
+    ).trim();
+    const gwOrderId =
+      params.gatewayOrderId !== undefined ? String(params.gatewayOrderId || "").trim() : undefined;
+
+    if (!gatewayIdMismatch && (strictFields || gwOrderId !== undefined)) {
+      if (!gwOrderId || !expectedGatewayOrderId || gwOrderId !== expectedGatewayOrderId) {
+        gatewayIdMismatch = true;
+        idMismatchReason = `Gateway order_id mismatch: received '${gwOrderId || ""}', expected '${expectedGatewayOrderId}'.`;
+      }
+    }
+
+    const expectedCurrency = paymentRow
+      ? String(paymentRow.currency || "")
+          .trim()
+          .toUpperCase()
+      : "INR";
+    const gwCurrency =
+      params.gatewayCurrency !== undefined
+        ? String(params.gatewayCurrency || "")
+            .trim()
+            .toUpperCase()
+        : undefined;
+
+    let currencyMismatch = false;
+    if (strictFields || gwCurrency !== undefined) {
+      if (!expectedCurrency || !gwCurrency || gwCurrency !== expectedCurrency) {
+        currencyMismatch = true;
+      }
+    }
+
+    const expectedOrderTotal = Number(orderRow.total_amount);
     const resolvedGatewayAmount =
       typeof params.gatewayAmount === "number"
-        ? round2(params.gatewayAmount)
+        ? params.gatewayAmount
         : typeof params.amount === "number"
-          ? round2(params.amount)
-          : 0;
+          ? params.amount
+          : Number.NaN;
 
-    if (
+    const amountMismatch =
       !Number.isFinite(expectedOrderTotal) ||
       expectedOrderTotal <= 0 ||
       !Number.isFinite(resolvedGatewayAmount) ||
       resolvedGatewayAmount <= 0 ||
-      resolvedGatewayAmount < expectedOrderTotal - 0.01 ||
-      Math.abs(resolvedGatewayAmount - expectedOrderTotal) > 0.01
-    ) {
-      const mismatchMsg = `Payment amount mismatch: gateway paid INR ${resolvedGatewayAmount}, expected order total INR ${expectedOrderTotal}`;
-      // Mark this specific payment attempt as FAILED, and flag order for review without marking PAID
-      await client.query(
-        `UPDATE payments SET
-          status = 'FAILED',
-          error_details = $1,
-          gateway_response = $2,
-          updated_at = NOW()
-         WHERE id = $3;`,
-        [
-          mismatchMsg,
-          params.gatewayResponse ? JSON.stringify(params.gatewayResponse) : null,
-          params.paymentId,
-        ],
-      );
+      Math.abs(Math.round(resolvedGatewayAmount * 100) - Math.round(expectedOrderTotal * 100)) > 1;
 
-      await client.query(
-        `UPDATE orders SET
-          payment_status = CASE WHEN payment_status = 'PAID' THEN 'PAID' ELSE 'FAILED' END,
-          admin_notes = COALESCE(admin_notes, '') || $1,
-          updated_at = NOW()
-         WHERE id = $2;`,
-        [`\n[REVIEW REQUIRED] ${mismatchMsg}`, params.orderId],
+    if (gatewayIdMismatch || currencyMismatch || amountMismatch) {
+      const reasons: string[] = [];
+      if (gatewayIdMismatch) reasons.push(idMismatchReason);
+      if (currencyMismatch) {
+        reasons.push(
+          `Gateway currency mismatch: received '${gwCurrency || ""}', expected '${expectedCurrency}'.`,
+        );
+      }
+      if (amountMismatch) {
+        reasons.push(
+          `Payment amount mismatch: gateway paid ${resolvedGatewayAmount}, expected order total INR ${expectedOrderTotal}.`,
+        );
+      }
+      const mismatchMsg = reasons.join(" ");
+
+      const savedFailure = await persistAttemptFailureTx(client, {
+        targetRow: paymentRow,
+        paymentId: targetPaymentId,
+        orderId: params.orderId,
+        orderRow,
+        isSynthetic: params.isSynthetic,
+        status: "FAILED",
+        errorDetails: mismatchMsg,
+        gatewayResponse: params.gatewayResponse,
+        environment: params.environment,
+      });
+
+      await appendOrderAdminNote(
+        client,
+        params.orderId,
+        `\n[REVIEW REQUIRED] ${mismatchMsg}`,
+        hasPendingSibling ? "PENDING" : "FAILED",
       );
 
       return {
         success: false,
         alreadyPaid: false,
-        amountMismatch: true,
-        error: "Payment amount mismatch detected. Order flagged for review and not marked PAID.",
+        amountMismatch,
+        currencyMismatch,
+        gatewayIdMismatch,
+        previousStatus: prevStatus,
+        newStatus: "FAILED",
+        paymentId: targetPaymentId,
+        paymentRecord: savedFailure,
+        error: mismatchMsg,
       };
     }
 
-    // 5. Update payment to PAID
-    const resolvedCustomerId = params.customerId || orderRow.customer_id || paymentRow.customer_id || null;
-    const resolvedEnv = params.environment || paymentRow.environment || "sandbox";
+    // 7. Update or materialize payment attempt to PAID
+    const resolvedCustomerId =
+      params.customerId || orderRow.customer_id || paymentRow?.customer_id || null;
+    const resolvedEnv = params.environment || paymentRow?.environment || "sandbox";
+    const resolvedTxnRef = params.transactionRef || cleanCfPaymentId;
+    const rawGwJson = params.gatewayResponse ? JSON.stringify(params.gatewayResponse) : null;
 
-    const updatedPayRes = await client.query<any>(
-      `UPDATE payments SET
-        status = 'PAID',
-        cf_payment_id = $1,
-        transaction_ref = $2,
-        gateway_response = $3,
-        environment = $4,
-        payment_method_type = COALESCE($5, payment_method_type),
-        bank_reference = COALESCE($6, bank_reference),
-        payment_completion_time = COALESCE($7, payment_completion_time, NOW()),
-        masked_payment_detail = COALESCE($8, masked_payment_detail),
-        customer_id = COALESCE($9, customer_id),
-        updated_at = NOW()
-       WHERE id = $10
-       RETURNING *;`,
-      [
-        params.cfPaymentId,
-        params.transactionRef || params.cfPaymentId,
-        params.gatewayResponse ? JSON.stringify(params.gatewayResponse) : null,
-        resolvedEnv,
-        params.paymentMethodType || null,
-        params.bankReference || null,
-        params.paymentCompletionTime ? new Date(params.paymentCompletionTime) : null,
-        params.maskedPaymentDetail || null,
-        resolvedCustomerId,
-        params.paymentId,
-      ],
-    );
+    let updatedPayRes;
+    if (paymentRow) {
+      updatedPayRes = await client.query<any>(
+        `UPDATE payments SET
+          status = 'PAID',
+          cf_payment_id = $1,
+          transaction_ref = $2,
+          gateway_response = $3,
+          environment = $4,
+          payment_method_type = COALESCE($5, payment_method_type),
+          bank_reference = COALESCE($6, bank_reference),
+          payment_completion_time = COALESCE($7, payment_completion_time, NOW()),
+          masked_payment_detail = COALESCE($8, masked_payment_detail),
+          customer_id = COALESCE($9, customer_id),
+          error_details = NULL,
+          updated_at = NOW()
+         WHERE id = $10
+         RETURNING *;`,
+        [
+          cleanCfPaymentId,
+          resolvedTxnRef,
+          rawGwJson,
+          resolvedEnv,
+          params.paymentMethodType || null,
+          params.bankReference || null,
+          params.paymentCompletionTime ? new Date(params.paymentCompletionTime) : null,
+          params.maskedPaymentDetail || null,
+          resolvedCustomerId,
+          targetPaymentId,
+        ],
+      );
+    } else {
+      const method = String(orderRow.payment_method || "CASHFREE");
+      const gatewayName = isOfflineSettlementMethod(method, null) ? "OFFLINE_COD" : "CASHFREE";
+      updatedPayRes = await client.query<any>(
+        `INSERT INTO payments (
+          id, order_id, customer_id, method, amount, status, transaction_ref, cf_payment_id, gateway_response,
+          currency, gateway_name, environment, payment_method_type, bank_reference, payment_completion_time,
+          masked_payment_detail, error_details, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, 'PAID', $6, $7, $8, 'INR', $9, $10, $11, $12, COALESCE($13, NOW()), $14, NULL, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET
+          status = 'PAID',
+          cf_payment_id = EXCLUDED.cf_payment_id,
+          transaction_ref = COALESCE(EXCLUDED.transaction_ref, payments.transaction_ref),
+          gateway_response = COALESCE(EXCLUDED.gateway_response, payments.gateway_response),
+          payment_method_type = COALESCE(EXCLUDED.payment_method_type, payments.payment_method_type),
+          bank_reference = COALESCE(EXCLUDED.bank_reference, payments.bank_reference),
+          payment_completion_time = COALESCE(EXCLUDED.payment_completion_time, payments.payment_completion_time, NOW()),
+          masked_payment_detail = COALESCE(EXCLUDED.masked_payment_detail, payments.masked_payment_detail),
+          error_details = NULL,
+          updated_at = NOW()
+        RETURNING *;`,
+        [
+          targetPaymentId,
+          params.orderId,
+          resolvedCustomerId,
+          method,
+          expectedOrderTotal,
+          resolvedTxnRef,
+          cleanCfPaymentId,
+          rawGwJson,
+          gatewayName,
+          resolvedEnv,
+          params.paymentMethodType || null,
+          params.bankReference || null,
+          params.paymentCompletionTime ? new Date(params.paymentCompletionTime) : null,
+          params.maskedPaymentDetail || null,
+        ],
+      );
+    }
 
-    // 6. Update order to PAID
+    // 8. Update order to PAID
+    const noteSuffix = params.adminNotesNote
+      ? `\n${params.adminNotesNote}`
+      : `\nVerified via Cashfree PG (Payment ID: ${cleanCfPaymentId})`;
     await client.query(
       `UPDATE orders SET
         payment_status = 'PAID',
@@ -419,61 +896,446 @@ export async function capturePaymentWithRowLock(params: {
         admin_notes = COALESCE(admin_notes, '') || $2,
         updated_at = NOW()
        WHERE id = $3;`,
-      [
-        params.transactionRef || params.cfPaymentId,
-        `\nVerified via Cashfree PG (Payment ID: ${params.cfPaymentId})`,
-        params.orderId,
-      ],
+      [resolvedTxnRef, noteSuffix, params.orderId],
     );
 
-    // 7. Atomic Coupon Redemption Recording
-    if (orderRow.coupon_code) {
-      const cleanCouponCode = String(orderRow.coupon_code).trim().toUpperCase();
-      const coupRow = await client.query<any>(
-        "SELECT id, code, times_used, total_uses_limit FROM coupons WHERE UPPER(code) = $1 LIMIT 1;",
-        [cleanCouponCode],
-      );
-      if (coupRow.rowCount && coupRow.rowCount > 0) {
-        const coupon = coupRow.rows[0];
-        // Idempotency check: verify this order hasn't already redeemed this coupon
-        const existingRed = await client.query(
-          "SELECT id FROM coupon_redemptions WHERE coupon_id = $1 AND order_id = $2 LIMIT 1;",
-          [coupon.id, params.orderId],
-        );
-        if (existingRed.rowCount === 0) {
-          const redId = `red_${Date.now()}_${randomUUID().slice(0, 8)}`;
-          const discountAmt = Number(orderRow.discount_amount || 0);
-          const custEmail = orderRow.customer_email || "customer@vertex.in";
-          const custId = resolvedCustomerId || null;
-
-          await client.query(
-            `INSERT INTO coupon_redemptions (
-              id, coupon_id, coupon_code, customer_id, customer_email, order_id,
-              discount_amount, redemption_date, redemption_status, created_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), 'COMPLETED', NOW());`,
-            [redId, coupon.id, coupon.code, custId, custEmail, params.orderId, discountAmt],
-          );
-
-          await client.query(
-            "UPDATE coupons SET times_used = times_used + 1, updated_at = NOW() WHERE id = $1;",
-            [coupon.id],
-          );
-
-          await client.query(
-            `INSERT INTO coupon_usages (id, coupon_id, order_id, customer_id, customer_email, discount_applied, used_at)
-             VALUES ($1, $2, $3, $4, $5, $6, NOW())
-             ON CONFLICT (id) DO NOTHING;`,
-            [redId, coupon.id, params.orderId, custId, custEmail, discountAmt],
-          ).catch(() => {});
-        }
-      }
-    }
+    // 9. Level 3 Lock & Atomic Coupon Redemption Recording
+    await recordCouponRedemptionTx(client, {
+      orderRow,
+      orderId: params.orderId,
+      customerId: resolvedCustomerId,
+    });
 
     return {
       success: true,
       alreadyPaid: false,
       amountMismatch: false,
+      previousStatus: prevStatus,
+      newStatus: "PAID",
+      paymentId: updatedPayRes.rows[0]?.id || targetPaymentId,
       paymentRecord: mapPaymentRow(updatedPayRes.rows[0]),
+    };
+  });
+}
+
+export type AdminReconcileLockAction =
+  | "VERIFY_OFFLINE_SETTLEMENT"
+  | "FLAG_UNRESOLVED"
+  | "RESET_PENDING"
+  | "GATEWAY_FAILURE"
+  | "NOOP_PENDING";
+
+export interface ReconcilePaymentResult {
+  success: boolean;
+  alreadyPaid: boolean;
+  notFound?: boolean;
+  orderCancelled?: boolean;
+  orderRefunded?: boolean;
+  alreadyPaidConflict?: boolean;
+  ineligibleOfflineMethod?: boolean;
+  previousStatus?: string;
+  newStatus?: string;
+  paymentId?: string;
+  error?: string;
+  paymentRecord?: StoredPaymentRecord | undefined;
+}
+
+/**
+ * Executes non-Cashfree-SUCCESS Admin reconciliation transitions under the canonical
+ * orders (FOR UPDATE) -> payments (ORDER BY id ASC FOR UPDATE) -> coupons (FOR UPDATE) lock order.
+ */
+export async function reconcilePaymentWithRowLock(params: {
+  paymentId: string;
+  orderId: string;
+  action: AdminReconcileLockAction;
+  isSynthetic?: boolean | undefined;
+  transactionRef?: string | null | undefined;
+  gatewayResponse?: any;
+  environment?: "sandbox" | "production" | undefined;
+  notes?: string | null | undefined;
+  failureReason?: string | null | undefined;
+}): Promise<ReconcilePaymentResult> {
+  return withTransaction(async (client) => {
+    // 1. Level 1 Lock: orders FOR UPDATE
+    const orderRes = await client.query<any>(
+      "SELECT id, order_status, payment_status, total_amount, order_number, customer_id, customer_email, coupon_code, discount_amount, payment_method, cf_order_id, transaction_reference FROM orders WHERE id = $1 FOR UPDATE;",
+      [params.orderId],
+    );
+
+    if (orderRes.rowCount === 0 || !orderRes.rows[0]) {
+      return {
+        success: false,
+        alreadyPaid: false,
+        notFound: true,
+        error: "Order not found.",
+      };
+    }
+
+    const orderRow = orderRes.rows[0];
+
+    // 2. Level 2 Lock: payments FOR UPDATE
+    const payRes = await client.query<any>(
+      "SELECT * FROM payments WHERE order_id = $1 ORDER BY id ASC FOR UPDATE;",
+      [params.orderId],
+    );
+    const orderPayments: any[] = payRes.rows || [];
+    let paymentRow = orderPayments.find((p) => p.id === params.paymentId) || null;
+    if (!paymentRow && params.isSynthetic && orderPayments.length > 0) {
+      paymentRow = orderPayments.find((p) => p.status === "PAID") || orderPayments[0] || null;
+    }
+
+    if (!paymentRow && !params.isSynthetic) {
+      return {
+        success: false,
+        alreadyPaid: false,
+        notFound: true,
+        error: "Payment transaction not found.",
+      };
+    }
+
+    const targetPaymentId = paymentRow?.id || params.paymentId;
+    const orderStatus = String(orderRow.order_status || "").toUpperCase();
+    const orderPayStatus = String(orderRow.payment_status || "").toUpperCase();
+    const paidSibling = orderPayments.find((p) => p.status === "PAID") || null;
+    const hasPendingSibling = orderPayments.some(
+      (p) => p.id !== targetPaymentId && p.status === "PENDING",
+    );
+    const prevStatus = String(paymentRow?.status || orderRow.payment_status || "PENDING");
+    const cleanNotes = String(params.notes || "").trim();
+
+    if (params.action === "VERIFY_OFFLINE_SETTLEMENT") {
+      const authMethod = paymentRow?.method || orderRow.payment_method;
+      const authGateway = paymentRow?.gateway_name;
+      if (
+        isOnlineCashfreeMethod(authMethod, authGateway) ||
+        !isOfflineSettlementMethod(authMethod, authGateway)
+      ) {
+        return {
+          success: false,
+          alreadyPaid: false,
+          ineligibleOfflineMethod: true,
+          previousStatus: prevStatus,
+          newStatus: prevStatus,
+          paymentId: targetPaymentId,
+          error:
+            "Offline settlement override cannot mark an online Cashfree or non-offline payment as PAID. Use gateway verification instead.",
+        };
+      }
+
+      if (orderStatus === "CANCELLED") {
+        return {
+          success: false,
+          alreadyPaid: false,
+          orderCancelled: true,
+          previousStatus: prevStatus,
+          newStatus: prevStatus,
+          paymentId: targetPaymentId,
+          error: "Cannot mark an offline payment as PAID on a CANCELLED order.",
+        };
+      }
+
+      if (orderPayStatus === "REFUNDED") {
+        return {
+          success: false,
+          alreadyPaid: false,
+          orderRefunded: true,
+          previousStatus: prevStatus,
+          newStatus: "REFUNDED",
+          paymentId: targetPaymentId,
+          error: "Cannot mark an already REFUNDED order as PAID.",
+        };
+      }
+
+      if (orderPayStatus === "PAID" || paymentRow?.status === "PAID" || paidSibling) {
+        const canonicalPaidRow =
+          (paymentRow?.status === "PAID" ? paymentRow : null) || paidSibling || paymentRow;
+        return {
+          success: true,
+          alreadyPaid: true,
+          previousStatus: String(canonicalPaidRow?.status || orderPayStatus || "PAID"),
+          newStatus: "PAID",
+          paymentId: canonicalPaidRow?.id || targetPaymentId,
+          paymentRecord: canonicalPaidRow ? mapPaymentRow(canonicalPaidRow) : undefined,
+        };
+      }
+
+      const resolvedRef =
+        params.transactionRef ||
+        paymentRow?.transaction_ref ||
+        orderRow.transaction_reference ||
+        targetPaymentId;
+      const noteText = cleanNotes
+        ? `Offline settlement verified: ${cleanNotes}`
+        : `Offline settlement verified (${resolvedRef})`;
+
+      let updatedPayRes;
+      if (paymentRow) {
+        updatedPayRes = await client.query<any>(
+          `UPDATE payments SET
+            status = 'PAID',
+            transaction_ref = COALESCE($1, transaction_ref),
+            error_details = COALESCE($2, error_details),
+            updated_at = NOW()
+           WHERE id = $3
+           RETURNING *;`,
+          [resolvedRef, cleanNotes ? `Reconciliation Note: ${cleanNotes}` : null, targetPaymentId],
+        );
+      } else {
+        const method = String(orderRow.payment_method || "COD");
+        updatedPayRes = await client.query<any>(
+          `INSERT INTO payments (
+            id, order_id, customer_id, method, amount, status, transaction_ref, cf_payment_id, gateway_response,
+            currency, gateway_name, environment, error_details, created_at, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, 'PAID', $6, NULL, NULL, 'INR', 'OFFLINE_COD', $7, $8, NOW(), NOW())
+          ON CONFLICT (id) DO UPDATE SET
+            status = 'PAID',
+            transaction_ref = COALESCE(EXCLUDED.transaction_ref, payments.transaction_ref),
+            error_details = COALESCE(EXCLUDED.error_details, payments.error_details),
+            updated_at = NOW()
+          RETURNING *;`,
+          [
+            targetPaymentId,
+            params.orderId,
+            orderRow.customer_id || null,
+            method,
+            Number(orderRow.total_amount || 0),
+            resolvedRef,
+            params.environment || "sandbox",
+            cleanNotes ? `Reconciliation Note: ${cleanNotes}` : null,
+          ],
+        );
+      }
+
+      await client.query(
+        `UPDATE orders SET
+          payment_status = 'PAID',
+          transaction_reference = $1,
+          admin_notes = COALESCE(admin_notes, '') || $2,
+          updated_at = NOW()
+         WHERE id = $3;`,
+        [resolvedRef, `\n${noteText}`, params.orderId],
+      );
+
+      await recordCouponRedemptionTx(client, {
+        orderRow,
+        orderId: params.orderId,
+        customerId: orderRow.customer_id || paymentRow?.customer_id || null,
+      });
+
+      return {
+        success: true,
+        alreadyPaid: false,
+        previousStatus: prevStatus,
+        newStatus: "PAID",
+        paymentId: updatedPayRes.rows[0]?.id || targetPaymentId,
+        paymentRecord: mapPaymentRow(updatedPayRes.rows[0]),
+      };
+    }
+
+    if (params.action === "FLAG_UNRESOLVED" || params.action === "GATEWAY_FAILURE") {
+      if (orderPayStatus === "REFUNDED") {
+        return {
+          success: false,
+          alreadyPaid: false,
+          orderRefunded: true,
+          alreadyPaidConflict: true,
+          previousStatus: prevStatus,
+          newStatus: "REFUNDED",
+          paymentId: targetPaymentId,
+          error: "Cannot mark a REFUNDED order payment as unresolved/failed.",
+        };
+      }
+      if (orderPayStatus === "PAID" || paymentRow?.status === "PAID" || paidSibling) {
+        return {
+          success: false,
+          alreadyPaid: false,
+          alreadyPaidConflict: true,
+          previousStatus: prevStatus,
+          newStatus: "PAID",
+          paymentId: targetPaymentId,
+          error: "Cannot mark an already PAID payment as unresolved/failed.",
+        };
+      }
+
+      const errorText =
+        params.failureReason ||
+        (cleanNotes
+          ? `Reconciliation Note: ${cleanNotes}`
+          : "Flagged as FAILED during reconciliation.");
+
+      const savedFailure = await persistAttemptFailureTx(client, {
+        targetRow: paymentRow,
+        paymentId: targetPaymentId,
+        orderId: params.orderId,
+        orderRow,
+        isSynthetic: params.isSynthetic,
+        status: "FAILED",
+        errorDetails: errorText,
+        gatewayResponse: params.gatewayResponse,
+        environment: params.environment,
+      });
+
+      const nextOrderPayStatus = hasPendingSibling ? "PENDING" : "FAILED";
+      const adminNoteLine = cleanNotes ? `\nReconciliation Note: ${cleanNotes}` : "";
+      if (adminNoteLine) {
+        await appendOrderAdminNote(client, params.orderId, adminNoteLine, nextOrderPayStatus);
+      } else {
+        await client.query(
+          `UPDATE orders SET
+            payment_status = CASE WHEN payment_status IN ('PAID', 'REFUNDED') THEN payment_status ELSE $1 END,
+            updated_at = NOW()
+           WHERE id = $2;`,
+          [nextOrderPayStatus, params.orderId],
+        );
+      }
+
+      return {
+        success: true,
+        alreadyPaid: false,
+        previousStatus: prevStatus,
+        newStatus: "FAILED",
+        paymentId: targetPaymentId,
+        paymentRecord: savedFailure,
+      };
+    }
+
+    if (params.action === "RESET_PENDING") {
+      if (orderStatus === "CANCELLED") {
+        return {
+          success: false,
+          alreadyPaid: false,
+          orderCancelled: true,
+          previousStatus: prevStatus,
+          newStatus: prevStatus,
+          paymentId: targetPaymentId,
+          error: "Cannot reset a CANCELLED order back to PENDING.",
+        };
+      }
+      if (orderPayStatus === "REFUNDED") {
+        return {
+          success: false,
+          alreadyPaid: false,
+          orderRefunded: true,
+          alreadyPaidConflict: true,
+          previousStatus: prevStatus,
+          newStatus: "REFUNDED",
+          paymentId: targetPaymentId,
+          error: "Cannot reset a REFUNDED order back to PENDING.",
+        };
+      }
+      if (orderPayStatus === "PAID" || paymentRow?.status === "PAID" || paidSibling) {
+        return {
+          success: false,
+          alreadyPaid: false,
+          alreadyPaidConflict: true,
+          previousStatus: prevStatus,
+          newStatus: "PAID",
+          paymentId: targetPaymentId,
+          error: "Cannot reset an already PAID payment back to PENDING.",
+        };
+      }
+
+      let updatedPayRes;
+      if (paymentRow) {
+        updatedPayRes = await client.query<any>(
+          `UPDATE payments SET
+            status = 'PENDING',
+            transaction_ref = COALESCE($1, transaction_ref),
+            gateway_response = COALESCE($2, gateway_response),
+            error_details = COALESCE($3, error_details),
+            updated_at = NOW()
+           WHERE id = $4 AND status <> 'PAID'
+           RETURNING *;`,
+          [
+            params.transactionRef || null,
+            params.gatewayResponse ? JSON.stringify(params.gatewayResponse) : null,
+            cleanNotes ? `Reconciliation Note: ${cleanNotes}` : null,
+            targetPaymentId,
+          ],
+        );
+      } else {
+        const method = String(orderRow.payment_method || "CASHFREE");
+        const gatewayName = isOfflineSettlementMethod(method, null) ? "OFFLINE_COD" : "CASHFREE";
+        updatedPayRes = await client.query<any>(
+          `INSERT INTO payments (
+            id, order_id, customer_id, method, amount, status, transaction_ref, cf_payment_id, gateway_response,
+            currency, gateway_name, environment, error_details, created_at, updated_at
+          ) VALUES ($1, $2, $3, $4, $5, 'PENDING', $6, NULL, $7, 'INR', $8, $9, $10, NOW(), NOW())
+          ON CONFLICT (id) DO UPDATE SET
+            status = CASE WHEN payments.status = 'PAID' THEN payments.status ELSE 'PENDING' END,
+            error_details = COALESCE(EXCLUDED.error_details, payments.error_details),
+            updated_at = NOW()
+          RETURNING *;`,
+          [
+            targetPaymentId,
+            params.orderId,
+            orderRow.customer_id || null,
+            method,
+            Number(orderRow.total_amount || 0),
+            params.transactionRef || orderRow.transaction_reference || targetPaymentId,
+            params.gatewayResponse ? JSON.stringify(params.gatewayResponse) : null,
+            gatewayName,
+            params.environment || "sandbox",
+            cleanNotes ? `Reconciliation Note: ${cleanNotes}` : null,
+          ],
+        );
+      }
+
+      const resetNote = cleanNotes ? `\nReconciliation Note: ${cleanNotes}` : "";
+      if (resetNote) {
+        await appendOrderAdminNote(client, params.orderId, resetNote, "PENDING");
+      } else {
+        await client.query(
+          `UPDATE orders SET
+            payment_status = CASE WHEN payment_status IN ('PAID', 'REFUNDED') THEN payment_status ELSE 'PENDING' END,
+            updated_at = NOW()
+           WHERE id = $1;`,
+          [params.orderId],
+        );
+      }
+
+      return {
+        success: true,
+        alreadyPaid: false,
+        previousStatus: prevStatus,
+        newStatus: "PENDING",
+        paymentId: targetPaymentId,
+        paymentRecord: updatedPayRes.rows[0] ? mapPaymentRow(updatedPayRes.rows[0]) : undefined,
+      };
+    }
+
+    // NOOP_PENDING: reads authoritative locked status without mutating or downgrading
+    if (orderPayStatus === "REFUNDED") {
+      return {
+        success: true,
+        alreadyPaid: false,
+        orderRefunded: true,
+        previousStatus: prevStatus,
+        newStatus: "REFUNDED",
+        paymentId: targetPaymentId,
+        paymentRecord: paymentRow ? mapPaymentRow(paymentRow) : undefined,
+      };
+    }
+    if (orderPayStatus === "PAID" || paymentRow?.status === "PAID" || paidSibling) {
+      const canonicalPaidRow =
+        (paymentRow?.status === "PAID" ? paymentRow : null) || paidSibling || paymentRow;
+      return {
+        success: true,
+        alreadyPaid: true,
+        previousStatus: String(canonicalPaidRow?.status || orderPayStatus || "PAID"),
+        newStatus: "PAID",
+        paymentId: canonicalPaidRow?.id || targetPaymentId,
+        paymentRecord: canonicalPaidRow ? mapPaymentRow(canonicalPaidRow) : undefined,
+      };
+    }
+
+    return {
+      success: true,
+      alreadyPaid: false,
+      previousStatus: prevStatus,
+      newStatus: String(paymentRow?.status || orderRow.payment_status || "PENDING"),
+      paymentId: targetPaymentId,
+      paymentRecord: paymentRow ? mapPaymentRow(paymentRow) : undefined,
     };
   });
 }
@@ -612,9 +1474,7 @@ export interface AdminPaymentDetailItem {
  * Retrieves all payment records from PostgreSQL with linked orders,
  * customers, product items, and computed KPIs for the Admin Portal.
  */
-export async function listAdminPayments(
-  params: AdminPaymentFilterParams = {},
-): Promise<{
+export async function listAdminPayments(params: AdminPaymentFilterParams = {}): Promise<{
   success: boolean;
   count: number;
   payments: AdminPaymentDetailItem[];
@@ -875,11 +1735,17 @@ export async function listAdminPayments(
       orderId: r.order_id,
       orderNumber: r.order_number,
       orderStatus: r.order_status,
-      orderCreatedAt: r.order_created_at ? new Date(r.order_created_at).toISOString() : new Date().toISOString(),
+      orderCreatedAt: r.order_created_at
+        ? new Date(r.order_created_at).toISOString()
+        : new Date().toISOString(),
       paymentStatus: r.payment_status,
       paymentMethod: r.payment_method,
       paymentMethodType: r.payment_method_type,
-      gateway: r.gateway ? (String(r.gateway).toUpperCase() === "CASHFREE" ? "Cashfree" : r.gateway) : "Cashfree",
+      gateway: r.gateway
+        ? String(r.gateway).toUpperCase() === "CASHFREE"
+          ? "Cashfree"
+          : r.gateway
+        : "Cashfree",
       environment: isTest ? "sandbox" : "production",
       isTest,
       amount: Number(r.amount) || 0,
@@ -893,7 +1759,9 @@ export async function listAdminPayments(
       transactionRef: r.transaction_ref || null,
       bankReference: r.bank_reference || null,
       maskedPaymentDetail: r.masked_payment_detail || null,
-      paymentCompletionTime: r.payment_completion_time ? new Date(r.payment_completion_time).toISOString() : null,
+      paymentCompletionTime: r.payment_completion_time
+        ? new Date(r.payment_completion_time).toISOString()
+        : null,
       createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
       updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
       customer: {
@@ -1084,11 +1952,17 @@ export async function getAdminPaymentDetail(
     orderId: r.order_id,
     orderNumber: r.order_number,
     orderStatus: r.order_status,
-    orderCreatedAt: r.order_created_at ? new Date(r.order_created_at).toISOString() : new Date().toISOString(),
+    orderCreatedAt: r.order_created_at
+      ? new Date(r.order_created_at).toISOString()
+      : new Date().toISOString(),
     paymentStatus: r.payment_status,
     paymentMethod: r.payment_method,
     paymentMethodType: r.payment_method_type,
-    gateway: r.gateway ? (String(r.gateway).toUpperCase() === "CASHFREE" ? "Cashfree" : r.gateway) : "Cashfree",
+    gateway: r.gateway
+      ? String(r.gateway).toUpperCase() === "CASHFREE"
+        ? "Cashfree"
+        : r.gateway
+      : "Cashfree",
     environment: isTest ? "sandbox" : "production",
     isTest,
     amount: Number(r.amount) || 0,
@@ -1102,7 +1976,9 @@ export async function getAdminPaymentDetail(
     transactionRef: r.transaction_ref || null,
     bankReference: r.bank_reference || null,
     maskedPaymentDetail: r.masked_payment_detail || null,
-    paymentCompletionTime: r.payment_completion_time ? new Date(r.payment_completion_time).toISOString() : null,
+    paymentCompletionTime: r.payment_completion_time
+      ? new Date(r.payment_completion_time).toISOString()
+      : null,
     createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
     updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
     customer: {
@@ -1130,7 +2006,7 @@ export async function getAdminPaymentDetail(
        WHERE entity_id = $1 OR entity_id = $2
        ORDER BY timestamp DESC
        LIMIT 20;`,
-      [match.orderId, match.id]
+      [match.orderId, match.id],
     );
 
     match.auditHistory = (auditRes.rows || []).map((row) => ({

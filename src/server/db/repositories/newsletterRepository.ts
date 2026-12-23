@@ -18,17 +18,21 @@ function mapSubRow(r: any): StoredSubscriber {
     status: r.status || "SUBSCRIBED",
     source: r.source || "STOREFRONT_FOOTER",
     ipAddress: r.ip_address || undefined,
-    subscribedAt: r.subscribed_at ? new Date(r.subscribed_at).toISOString() : new Date().toISOString(),
+    subscribedAt: r.subscribed_at
+      ? new Date(r.subscribed_at).toISOString()
+      : new Date().toISOString(),
     unsubscribedAt: r.unsubscribed_at ? new Date(r.unsubscribed_at).toISOString() : undefined,
   };
 }
 
-export async function listSubscribers(params: {
-  search?: string | undefined;
-  status?: string | undefined;
-  page?: number | undefined;
-  limit?: number | undefined;
-} = {}): Promise<{ subscribers: StoredSubscriber[]; total: number }> {
+export async function listSubscribers(
+  params: {
+    search?: string | undefined;
+    status?: string | undefined;
+    page?: number | undefined;
+    limit?: number | undefined;
+  } = {},
+): Promise<{ subscribers: StoredSubscriber[]; total: number }> {
   let where = "WHERE 1=1";
   const values: any[] = [];
 
@@ -42,11 +46,15 @@ export async function listSubscribers(params: {
     where += ` AND status = $${values.length}`;
   }
 
-  const countRes = await query<{ count: string }>(`SELECT COUNT(*) AS count FROM newsletter_subscribers ${where};`, values);
+  const countRes = await query<{ count: string }>(
+    `SELECT COUNT(*) AS count FROM newsletter_subscribers ${where};`,
+    values,
+  );
   const total = parseInt(countRes.rows[0]?.count || "0", 10);
 
   const rawLimit = Number(params.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.trunc(rawLimit)) : 50;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(500, Math.trunc(rawLimit)) : 50;
   const rawPage = Number(params.page);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.trunc(rawPage) : 1;
   const offset = (page - 1) * limit;
@@ -60,13 +68,20 @@ export async function listSubscribers(params: {
   return { subscribers: res.rows.map(mapSubRow), total };
 }
 
-export async function subscribeEmail(email: string, source: string = "STOREFRONT_FOOTER", ipAddress?: string): Promise<{ success: boolean; subscriber: StoredSubscriber; isNew: boolean }> {
+export async function subscribeEmail(
+  email: string,
+  source: string = "STOREFRONT_FOOTER",
+  ipAddress?: string,
+): Promise<{ success: boolean; subscriber: StoredSubscriber; isNew: boolean }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error("Invalid email address.");
   }
 
-  const existingRes = await query<any>("SELECT * FROM newsletter_subscribers WHERE LOWER(email) = $1 LIMIT 1;", [cleanEmail]);
+  const existingRes = await query<any>(
+    "SELECT * FROM newsletter_subscribers WHERE LOWER(email) = $1 LIMIT 1;",
+    [cleanEmail],
+  );
   if (existingRes.rowCount && existingRes.rowCount > 0) {
     const existing = existingRes.rows[0];
     if (existing.status !== "SUBSCRIBED") {

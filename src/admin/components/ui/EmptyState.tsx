@@ -42,14 +42,8 @@ export function EmptyState({
       >
         {icon || <Package className="h-5 w-5" />}
       </div>
-      <h3 className="font-display text-base font-semibold text-foreground">
-        {title}
-      </h3>
-      {description && (
-        <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          {description}
-        </p>
-      )}
+      <h3 className="font-display text-base font-semibold text-foreground">{title}</h3>
+      {description && <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>}
       {(onClearFilters || action) && (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           {onClearFilters && (

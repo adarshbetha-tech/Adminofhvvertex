@@ -29,7 +29,10 @@ export function isIPv4Address(ip: string): boolean {
  * Resolves a hostname via Cloudflare DNS-over-HTTPS (DoH).
  * Supported natively across all JavaScript runtimes (workerd, Node, edge).
  */
-export async function resolveViaCloudflareDoH(hostname: string, timeoutMs = 2500): Promise<string | null> {
+export async function resolveViaCloudflareDoH(
+  hostname: string,
+  timeoutMs = 2500,
+): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -60,7 +63,10 @@ export async function resolveViaCloudflareDoH(hostname: string, timeoutMs = 2500
 /**
  * Resolves a hostname via Google DNS-over-HTTPS (DoH).
  */
-export async function resolveViaGoogleDoH(hostname: string, timeoutMs = 2500): Promise<string | null> {
+export async function resolveViaGoogleDoH(
+  hostname: string,
+  timeoutMs = 2500,
+): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -91,7 +97,10 @@ export async function resolveViaGoogleDoH(hostname: string, timeoutMs = 2500): P
 /**
  * Resolves a hostname via Node.js system DNS (dns.lookup with family: 4).
  */
-export async function resolveViaSystemDns(hostname: string, timeoutMs = 2000): Promise<string | null> {
+export async function resolveViaSystemDns(
+  hostname: string,
+  timeoutMs = 2000,
+): Promise<string | null> {
   if (typeof dns === "undefined" || typeof dns.lookup !== "function") {
     return null;
   }
