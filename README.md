@@ -41,13 +41,13 @@ Admin/
 
 Create `Admin/.env` locally (never commit `.env`) with values for these variable names:
 
-| Group | Variable Names |
-| :--- | :--- |
-| **App & Origin** | `SITE_URL`, `VITE_STORE_URL`, `ALLOWED_ORIGINS`, `TRUST_PROXY` |
-| **Shared PostgreSQL** | `DATABASE_PROVIDER`, `SUPABASE_DATABASE_URL`, `LOCAL_DATABASE_URL`, `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `DATABASE_URL` |
-| **Email / 2FA OTP** | `EMAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FORCE_IPV4`, `SMTP_PREFER_IPV6`, `SMTP_CONNECTION_TIMEOUT_MS`, `SMTP_GREETING_TIMEOUT_MS`, `SMTP_SOCKET_TIMEOUT_MS`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `RESEND_API_KEY`, `RESEND_FROM`, `EMAIL_FROM` |
-| **Cashfree (Refunds Only)** | `CASHFREE_ENV`, `CASHFREE_SANDBOX_CLIENT_ID`, `CASHFREE_SANDBOX_CLIENT_SECRET`, `CASHFREE_PROD_CLIENT_ID`, `CASHFREE_PROD_CLIENT_SECRET`, `CASHFREE_API_VERSION` |
-| **Admin Provisioning** | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE` |
+| Group                       | Variable Names                                                                                                                                                                                                                                                             |
+| :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **App & Origin**            | `SITE_URL`, `VITE_STORE_URL`, `ALLOWED_ORIGINS`, `TRUST_PROXY`                                                                                                                                                                                                             |
+| **Shared PostgreSQL**       | `DATABASE_PROVIDER`, `SUPABASE_DATABASE_URL`, `LOCAL_DATABASE_URL`, `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `DATABASE_URL`                                                                                                                               |
+| **Email / 2FA OTP**         | `EMAIL_PROVIDER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FORCE_IPV4`, `SMTP_PREFER_IPV6`, `SMTP_CONNECTION_TIMEOUT_MS`, `SMTP_GREETING_TIMEOUT_MS`, `SMTP_SOCKET_TIMEOUT_MS`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `RESEND_API_KEY`, `RESEND_FROM`, `EMAIL_FROM` |
+| **Cashfree (Refunds Only)** | `CASHFREE_ENV`, `CASHFREE_SANDBOX_CLIENT_ID`, `CASHFREE_SANDBOX_CLIENT_SECRET`, `CASHFREE_PROD_CLIENT_ID`, `CASHFREE_PROD_CLIENT_SECRET`, `CASHFREE_API_VERSION`                                                                                                           |
+| **Admin Provisioning**      | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_PHONE`                                                                                                                                                                                                                             |
 
 Note: Admin intentionally omits `CASHFREE_WEBHOOK_SECRET` / checkout webhook variables because checkout and webhooks run exclusively in the Store app.
 

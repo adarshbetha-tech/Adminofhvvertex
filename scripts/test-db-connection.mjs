@@ -23,7 +23,10 @@ function loadEnv() {
         if (trimmed && !trimmed.startsWith("#") && trimmed.includes("=")) {
           const idx = trimmed.indexOf("=");
           const key = trimmed.slice(0, idx).trim();
-          const val = trimmed.slice(idx + 1).trim().replace(/^["']|["']$/g, "");
+          const val = trimmed
+            .slice(idx + 1)
+            .trim()
+            .replace(/^["']|["']$/g, "");
           if (!process.env[key]) {
             process.env[key] = val;
           }
@@ -77,7 +80,10 @@ function resolveConfig(provider) {
         user: parsed.username ? decodeURIComponent(parsed.username) : "postgres",
         hasPassword: Boolean(parsed.password),
         ssl,
-        isPooler: parsed.port === "6543" || parsed.searchParams.has("pgbouncer") || parsed.hostname.includes("pooler"),
+        isPooler:
+          parsed.port === "6543" ||
+          parsed.searchParams.has("pgbouncer") ||
+          parsed.hostname.includes("pooler"),
       };
     } catch (err) {
       return {
@@ -152,8 +158,12 @@ async function testSingleProvider(provider) {
   console.log(`Port:     ${cfg.port}`);
   console.log(`Database: ${cfg.database}`);
   console.log(`User:     ${cfg.user}`);
-  console.log(`Password: ${cfg.hasPassword ? "[Configured - Protected]" : "[Not provided in connection URL]"}`);
-  console.log(`SSL:      ${cfg.ssl ? "Enabled (Required for Cloud/Supabase)" : "Disabled (Standard for Local)"}`);
+  console.log(
+    `Password: ${cfg.hasPassword ? "[Configured - Protected]" : "[Not provided in connection URL]"}`,
+  );
+  console.log(
+    `SSL:      ${cfg.ssl ? "Enabled (Required for Cloud/Supabase)" : "Disabled (Standard for Local)"}`,
+  );
   if (cfg.isPooler) {
     console.log(`Mode:     Supabase Connection Pooler (PgBouncer/Supavisor IPv4)`);
   }
@@ -180,7 +190,9 @@ async function testSingleProvider(provider) {
   if (tcpPassed) {
     console.log(`[1/3] TCP connectivity check PASSED.`);
   } else {
-    console.log(`[1/3] TCP check skipped/timed out (Cloud host may block raw TCP probes; proceeding to SQL pool test)...`);
+    console.log(
+      `[1/3] TCP check skipped/timed out (Cloud host may block raw TCP probes; proceeding to SQL pool test)...`,
+    );
   }
 
   // Pool connection and SQL query
@@ -233,7 +245,9 @@ async function testSingleProvider(provider) {
     if (tables.length > 0) {
       console.log(`      Tables: ${tables.join(", ")}`);
     } else {
-      console.log(`      (No tables found yet. Run migrations to initialize schema: npm run db:migrate -- --provider=${provider})`);
+      console.log(
+        `      (No tables found yet. Run migrations to initialize schema: npm run db:migrate -- --provider=${provider})`,
+      );
     }
 
     let appliedMigrations = 0;

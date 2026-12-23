@@ -8,10 +8,11 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["./src/test/setup.ts", "./src/test/setup.local-db-guard.ts"],
     include: LIVE_DB_INTEGRATION_TEST_FILES,
     env: {
       RUN_LIVE_DB_TESTS: "true",
+      DATABASE_PROVIDER: "local",
     },
     testTimeout: 120000,
     hookTimeout: 120000,

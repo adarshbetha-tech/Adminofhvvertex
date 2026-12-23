@@ -164,7 +164,9 @@ async function main() {
 
     await client.query("COMMIT");
     const statusText = action === "created" ? "Admin created" : "Admin updated";
-    console.log(`${statusText} for ${maskEmail(adminEmail)} (sessions deleted: ${deletedSessions})`);
+    console.log(
+      `${statusText} for ${maskEmail(adminEmail)} (sessions deleted: ${deletedSessions})`,
+    );
   } catch (err) {
     if (!isDryRun) {
       await client.query("ROLLBACK").catch(() => {});

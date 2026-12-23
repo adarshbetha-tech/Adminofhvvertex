@@ -38,7 +38,10 @@ try {
       if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
       const eqIdx = trimmed.indexOf("=");
       const key = trimmed.slice(0, eqIdx).trim();
-      const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
+      const val = trimmed
+        .slice(eqIdx + 1)
+        .trim()
+        .replace(/^["']|["']$/g, "");
       if (process.env[key] === undefined) {
         process.env[key] = val;
       }
@@ -68,7 +71,9 @@ const connectionString =
     : process.env.LOCAL_DATABASE_URL || process.env.DATABASE_URL || "";
 
 if (!connectionString) {
-  console.error("ERROR: Database connection string is not configured (SUPABASE_DATABASE_URL / DATABASE_URL).");
+  console.error(
+    "ERROR: Database connection string is not configured (SUPABASE_DATABASE_URL / DATABASE_URL).",
+  );
   process.exit(1);
 }
 
@@ -339,12 +344,7 @@ async function run() {
     `);
     const existingSet = new Set(tblRes.rows.map((r) => r.tablename));
 
-    const knownSet = new Set([
-      ...KEEP_TABLES,
-      ...RESET_DELETE_ORDER,
-      "coupons",
-      "inventory",
-    ]);
+    const knownSet = new Set([...KEEP_TABLES, ...RESET_DELETE_ORDER, "coupons", "inventory"]);
     const unknownTables = [...existingSet].filter((t) => !knownSet.has(t));
     if (unknownTables.length > 0) {
       console.error(`ERROR: Unclassified database tables detected: ${unknownTables.join(", ")}`);
@@ -399,7 +399,9 @@ async function run() {
         if (!existingSet.has(table)) continue;
         const backupName = `reset_backup_${ts}_${table}`;
         await client.query(`CREATE TABLE "${backupName}" AS SELECT * FROM "${table}";`);
-        const { rows: cnt } = await client.query(`SELECT COUNT(*)::int AS cnt FROM "${backupName}";`);
+        const { rows: cnt } = await client.query(
+          `SELECT COUNT(*)::int AS cnt FROM "${backupName}";`,
+        );
         backedUp.push({ table, backupName, rows: cnt[0].cnt });
       }
 
@@ -429,7 +431,11 @@ async function run() {
         const cRes = await client.query(
           `UPDATE "coupons" SET times_used = 0, updated_at = NOW() WHERE times_used <> 0;`,
         );
-        results.push({ table: "coupons.times_used", affected: cRes.rowCount ?? 0, action: "RESET_TO_0" });
+        results.push({
+          table: "coupons.times_used",
+          affected: cRes.rowCount ?? 0,
+          action: "RESET_TO_0",
+        });
       }
       if (existingSet.has("inventory")) {
         const iRes = await client.query(
@@ -447,7 +453,9 @@ async function run() {
         `SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' AND sequencename <> 'schema_migrations_id_seq';`,
       );
       for (const s of seqRes.rows) {
-        await client.query(`SELECT setval(pg_get_serial_sequence('public', $1), 1, false);`, [s.sequencename]).catch(() => {});
+        await client
+          .query(`SELECT setval(pg_get_serial_sequence('public', $1), 1, false);`, [s.sequencename])
+          .catch(() => {});
       }
 
       await client.query("COMMIT");
@@ -457,7 +465,9 @@ async function run() {
       for (const r of results) {
         console.log(`  ${padCol(r.table, 30)} ${padCol(r.action, 12)} ${r.affected} rows`);
       }
-      console.log(`\nTo undo this reset, run:\n  node scripts/reset-business-data.mjs --restore ${ts}\n`);
+      console.log(
+        `\nTo undo this reset, run:\n  node scripts/reset-business-data.mjs --restore ${ts}\n`,
+      );
       return;
     }
 

@@ -32,8 +32,7 @@ const mode = args.includes("--apply")
   : args.includes("--restore")
     ? "restore"
     : "dry-run";
-const restoreTableArg =
-  mode === "restore" ? args[args.indexOf("--restore") + 1] : null;
+const restoreTableArg = mode === "restore" ? args[args.indexOf("--restore") + 1] : null;
 
 // ── Safety check for --apply ─────────────────────────────────────────────────
 if (mode === "apply") {
@@ -70,21 +69,17 @@ async function main() {
     // ── DRY-RUN ──────────────────────────────────────────────────────────────
     if (mode === "dry-run") {
       const pCount = await client.query(
-        "SELECT COUNT(*)::int AS not_one FROM products WHERE price <> 1;"
+        "SELECT COUNT(*)::int AS not_one FROM products WHERE price <> 1;",
       );
       const vCount = await client.query(
-        "SELECT COUNT(*)::int AS not_one FROM product_variants WHERE price <> 1;"
+        "SELECT COUNT(*)::int AS not_one FROM product_variants WHERE price <> 1;",
       );
 
       console.log("\n" + sep("═"));
       console.log("  DRY-RUN: set-test-prices.mjs (no writes performed)");
       console.log(sep("═"));
-      console.log(
-        `  products        with price ≠ ₹1.00 : ${pCount.rows[0].not_one}`
-      );
-      console.log(
-        `  product_variants with price ≠ ₹1.00 : ${vCount.rows[0].not_one}`
-      );
+      console.log(`  products        with price ≠ ₹1.00 : ${pCount.rows[0].not_one}`);
+      console.log(`  product_variants with price ≠ ₹1.00 : ${vCount.rows[0].not_one}`);
       console.log(sep());
 
       // List products not at 1.00
@@ -99,7 +94,9 @@ async function main() {
         console.log("\n  Products with price ≠ ₹1.00:");
         console.log(
           "  " +
-            ["Slug".padEnd(42), "Status".padEnd(12), "Current Price".padEnd(14), "New Price"].join(" │ ")
+            ["Slug".padEnd(42), "Status".padEnd(12), "Current Price".padEnd(14), "New Price"].join(
+              " │ ",
+            ),
         );
         console.log("  " + sep("-", 68));
         for (const r of pRows.rows) {
@@ -110,7 +107,7 @@ async function main() {
                 String(r.status).padEnd(12),
                 String(r.price).padEnd(14),
                 "1.00",
-              ].join(" │ ")
+              ].join(" │ "),
           );
         }
       } else {
@@ -131,7 +128,13 @@ async function main() {
         console.log("\n  Variants with price ≠ ₹1.00:");
         console.log(
           "  " +
-            ["SKU".padEnd(28), "Product Slug".padEnd(32), "Status".padEnd(12), "Current Price".padEnd(14), "New Price"].join(" │ ")
+            [
+              "SKU".padEnd(28),
+              "Product Slug".padEnd(32),
+              "Status".padEnd(12),
+              "Current Price".padEnd(14),
+              "New Price",
+            ].join(" │ "),
         );
         console.log("  " + sep("-", 86));
         for (const r of vRows.rows) {
@@ -143,7 +146,7 @@ async function main() {
                 String(r.status ?? "").padEnd(12),
                 String(r.price).padEnd(14),
                 "1.00",
-              ].join(" │ ")
+              ].join(" │ "),
           );
         }
       } else {
@@ -151,18 +154,12 @@ async function main() {
       }
 
       console.log("\n" + sep("═"));
-      console.log(
-        "  mrp and pack_price columns are NOT listed — they are never modified."
-      );
-      console.log(
-        "  To apply changes: node scripts/set-test-prices.mjs --apply"
-      );
-      console.log(
-        "  Requires NODE_ENV and CASHFREE_ENV to be non-production."
-      );
+      console.log("  mrp and pack_price columns are NOT listed — they are never modified.");
+      console.log("  To apply changes: node scripts/set-test-prices.mjs --apply");
+      console.log("  Requires NODE_ENV and CASHFREE_ENV to be non-production.");
       console.log(sep("═") + "\n");
 
-    // ── APPLY ─────────────────────────────────────────────────────────────────
+      // ── APPLY ─────────────────────────────────────────────────────────────────
     } else if (mode === "apply") {
       const ts = new Date()
         .toISOString()
@@ -228,9 +225,7 @@ async function main() {
 
         await client.query("COMMIT");
         console.log("  ✓ Transaction committed successfully.");
-        console.log(
-          "  mrp and pack_price columns are UNCHANGED — historical orders untouched."
-        );
+        console.log("  mrp and pack_price columns are UNCHANGED — historical orders untouched.");
         console.log(`\n  To restore: node scripts/set-test-prices.mjs --restore ${backupTable}`);
         console.log(sep("═") + "\n");
       } catch (err) {
@@ -239,25 +234,22 @@ async function main() {
         throw err;
       }
 
-    // ── RESTORE ───────────────────────────────────────────────────────────────
+      // ── RESTORE ───────────────────────────────────────────────────────────────
     } else if (mode === "restore") {
       if (!restoreTableArg) {
         console.error(
           "ERROR: --restore requires a backup table name argument.\n" +
-            "  Usage: node scripts/set-test-prices.mjs --restore price_backup_<timestamp>"
+            "  Usage: node scripts/set-test-prices.mjs --restore price_backup_<timestamp>",
         );
         process.exit(1);
       }
 
       // Validate table exists (safe against SQL injection via to_regclass)
-      const tableCheck = await client.query(
-        "SELECT to_regclass($1::text) AS tbl;",
-        [restoreTableArg]
-      );
+      const tableCheck = await client.query("SELECT to_regclass($1::text) AS tbl;", [
+        restoreTableArg,
+      ]);
       if (!tableCheck.rows[0]?.tbl) {
-        console.error(
-          `ERROR: Backup table '${restoreTableArg}' does not exist in the database.`
-        );
+        console.error(`ERROR: Backup table '${restoreTableArg}' does not exist in the database.`);
         process.exit(1);
       }
 
@@ -285,11 +277,9 @@ async function main() {
 
         await client.query("COMMIT");
         console.log(
-          `  ✓ Restored ${pRes.rowCount} product(s) and ${vRes.rowCount} variant(s) from ${restoreTableArg}.`
+          `  ✓ Restored ${pRes.rowCount} product(s) and ${vRes.rowCount} variant(s) from ${restoreTableArg}.`,
         );
-        console.log(
-          "  mrp and pack_price columns are UNCHANGED."
-        );
+        console.log("  mrp and pack_price columns are UNCHANGED.");
         console.log(sep("═") + "\n");
       } catch (err) {
         await client.query("ROLLBACK");
