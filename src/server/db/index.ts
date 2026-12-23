@@ -9,6 +9,7 @@ import {
   type DbConfig,
 } from "./config";
 import { resolveDatabaseHost } from "./dnsResolver";
+import { assertIsolatedLocalPostgresForDbTests } from "./testDbGuard";
 
 export {
   ADMIN_QUERY_TIMEOUT_MS,
@@ -95,6 +96,7 @@ export function isRetryableSqlState(err: any): boolean {
  * Re-configures the active PostgreSQL pool with a resolved direct IP to bypass DNS stalls.
  */
 export function switchPoolToIp(targetProvider: DatabaseProvider, ip: string): Pool {
+  assertLiveDbPoolTargetAllowed(targetProvider);
   if (poolInstance) {
     poolInstance.end().catch(() => {});
     poolInstance = null;
@@ -113,6 +115,7 @@ export function switchPoolToIp(targetProvider: DatabaseProvider, ip: string): Po
  */
 export function getPool(explicitProvider?: DatabaseProvider, overrideHost?: string): Pool {
   const targetProvider: DatabaseProvider = explicitProvider || getDatabaseProvider();
+  assertLiveDbPoolTargetAllowed(targetProvider);
 
   if (poolInstance && activePoolProvider === targetProvider && !overrideHost) {
     return poolInstance;
@@ -156,13 +159,32 @@ export interface QueryExecutionOptions {
  * with automatic recovery for DNS resolution errors (switching to resolved IP)
  * and single-retry for transient connection reset errors.
  */
-function assertLiveSupabaseQueryAllowedInTests(): void {
-  if (
-    typeof process !== "undefined" &&
-    process.env["VITEST"] === "true" &&
-    process.env["ALLOW_SUPABASE_LIVE_TESTS"] !== "true" &&
-    getDatabaseProvider() === "supabase"
-  ) {
+function assertLiveDbPoolTargetAllowed(explicitProvider?: DatabaseProvider): void {
+  if (typeof process === "undefined" || process.env["VITEST"] !== "true") {
+    return;
+  }
+  if (process.env["RUN_LIVE_DB_TESTS"] !== "true") {
+    return;
+  }
+  const targetProvider = explicitProvider || getDatabaseProvider();
+  if (targetProvider !== "local") {
+    throw new Error(
+      `[DB Test Safety Guard] Refusing to run live DB tests against provider="${targetProvider}". Set DATABASE_PROVIDER=local with a dedicated local PostgreSQL instance.`,
+    );
+  }
+  assertIsolatedLocalPostgresForDbTests();
+}
+
+function assertLiveSupabaseQueryAllowedInTests(explicitProvider?: DatabaseProvider): void {
+  if (typeof process === "undefined" || process.env["VITEST"] !== "true") {
+    return;
+  }
+  const targetProvider = explicitProvider || getDatabaseProvider();
+  if (process.env["RUN_LIVE_DB_TESTS"] === "true") {
+    assertLiveDbPoolTargetAllowed(targetProvider);
+    return;
+  }
+  if (process.env["ALLOW_SUPABASE_LIVE_TESTS"] !== "true" && targetProvider === "supabase") {
     throw new Error(
       "[Vitest Guard] Blocked live query against production Supabase during Vitest execution. Use DATABASE_PROVIDER=local with an isolated local PostgreSQL instance.",
     );
@@ -383,6 +405,7 @@ export interface ConnectionTestResult {
 export async function testConnection(
   explicitProvider?: DatabaseProvider,
 ): Promise<ConnectionTestResult> {
+  assertLiveDbPoolTargetAllowed(explicitProvider);
   let targetProvider: DatabaseProvider = "local";
   let cfg: DbConfig | null = null;
 
