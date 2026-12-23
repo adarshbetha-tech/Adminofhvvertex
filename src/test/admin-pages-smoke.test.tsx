@@ -57,10 +57,7 @@ const ALL_PAGES: Array<{ name: string; renderPage: () => React.ReactNode }> = [
   {
     name: "Settings",
     renderPage: () => (
-      <Settings
-        healthStatus={{ status: "UP" }}
-        currentAdminUser={TEST_ADMIN_USER}
-      />
+      <Settings healthStatus={{ status: "UP" }} currentAdminUser={TEST_ADMIN_USER} />
     ),
   },
   { name: "AuditLogs", renderPage: () => <AuditLogs /> },
@@ -80,30 +77,31 @@ describe("HV VERTEX — Admin Pages Smoke Test (Light & Dark Themes)", () => {
       } as any;
     }
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          success: true,
-          status: "UP",
-          products: [],
-          categories: [],
-          orders: [],
-          customers: [],
-          payments: [],
-          quotes: [],
-          coupons: [],
-          redemptions: [],
-          replacements: [],
-          reviews: [],
-          messages: [],
-          subscriptions: [],
-          logs: [],
-          metrics: {},
-          stats: { payments: { successful: 0, pending: 0, failed: 0, refunded: 0 } },
-          pagination: { page: 1, limit: 10, totalItems: 0, totalPages: 1 },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            status: "UP",
+            products: [],
+            categories: [],
+            orders: [],
+            customers: [],
+            payments: [],
+            quotes: [],
+            coupons: [],
+            redemptions: [],
+            replacements: [],
+            reviews: [],
+            messages: [],
+            subscriptions: [],
+            logs: [],
+            metrics: {},
+            stats: { payments: { successful: 0, pending: 0, failed: 0, refunded: 0 } },
+            pagination: { page: 1, limit: 10, totalItems: 0, totalPages: 1 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
     );
   });
 

@@ -91,12 +91,14 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
     const { adminUser, sessions } = await mockAdminSession(currentToken, "sess_current_admin");
 
     let persistedPasswordHash = "";
-    const querySpy = vi.spyOn(dbModule, "query").mockImplementation(async (sql: string, params?: any[]) => {
-      if (sql.includes("UPDATE users SET password_hash")) {
-        persistedPasswordHash = String(params?.[0] || "");
-      }
-      return { rows: [], rowCount: 1 } as any;
-    });
+    const querySpy = vi
+      .spyOn(dbModule, "query")
+      .mockImplementation(async (sql: string, params?: any[]) => {
+        if (sql.includes("UPDATE users SET password_hash")) {
+          persistedPasswordHash = String(params?.[0] || "");
+        }
+        return { rows: [], rowCount: 1 } as any;
+      });
 
     const revokeOtherSpy = vi
       .spyOn(sessionRepo, "deleteOtherUserSessions")
@@ -124,6 +126,7 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Origin: "https://admin.hvvertex.in",
           Cookie: `vertex_admin_session_token=${currentToken}`,
         },
         body: JSON.stringify({
@@ -166,7 +169,9 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
     const currentToken = "live_admin_wrong_curr";
     await mockAdminSession(currentToken);
 
-    const querySpy = vi.spyOn(dbModule, "query").mockResolvedValue({ rows: [], rowCount: 0 } as any);
+    const querySpy = vi
+      .spyOn(dbModule, "query")
+      .mockResolvedValue({ rows: [], rowCount: 0 } as any);
     const revokeSpy = vi.spyOn(sessionRepo, "deleteOtherUserSessions").mockResolvedValue(undefined);
     const auditSpy = vi.spyOn(auditLogRepo, "recordAuditLog").mockResolvedValue(undefined as any);
 
@@ -175,6 +180,7 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Origin: "https://admin.hvvertex.in",
           Cookie: `vertex_admin_session_token=${currentToken}`,
         },
         body: JSON.stringify({
@@ -197,13 +203,16 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
   it("3. Weak new password is rejected with 400", async () => {
     const currentToken = "live_admin_weak_pw";
     await mockAdminSession(currentToken);
-    const querySpy = vi.spyOn(dbModule, "query").mockResolvedValue({ rows: [], rowCount: 0 } as any);
+    const querySpy = vi
+      .spyOn(dbModule, "query")
+      .mockResolvedValue({ rows: [], rowCount: 0 } as any);
 
     const resp = await handleFetchApi(
       new Request("https://admin.hvvertex.in/api/auth/change-password", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Origin: "https://admin.hvvertex.in",
           Cookie: `vertex_admin_session_token=${currentToken}`,
         },
         body: JSON.stringify({
@@ -217,20 +226,23 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
     expect(resp?.status).toBe(400);
     const data = await resp?.json();
     expect(data.success).toBe(false);
-    expect(data.error).toMatch(/at least 6 characters/i);
+    expect(data.error).toMatch(/at least 8 characters/i);
     expect(querySpy).not.toHaveBeenCalled();
   });
 
   it("4. Password confirmation mismatch is rejected with 400", async () => {
     const currentToken = "live_admin_mismatch";
     await mockAdminSession(currentToken);
-    const querySpy = vi.spyOn(dbModule, "query").mockResolvedValue({ rows: [], rowCount: 0 } as any);
+    const querySpy = vi
+      .spyOn(dbModule, "query")
+      .mockResolvedValue({ rows: [], rowCount: 0 } as any);
 
     const resp = await handleFetchApi(
       new Request("https://admin.hvvertex.in/api/auth/change-password", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Origin: "https://admin.hvvertex.in",
           Cookie: `vertex_admin_session_token=${currentToken}`,
         },
         body: JSON.stringify({
@@ -293,6 +305,7 @@ describe("Phase 2.2: Admin Change-Password & Hardened Password Reset", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Origin: "https://admin.hvvertex.in",
           Cookie: `vertex_admin_session_token=${custToken}`,
         },
         body: JSON.stringify({

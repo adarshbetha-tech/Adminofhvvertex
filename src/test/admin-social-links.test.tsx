@@ -78,9 +78,13 @@ describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
 
   it("accepts empty values and valid https LinkedIn/Instagram URLs and rejects invalid ones", () => {
     expect(validateSocialUrl("", "linkedin")).toEqual({ valid: true, value: "" });
-    expect(validateSocialUrl("https://www.linkedin.com/company/hv-vertex", "linkedin").valid).toBe(true);
+    expect(validateSocialUrl("https://www.linkedin.com/company/hv-vertex", "linkedin").valid).toBe(
+      true,
+    );
     expect(validateSocialUrl("https://www.instagram.com/hvvertex", "instagram").valid).toBe(true);
-    expect(validateSocialUrl("http://www.linkedin.com/company/hv-vertex", "linkedin").valid).toBe(false);
+    expect(validateSocialUrl("http://www.linkedin.com/company/hv-vertex", "linkedin").valid).toBe(
+      false,
+    );
     expect(validateSocialUrl("javascript:alert(1)", "instagram").valid).toBe(false);
     expect(validateSocialUrl("https://evil.com/hvvertex", "instagram").valid).toBe(false);
   });
@@ -115,7 +119,9 @@ describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
       new Request("http://localhost:3001/api/admin/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ store_info: { linkedinUrl: "https://www.linkedin.com/company/hv-vertex" } }),
+        body: JSON.stringify({
+          store_info: { linkedinUrl: "https://www.linkedin.com/company/hv-vertex" },
+        }),
       }),
     );
     expect(nonAdminRes!.status).toBe(403);
@@ -135,7 +141,8 @@ describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
     let putPayload: any = null;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       const method = (init?.method || "GET").toUpperCase();
       if (url.includes("/api/admin/settings") && method === "GET") {
         return new Response(
@@ -175,7 +182,9 @@ describe("HV VERTEX Admin — Store Social Media Links & Settings API", () => {
     });
     expect(putPayload).toBeNull();
 
-    fireEvent.change(linkedinInput, { target: { value: "https://www.linkedin.com/company/hv-vertex" } });
+    fireEvent.change(linkedinInput, {
+      target: { value: "https://www.linkedin.com/company/hv-vertex" },
+    });
     fireEvent.change(instagramInput, { target: { value: "https://www.instagram.com/hvvertex" } });
     await act(async () => {
       fireEvent.click(saveBtn);

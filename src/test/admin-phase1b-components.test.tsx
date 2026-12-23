@@ -190,8 +190,19 @@ describe("HV VERTEX — Admin Phase 1B Shared Components", () => {
       render(
         <div>
           <PageHeader title="Orders" description="Manage customer orders." />
-          <StatCard label="Revenue" value="₹1,200" change="+12%" changeTone="positive" sparkline={[10, 20, 15, 30]} />
-          <FilterBar searchValue="test" onSearchChange={onSearch} hasActiveFilters onClearFilters={onClear} />
+          <StatCard
+            label="Revenue"
+            value="₹1,200"
+            change="+12%"
+            changeTone="positive"
+            sparkline={[10, 20, 15, 30]}
+          />
+          <FilterBar
+            searchValue="test"
+            onSearchChange={onSearch}
+            hasActiveFilters
+            onClearFilters={onClear}
+          />
         </div>,
       );
 
@@ -234,7 +245,11 @@ describe("HV VERTEX — Admin Phase 1B Shared Components", () => {
           searchTestId="custom-search-input"
           hasActiveFilters={true}
           onClearFilters={onClearFilters}
-          filters={<select aria-label="Status filter"><option value="all">All</option></select>}
+          filters={
+            <select aria-label="Status filter">
+              <option value="all">All</option>
+            </select>
+          }
           actions={<button type="button">Export</button>}
         />,
       );

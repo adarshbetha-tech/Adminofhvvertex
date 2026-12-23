@@ -76,19 +76,27 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
       );
       localStorage.setItem("vx-admin-store-version", "4");
 
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-        new Response(JSON.stringify({ success: false, error: "Database connection unavailable" }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }),
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({ success: false, error: "Database connection unavailable" }),
+            {
+              status: 500,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
       );
 
       await expect(adminApi.getSystemHealth()).rejects.toThrow(/HTTP 500|Database connection/);
       await expect(adminApi.getAdminDashboardStats()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminProducts()).rejects.toThrow(/Database connection/);
-      await expect(adminApi.getAdminProductDetails("prod-1")).rejects.toThrow(/Database connection/);
+      await expect(adminApi.getAdminProductDetails("prod-1")).rejects.toThrow(
+        /Database connection/,
+      );
       await expect(adminApi.getAdminCategories()).rejects.toThrow(/Database connection/);
-      await expect(adminApi.getAdminCategoryDetails("fasteners")).rejects.toThrow(/Database connection/);
+      await expect(adminApi.getAdminCategoryDetails("fasteners")).rejects.toThrow(
+        /Database connection/,
+      );
       await expect(adminApi.getAdminOrders()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminOrderById("ord-1")).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminPayments()).rejects.toThrow(/Database connection/);
@@ -99,13 +107,19 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
       await expect(adminApi.getAdminQuoteMetrics()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminQuoteHistory("q-1")).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminQuoteAttachments()).rejects.toThrow(/Database connection/);
-      await expect(adminApi.getAdminQuoteAttachmentById("att-1")).rejects.toThrow(/Database connection/);
+      await expect(adminApi.getAdminQuoteAttachmentById("att-1")).rejects.toThrow(
+        /Database connection/,
+      );
       await expect(adminApi.getAdminCoupons()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminCouponMetrics()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminCouponRedemptions()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminCustomers()).rejects.toThrow(/Database connection/);
-      await expect(adminApi.getAdminCustomerDetails("cust-1")).rejects.toThrow(/Database connection/);
-      await expect(adminApi.getAdminNewsletterSubscriptions()).rejects.toThrow(/Database connection/);
+      await expect(adminApi.getAdminCustomerDetails("cust-1")).rejects.toThrow(
+        /Database connection/,
+      );
+      await expect(adminApi.getAdminNewsletterSubscriptions()).rejects.toThrow(
+        /Database connection/,
+      );
       await expect(adminApi.getAdminAuditLogs()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminReviews()).rejects.toThrow(/Database connection/);
       await expect(adminApi.getAdminStockMovements()).rejects.toThrow(/Database connection/);
@@ -114,37 +128,80 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
     });
 
     it("all write operations reject on HTTP 500 instead of returning fake success", async () => {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-        new Response(JSON.stringify({ success: false, error: "PostgreSQL write rejected" }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }),
+      vi.spyOn(globalThis, "fetch").mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ success: false, error: "PostgreSQL write rejected" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          }),
       );
 
-      await expect(adminApi.createAdminProduct({ name: "Screw" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminProduct("p-1", { price: 2 })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateProductPrice("p-1", 5)).rejects.toThrow(/PostgreSQL write rejected/);
+      await expect(adminApi.createAdminProduct({ name: "Screw" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateAdminProduct("p-1", { price: 2 })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateProductPrice("p-1", 5)).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
       await expect(adminApi.deleteAdminProduct("p-1")).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.createAdminCategory({ name: "Fasteners" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminCategory("c-1", { name: "Nuts" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateVariantStock("v-1", 25)).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminOrderStatus("o-1", { orderStatus: "SHIPPED" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.reconcileAdminPayment("pay-1")).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminPaymentConfig({ merchantUpiId: "test@upi" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminQuote("q-1", { status: "QUOTED" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.convertAdminQuoteToOrder("q-1")).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.createAdminCoupon({ code: "TEST10" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminCoupon("cp-1", { discountValue: 5 })).rejects.toThrow(/PostgreSQL write rejected/);
+      await expect(adminApi.createAdminCategory({ name: "Fasteners" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateAdminCategory("c-1", { name: "Nuts" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateVariantStock("v-1", 25)).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(
+        adminApi.updateAdminOrderStatus("o-1", { orderStatus: "SHIPPED" }),
+      ).rejects.toThrow(/PostgreSQL write rejected/);
+      await expect(adminApi.reconcileAdminPayment("pay-1")).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(
+        adminApi.updateAdminPaymentConfig({ merchantUpiId: "test@upi" }),
+      ).rejects.toThrow(/PostgreSQL write rejected/);
+      await expect(adminApi.updateAdminQuote("q-1", { status: "QUOTED" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.convertAdminQuoteToOrder("q-1")).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.createAdminCoupon({ code: "TEST10" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateAdminCoupon("cp-1", { discountValue: 5 })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
       await expect(adminApi.deleteAdminCoupon("cp-1")).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.toggleAdminCouponStatus("cp-1", "inactive")).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.extendAdminCouponExpiry("cp-1", { daysToAdd: 7 })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminUserRole("u-1", { role: "CUSTOMER" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.moderateAdminReview("r-1", "APPROVED")).rejects.toThrow(/PostgreSQL write rejected/);
+      await expect(adminApi.toggleAdminCouponStatus("cp-1", "inactive")).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.extendAdminCouponExpiry("cp-1", { daysToAdd: 7 })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateAdminUserRole("u-1", { role: "CUSTOMER" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.moderateAdminReview("r-1", "APPROVED")).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
       await expect(adminApi.deleteAdminReview("r-1")).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateLowStockThreshold(75)).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateConsignorSettings({ companyName: "Test Co" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.createAdminShipment({ orderId: "o-1" })).rejects.toThrow(/PostgreSQL write rejected/);
-      await expect(adminApi.updateAdminShipmentStatus("s-1", "DISPATCHED")).rejects.toThrow(/PostgreSQL write rejected/);
+      await expect(adminApi.updateLowStockThreshold(75)).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateConsignorSettings({ companyName: "Test Co" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.createAdminShipment({ orderId: "o-1" })).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
+      await expect(adminApi.updateAdminShipmentStatus("s-1", "DISPATCHED")).rejects.toThrow(
+        /PostgreSQL write rejected/,
+      );
     });
 
     it("returns genuine empty arrays for empty database responses without re-seeding mock items", async () => {
@@ -241,7 +298,7 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
     it("GET /api/orders/:id returns sanitized 500 on DB failure rather than fake 404 or orders.json fallback", async () => {
       mockAdminSession();
       vi.spyOn(orderRepo, "findOrderById").mockRejectedValue(
-        new Error("relation \"orders\" does not exist"),
+        new Error('relation "orders" does not exist'),
       );
       const res = await handleFetchApi(
         new Request("http://localhost:3001/api/orders/HV-1001", {
@@ -256,9 +313,15 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
 
     it("catalog & inventory GET routes return sanitized 500 when repositories throw", async () => {
       mockAdminSession();
-      vi.spyOn(catalogRepo, "getAllProducts").mockRejectedValue(new Error("ECONNREFUSED 127.0.0.1:5432"));
-      vi.spyOn(catalogRepo, "getAllCategories").mockRejectedValue(new Error("ECONNREFUSED 127.0.0.1:5432"));
-      vi.spyOn(inventoryRepo, "getStockMovements").mockRejectedValue(new Error("ECONNREFUSED 127.0.0.1:5432"));
+      vi.spyOn(catalogRepo, "getAllProducts").mockRejectedValue(
+        new Error("ECONNREFUSED 127.0.0.1:5432"),
+      );
+      vi.spyOn(catalogRepo, "getAllCategories").mockRejectedValue(
+        new Error("ECONNREFUSED 127.0.0.1:5432"),
+      );
+      vi.spyOn(inventoryRepo, "getStockMovements").mockRejectedValue(
+        new Error("ECONNREFUSED 127.0.0.1:5432"),
+      );
 
       const prodRes = await handleCatalogFetchApi(
         new Request("http://localhost:3001/api/products", {
@@ -302,7 +365,11 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
             "Content-Type": "application/json",
             Authorization: "Bearer valid-admin-tok",
           },
-          body: JSON.stringify({ fileName: "spec.pdf", fileType: "application/pdf", fileSize: 100 }),
+          body: JSON.stringify({
+            fileName: "spec.pdf",
+            fileType: "application/pdf",
+            fileSize: 100,
+          }),
         }),
       );
       expect(missingRes?.status).toBe(400);
@@ -448,7 +515,9 @@ describe("Phase 3.5: Remove Remaining Mock Data & Silent Fallbacks", () => {
       expect(await screen.findByText(/PostgreSQL Database & Runtime Status/i)).toBeInTheDocument();
       expect(screen.queryByText(/vertex_standalone_admin_store/i)).toBeNull();
 
-      const thresholdInput = container.querySelector("#pref-low-stock-threshold") as HTMLInputElement;
+      const thresholdInput = container.querySelector(
+        "#pref-low-stock-threshold",
+      ) as HTMLInputElement;
       expect(thresholdInput).toBeTruthy();
       fireEvent.change(thresholdInput, { target: { value: "80" } });
       fireEvent.click(screen.getByRole("button", { name: /Save Session Preferences/i }));

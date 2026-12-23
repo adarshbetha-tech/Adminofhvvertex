@@ -169,9 +169,12 @@ describe("Admin Batch-3 Hardening Sync", () => {
       vi.spyOn(paymentRepo, "getAdminPaymentDetail").mockResolvedValue({
         id: "pay_123",
         orderId: "ord_123",
+        paymentMethod: "COD",
+        gateway: "OFFLINE_COD",
         paymentStatus: "PENDING",
         transactionRef: "ref_1",
       } as any);
+      vi.spyOn(db, "withTransaction").mockImplementation(async (fn: any) => fn({} as any));
       vi.spyOn(paymentRepo, "updatePaymentStatus").mockRejectedValue(new Error(rawLeak));
       const reconRes = await handlePaymentsFetchApi(
         new Request("http://localhost:3001/api/admin/payments/pay_123/reconcile", {
@@ -332,7 +335,9 @@ describe("Admin Batch-3 Hardening Sync", () => {
 
     it("rejects unauthenticated callers (401) and CUSTOMER role (403)", async () => {
       const listSpy = vi.spyOn(quoteRepo, "listRfqAttachments").mockResolvedValue([]);
-      const findSpy = vi.spyOn(quoteRepo, "findRfqAttachmentById").mockResolvedValue(storedAttachment);
+      const findSpy = vi
+        .spyOn(quoteRepo, "findRfqAttachmentById")
+        .mockResolvedValue(storedAttachment);
 
       const unauthList = await handleAdminModulesFetchApi(
         new Request("http://localhost:3001/api/admin/quotes/attachments"),
@@ -398,9 +403,12 @@ describe("Admin Batch-3 Hardening Sync", () => {
       expect(getData.attachment.dataUrl).toContain("data:application/pdf;base64,");
 
       const dlRes = await handleAdminModulesFetchApi(
-        new Request("http://localhost:3001/api/admin/quotes/attachments/rfqatt_drawing_01?download=1", {
-          headers: { Authorization: "Bearer admin-token" },
-        }),
+        new Request(
+          "http://localhost:3001/api/admin/quotes/attachments/rfqatt_drawing_01?download=1",
+          {
+            headers: { Authorization: "Bearer admin-token" },
+          },
+        ),
       );
       expect(dlRes!.status).toBe(200);
       expect(dlRes!.headers.get("Content-Type")).toBe("application/pdf");
@@ -427,7 +435,9 @@ describe("Admin Batch-3 Hardening Sync", () => {
       // Unauthenticated
       const unauthList = await handleFetchApi(new Request("http://localhost:3001/api/inventory"));
       expect(unauthList!.status).toBe(401);
-      const unauthSku = await handleFetchApi(new Request("http://localhost:3001/api/inventory/SKU-1"));
+      const unauthSku = await handleFetchApi(
+        new Request("http://localhost:3001/api/inventory/SKU-1"),
+      );
       expect(unauthSku!.status).toBe(401);
 
       // Store-style customer cookie (vertex_session_token ignored by Admin)
@@ -529,7 +539,9 @@ describe("Admin Batch-3 Hardening Sync", () => {
         "/api/webhooks/cashfree",
         "/api/payments/create-order",
       ]) {
-        const res = await handleFetchApi(new Request(`http://localhost:3001${path}`, { method: "POST" }));
+        const res = await handleFetchApi(
+          new Request(`http://localhost:3001${path}`, { method: "POST" }),
+        );
         expect(res).not.toBeNull();
         expect(res!.status).toBe(404);
         expect(res!.headers.get("Content-Type")).toContain("application/json");

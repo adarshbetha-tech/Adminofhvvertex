@@ -51,11 +51,17 @@ describe("HV VERTEX Standalone Admin — Cookie Isolation, ADMIN-Only Auth, Cash
     });
     const sessionSpy = vi.spyOn(sessionRepo, "createSession");
 
-    const step1 = await handleLoginStep1({ email: "buyer@example.com", password: "CustomerPass123!" });
+    const step1 = await handleLoginStep1({
+      email: "buyer@example.com",
+      password: "CustomerPass123!",
+    });
     expect(step1.success).toBe(false);
     expect(step1.error).toMatch(/Administrator/i);
 
-    const direct = await handleDirectLogin({ email: "buyer@example.com", password: "CustomerPass123!" });
+    const direct = await handleDirectLogin({
+      email: "buyer@example.com",
+      password: "CustomerPass123!",
+    });
     expect(direct.success).toBe(false);
     expect(direct.error).toMatch(/Administrator/i);
     expect(sessionSpy).not.toHaveBeenCalled();

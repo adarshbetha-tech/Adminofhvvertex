@@ -35,32 +35,33 @@ describe("HV VERTEX — AdminShell, Theme Toggle & Sidebar Navigation", () => {
 
     if (typeof globalThis.ResizeObserver === "undefined") {
       globalThis.ResizeObserver = class {
-        observe() { }
-        unobserve() { }
-        disconnect() { }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
       } as any;
     }
     if (!Element.prototype.scrollIntoView) {
-      Element.prototype.scrollIntoView = () => { };
+      Element.prototype.scrollIntoView = () => {};
     }
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          success: true,
-          user: TEST_ADMIN_USER,
-          status: "UP",
-          products: [],
-          orders: [],
-          payments: [],
-          messages: [],
-          quotes: [],
-        }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        },
-      ),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            user: TEST_ADMIN_USER,
+            status: "UP",
+            products: [],
+            orders: [],
+            payments: [],
+            messages: [],
+            quotes: [],
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
     );
   });
 

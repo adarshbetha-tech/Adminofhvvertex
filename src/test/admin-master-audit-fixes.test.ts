@@ -19,7 +19,11 @@ import { handlePaymentsFetchApi } from "../server/paymentsApi";
 import { handleCatalogFetchApi } from "../server/catalogApi";
 import { handleAdminModulesFetchApi } from "../server/adminModulesApi";
 import { handleFetchApi } from "../server/ordersApi";
-import { handleForgotPassword, checkOtpRateLimit, consumeOtpRateLimit } from "../server/authServerApi";
+import {
+  handleForgotPassword,
+  checkOtpRateLimit,
+  consumeOtpRateLimit,
+} from "../server/authServerApi";
 
 const originalNodeEnv = process.env["NODE_ENV"];
 
@@ -39,7 +43,13 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     process.env["NODE_ENV"] = "production";
     const prodMissing = await createCashfreeRefund(
       { orderId: "CF_ADMIN_1", refundId: "ref_admin_1", refundAmount: 150 },
-      { env: "production", baseUrl: "https://api.cashfree.com/pg", clientId: "", clientSecret: "", apiVersion: "2023-08-01" },
+      {
+        env: "production",
+        baseUrl: "https://api.cashfree.com/pg",
+        clientId: "",
+        clientSecret: "",
+        apiVersion: "2023-08-01",
+      },
     );
     expect(prodMissing.success).toBe(false);
 
@@ -51,15 +61,21 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     vi.spyOn(refundRepo, "findRefundById").mockResolvedValue({
       id: "rfnd_1",
       orderId: "ord_internal_99",
-      cfRefundId: "ref_99",
+      cfRefundId: null,
+      gatewayResponse: { idempotencyKey: "ref_99" },
       amount: 250,
-      status: "PENDING",
+      status: "REQUESTED",
       reason: "Test",
     } as any);
     vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({
       id: "pay_99",
       cfOrderId: "CF_REAL_99",
     } as any);
+    vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValue(250);
+    vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValue(250);
+    vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) =>
+      fn({ query: vi.fn().mockResolvedValue({ rowCount: 0, rows: [] }) }),
+    );
     const updateRefundSpy = vi.spyOn(refundRepo, "updateRefundStatus").mockResolvedValue({
       id: "rfnd_1",
       status: "FAILED",
@@ -75,7 +91,11 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     const res = await handlePaymentsFetchApi(req);
     expect(res?.status).toBe(502);
     expect(cfRefundSpy).toHaveBeenCalledWith(expect.objectContaining({ orderId: "CF_REAL_99" }));
-    expect(updateRefundSpy).toHaveBeenCalledWith("rfnd_1", expect.objectContaining({ status: "FAILED" }));
+    expect(updateRefundSpy).toHaveBeenCalledWith(
+      "rfnd_1",
+      expect.objectContaining({ status: "FAILED" }),
+      expect.anything(),
+    );
   });
 
   it("handles UPI_QR refunds & blocks REFUNDED claim transition on Cashfree failure", async () => {
@@ -84,7 +104,10 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
       session: { id: "s_adm" } as any,
       user: { id: "adm_1", email: "hr@hvvertex.in", role: "ADMIN" } as any,
     });
-    vi.spyOn(userRepo, "findUserById").mockResolvedValue({ id: "adm_1", email: "hr@hvvertex.in" } as any);
+    vi.spyOn(userRepo, "findUserById").mockResolvedValue({
+      id: "adm_1",
+      email: "hr@hvvertex.in",
+    } as any);
     vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValue({
       id: "clm_1",
       orderId: "ord_qr_1",
@@ -96,9 +119,17 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValue(300);
     vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValue(0);
     vi.spyOn(refundRepo, "findRefundByIdempotencyKey").mockResolvedValue(null);
+    vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) =>
+      fn({ query: vi.fn().mockResolvedValue({ rowCount: 0, rows: [] }) }),
+    );
     vi.spyOn(refundRepo, "createRefundRecord").mockResolvedValue({ id: "rfnd_qr" } as any);
-    vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({ cfOrderId: "CF_QR_1" } as any);
-    vi.spyOn(refundRepo, "updateRefundStatus").mockResolvedValue({ id: "rfnd_qr", status: "FAILED" } as any);
+    vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({
+      cfOrderId: "CF_QR_1",
+    } as any);
+    vi.spyOn(refundRepo, "updateRefundStatus").mockResolvedValue({
+      id: "rfnd_qr",
+      status: "FAILED",
+    } as any);
     const claimUpdateSpy = vi.spyOn(claimsRepo, "updateDamageClaimStatus");
     const cfSpy = vi.spyOn(cashfreeClient, "createCashfreeRefund").mockResolvedValue({
       success: false,
@@ -166,7 +197,15 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
             capturedParams = params || [];
             return {
               rowCount: 1,
-              rows: [{ id: "prod_1", name: "Nut", slug: "nut", specs: { Material: "SS304" }, status: "ACTIVE" }],
+              rows: [
+                {
+                  id: "prod_1",
+                  name: "Nut",
+                  slug: "nut",
+                  specs: { Material: "SS304" },
+                  status: "ACTIVE",
+                },
+              ],
             };
           }
           return { rowCount: 0, rows: [] };
@@ -174,7 +213,9 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
       };
       return fn(fakeClient);
     });
-    const updated = await catalogRepo.updateProduct("prod_1", { specifications: { Material: "SS304" } });
+    const updated = await catalogRepo.updateProduct("prod_1", {
+      specifications: { Material: "SS304" },
+    });
     expect(txSpy).toHaveBeenCalledTimes(1);
     expect(capturedSql).toContain("specs =");
     expect(capturedParams).toContain(JSON.stringify({ Material: "SS304" }));
@@ -184,17 +225,32 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
   it("persists RFQ attachments with magic-byte verification, redacts tokenHash on /api/auth/me, and supports SUPER_ADMIN", async () => {
     vi.spyOn(authMiddleware, "requireAdmin").mockResolvedValue({
       authenticated: true,
-      session: { id: "s_super", userId: "adm_s", role: "SUPER_ADMIN", tokenHash: "secret-hash" } as any,
-      user: { id: "adm_s", email: "super@hvvertex.in", role: "SUPER_ADMIN", status: "ACTIVE", isActive: true } as any,
+      session: {
+        id: "s_super",
+        userId: "adm_s",
+        role: "SUPER_ADMIN",
+        tokenHash: "secret-hash",
+      } as any,
+      user: {
+        id: "adm_s",
+        email: "super@hvvertex.in",
+        role: "SUPER_ADMIN",
+        status: "ACTIVE",
+        isActive: true,
+      } as any,
     });
 
-    const meRes = await handleFetchApi(new Request("https://admin.hvvertex.in/api/auth/me", { method: "GET" }));
+    const meRes = await handleFetchApi(
+      new Request("https://admin.hvvertex.in/api/auth/me", { method: "GET" }),
+    );
     expect(meRes?.status).toBe(200);
     const meJson = await meRes!.json();
     expect(meJson.session).toBeDefined();
     expect(meJson.session).not.toHaveProperty("tokenHash");
 
-    const getLogoutRes = await handleFetchApi(new Request("https://admin.hvvertex.in/api/auth/logout", { method: "GET" }));
+    const getLogoutRes = await handleFetchApi(
+      new Request("https://admin.hvvertex.in/api/auth/logout", { method: "GET" }),
+    );
     expect(getLogoutRes?.status).toBe(404);
 
     // RFQ upload rejects mismatched magic bytes
@@ -257,7 +313,9 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
   });
 
   it("excludes CANCELLED and unpaid DELIVERED orders from getDashboardStatsAdmin and ships Disallow: / robots.txt", async () => {
-    const sqlSpy = vi.spyOn(dbModule, "adminQuery").mockResolvedValue({ rowCount: 0, rows: [] } as any);
+    const sqlSpy = vi
+      .spyOn(dbModule, "adminQuery")
+      .mockResolvedValue({ rowCount: 0, rows: [] } as any);
     await orderRepo.getDashboardStatsAdmin();
     const ordSql = String(sqlSpy.mock.calls[0]?.[0] || "");
     expect(ordSql).toContain("payment_status = 'PAID' AND order_status <> 'CANCELLED'");

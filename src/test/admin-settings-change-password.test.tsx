@@ -9,25 +9,27 @@ const NEW_PW = "NewAdminSecret!456";
 function mockSettingsPageDefaults(
   changePasswordHandler?: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input?.url || "";
-    if (url.includes("/api/admin/settings")) {
-      return new Response(
-        JSON.stringify({
-          success: true,
-          settings: { store_info: { linkedinUrl: "", instagramUrl: "" } },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }
-    if (url.includes("/api/auth/change-password") && changePasswordHandler) {
-      return changePasswordHandler(url, init);
-    }
-    return new Response(JSON.stringify({ success: true }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input: any, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input?.url || "";
+      if (url.includes("/api/admin/settings")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            settings: { store_info: { linkedinUrl: "", instagramUrl: "" } },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/auth/change-password") && changePasswordHandler) {
+        return changePasswordHandler(url, init);
+      }
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
     });
-  });
 }
 
 function renderSettings() {
@@ -124,7 +126,9 @@ describe("Phase 2.3: Admin Settings Change Password UI", () => {
     expect(currentInput.type).toBe("password");
 
     // Verify request payload & credentials: include
-    const changeCall = fetchSpy.mock.calls.find(([u]) => String(u).includes("/api/auth/change-password"));
+    const changeCall = fetchSpy.mock.calls.find(([u]) =>
+      String(u).includes("/api/auth/change-password"),
+    );
     expect(changeCall).toBeDefined();
     expect(changeCall?.[1]?.method).toBe("POST");
     expect(changeCall?.[1]?.credentials).toBe("include");
@@ -175,11 +179,12 @@ describe("Phase 2.3: Admin Settings Change Password UI", () => {
   });
 
   it("displays server error on incorrect current password (401) and never simulates success", async () => {
-    mockSettingsPageDefaults(async () =>
-      new Response(
-        JSON.stringify({ success: false, error: "Current password is incorrect." }),
-        { status: 401, headers: { "Content-Type": "application/json" } },
-      ),
+    mockSettingsPageDefaults(
+      async () =>
+        new Response(JSON.stringify({ success: false, error: "Current password is incorrect." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
 
     renderSettings();

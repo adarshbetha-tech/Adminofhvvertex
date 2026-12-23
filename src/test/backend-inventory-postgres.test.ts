@@ -9,11 +9,14 @@ import { query, closePool } from "../server/db";
 import { handleInventoryFetchApi } from "../server/inventoryApi";
 
 describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Audit Ledger", () => {
-  const testVariantSku = `INV-TEST-SKU-${Date.now()}`;
-  const testProdId = `inv_prod_${Date.now()}`;
-  const testAdminId = `inv_admin_${Date.now()}`;
-  const testSessionId = `inv_sess_${Date.now()}`;
-  const testAdminSessionToken = `inv_test_sess_tok_${Date.now()}`;
+  const runTag = Date.now();
+  const testVariantSku = `INV-TEST-SKU-${runTag}`;
+  const testProdId = `inv_prod_${runTag}`;
+  const batchProdIds: string[] = [];
+  const batchSkus: string[] = [];
+  const testAdminId = `inv_admin_${runTag}`;
+  const testSessionId = `inv_sess_${runTag}`;
+  const testAdminSessionToken = `inv_test_sess_tok_${runTag}`;
   let testVariantId = "";
 
   beforeAll(async () => {
@@ -60,11 +63,38 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
 
     const v = prod.variants?.[0];
     if (v) testVariantId = v.id;
+
+    // 3. Seed 15 deterministic paginated catalog fixtures across IN_STOCK / LOW_STOCK / OUT_OF_STOCK
+    for (let i = 0; i < 15; i++) {
+      const bProdId = `inv_batch_${runTag}_${i}`;
+      const bSku = `INV-BATCH-${runTag}-${i}`;
+      const stockQty = i < 10 ? 100 : i < 13 ? 5 : 0;
+      await catalogRepo.createProduct({
+        id: bProdId,
+        name: `Inventory Batch Screw ${i}`,
+        slug: `inv-batch-screw-${runTag}-${i}`,
+        categoryId: "sub-screws-hex",
+        price: 120 + i,
+        variants: [
+          {
+            name: `M4 × ${10 + i} mm Batch Variant`,
+            sku: bSku,
+            price: 120 + i,
+            stockQuantity: stockQty,
+          },
+        ],
+      });
+      batchProdIds.push(bProdId);
+      batchSkus.push(bSku);
+    }
   });
 
   afterAll(async () => {
     try {
-      await query("DELETE FROM stock_movements WHERE sku = $1 OR sku LIKE 'INV-TEST-%';", [testVariantSku]);
+      await query(
+        "DELETE FROM stock_movements WHERE sku = $1 OR sku LIKE 'INV-TEST-%' OR sku LIKE 'INV-BATCH-%';",
+        [testVariantSku],
+      );
       await query("DELETE FROM order_items WHERE order_id LIKE 'inv_ord_%';");
       await query("DELETE FROM orders WHERE id LIKE 'inv_ord_%';");
       await query("DELETE FROM sessions WHERE id = $1 OR id LIKE 'inv_sess_%';", [testSessionId]);
@@ -72,6 +102,10 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       if (testProdId) {
         await catalogRepo.deleteProduct(testProdId);
       }
+      for (const bProdId of batchProdIds) {
+        await catalogRepo.deleteProduct(bProdId);
+      }
+      await query("DELETE FROM inventory WHERE variant_id LIKE 'var_%inv_batch_%';");
     } catch {}
     await closePool();
   });
@@ -102,7 +136,19 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
 
       const allRes = await inventoryRepo.getAllInventory({ page: 1, limit: 10 });
       expect(allRes.inventory).toHaveLength(10);
-      expect(allRes.total).toBeGreaterThanOrEqual(391);
+      expect(allRes.total).toBeGreaterThanOrEqual(16);
+
+      const page2Res = await inventoryRepo.getAllInventory({ page: 2, limit: 10 });
+      expect(page2Res.inventory.length).toBeGreaterThanOrEqual(6);
+
+      const lowStockRes = await inventoryRepo.getAllInventory({ status: "LOW_STOCK", limit: 50 });
+      expect(lowStockRes.inventory.some((item) => item.sku === batchSkus[10])).toBe(true);
+
+      const outStockRes = await inventoryRepo.getAllInventory({
+        status: "OUT_OF_STOCK",
+        limit: 50,
+      });
+      expect(outStockRes.inventory.some((item) => item.sku === batchSkus[13])).toBe(true);
     });
   });
 
@@ -129,7 +175,10 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       expect(addRes.movement?.reason).toBe("Warehouse shipment restock");
 
       // Verify directly from PostgreSQL
-      const dbCheck = await query<any>("SELECT quantity_available FROM inventory WHERE variant_id = $1;", [testVariantId]);
+      const dbCheck = await query<any>(
+        "SELECT quantity_available FROM inventory WHERE variant_id = $1;",
+        [testVariantId],
+      );
       expect(Number(dbCheck.rows[0].quantity_available)).toBe(150);
     });
 
@@ -220,7 +269,10 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       expect(stock?.totalStock).toBe(200);
 
       // Verify movement ledger record
-      const movRes = await inventoryRepo.getStockMovements({ sku: testVariantSku, type: "RESERVATION" });
+      const movRes = await inventoryRepo.getStockMovements({
+        sku: testVariantSku,
+        type: "RESERVATION",
+      });
       expect(movRes.total).toBeGreaterThanOrEqual(1);
       const orderMov = movRes.movements.find((m) => m.orderId === orderId);
       expect(orderMov).toBeDefined();
@@ -313,7 +365,10 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       expect(stock?.quantityReserved).toBe(25);
 
       // Verify RELEASE movement in audit ledger
-      const movRes = await inventoryRepo.getStockMovements({ sku: testVariantSku, type: "RELEASE" });
+      const movRes = await inventoryRepo.getStockMovements({
+        sku: testVariantSku,
+        type: "RELEASE",
+      });
       const releaseMov = movRes.movements.find((m) => m.orderId === orderId);
       expect(releaseMov).toBeDefined();
       expect(releaseMov?.delta).toBe(20);
@@ -390,7 +445,8 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
         ],
       });
 
-      const reservedBefore = (await inventoryRepo.getStockBySku(testVariantSku))?.quantityReserved || 0;
+      const reservedBefore =
+        (await inventoryRepo.getStockBySku(testVariantSku))?.quantityReserved || 0;
 
       // Deliver the order
       const delivRes = await orderRepo.updateOrderStatusInDb(orderId, {
@@ -399,11 +455,15 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
 
       expect(delivRes.success).toBe(true);
 
-      const reservedAfter = (await inventoryRepo.getStockBySku(testVariantSku))?.quantityReserved || 0;
+      const reservedAfter =
+        (await inventoryRepo.getStockBySku(testVariantSku))?.quantityReserved || 0;
       expect(reservedAfter).toBe(reservedBefore - 5);
 
       // Verify STOCK_OUT movement logged
-      const movRes = await inventoryRepo.getStockMovements({ sku: testVariantSku, type: "STOCK_OUT" });
+      const movRes = await inventoryRepo.getStockMovements({
+        sku: testVariantSku,
+        type: "STOCK_OUT",
+      });
       const delivMov = movRes.movements.find((m) => m.orderId === orderId);
       expect(delivMov).toBeDefined();
     });
@@ -454,7 +514,9 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       const spoofInvRes = await handleInventoryFetchApi(spoofInvReq);
       expect(spoofInvRes?.status).toBe(401);
 
-      const unauthMovReq = new Request(`http://localhost:3001/api/inventory/movements?sku=${testVariantSku}`);
+      const unauthMovReq = new Request(
+        `http://localhost:3001/api/inventory/movements?sku=${testVariantSku}`,
+      );
       const unauthMovRes = await handleInventoryFetchApi(unauthMovReq);
       expect(unauthMovRes?.status).toBe(403);
     });
@@ -469,9 +531,12 @@ describe("Phase 3, Module 4: PostgreSQL Real-Time Inventory & Stock Movement Aud
       expect(invData.success).toBe(true);
       expect(invData.item.sku).toBe(testVariantSku);
 
-      const movReq = new Request(`http://localhost:3001/api/inventory/movements?sku=${testVariantSku}`, {
-        headers: { Cookie: `vertex_admin_session_token=${testAdminSessionToken}` },
-      });
+      const movReq = new Request(
+        `http://localhost:3001/api/inventory/movements?sku=${testVariantSku}`,
+        {
+          headers: { Cookie: `vertex_admin_session_token=${testAdminSessionToken}` },
+        },
+      );
       const movRes = await handleInventoryFetchApi(movReq);
       expect(movRes?.status).toBe(200);
       const movData = await movRes?.json();

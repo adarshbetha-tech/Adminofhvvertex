@@ -6,6 +6,7 @@ import * as orderRepo from "@/server/db/repositories/orderRepository";
 import * as auditLogRepo from "@/server/db/repositories/auditLogRepository";
 import * as catalogRepo from "@/server/db/repositories/catalogRepository";
 import * as dbModule from "@/server/db";
+import * as cashfreeClient from "@/server/payments/cashfreeClient";
 import { updateVariantStock } from "@/admin/services/adminApi";
 
 describe("Admin Integration Audit Regression Tests", () => {
@@ -36,8 +37,64 @@ describe("Admin Integration Audit Regression Tests", () => {
       paymentMethod: "CASHFREE",
       transactionRef: "cf_ref_1",
     } as any);
-    const updatePaySpy = vi.spyOn(paymentRepo, "updatePaymentStatus").mockResolvedValue({} as any);
-    const updateOrderSpy = vi.spyOn(orderRepo, "updateOrderStatusInDb").mockResolvedValue({} as any);
+    const fakeClient = {
+      query: vi.fn(async (sql: string) => {
+        if (/FROM orders WHERE id = \$1 FOR UPDATE/i.test(sql)) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                id: "ord_pending_1",
+                order_status: "PENDING",
+                payment_status: "PENDING",
+                total_amount: 500,
+                order_number: "ORD-P1",
+                payment_method: "CASHFREE",
+                cf_order_id: "ord_pending_1",
+                transaction_reference: "cf_ref_1",
+              },
+            ],
+          };
+        }
+        if (/FROM payments WHERE order_id = \$1 ORDER BY id ASC FOR UPDATE/i.test(sql)) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                id: "pay_pending_1",
+                order_id: "ord_pending_1",
+                method: "CASHFREE",
+                amount: 500,
+                status: "PENDING",
+                transaction_ref: "cf_ref_1",
+                cf_order_id: "ord_pending_1",
+                currency: "INR",
+                gateway_name: "CASHFREE",
+                environment: "sandbox",
+                created_at: new Date(),
+                updated_at: new Date(),
+              },
+            ],
+          };
+        }
+        return { rowCount: 0, rows: [] };
+      }),
+    } as any;
+    vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) => fn(fakeClient));
+    vi.spyOn(cashfreeClient, "getCashfreeOrderPayments").mockResolvedValue({
+      success: true,
+      payments: [
+        {
+          cfPaymentId: "cf_pay_pending_1",
+          orderId: "ord_pending_1",
+          paymentAmount: 500,
+          paymentCurrency: "INR",
+          paymentStatus: "PENDING",
+          paymentMethod: "UPI",
+        } as any,
+      ],
+    });
+    const updatePaySpy = vi.spyOn(paymentRepo, "updatePaymentStatus");
     vi.spyOn(auditLogRepo, "recordAuditLog").mockResolvedValue(undefined as any);
 
     const retryRes = await handlePaymentsFetchApi(
@@ -51,14 +108,9 @@ describe("Admin Integration Audit Regression Tests", () => {
       }),
     );
     expect(retryRes?.status).toBe(200);
-    expect(updatePaySpy).toHaveBeenCalledWith(
-      "pay_pending_1",
-      expect.objectContaining({ status: "PENDING" }),
-    );
-    expect(updateOrderSpy).toHaveBeenCalledWith(
-      "ord_pending_1",
-      expect.objectContaining({ paymentStatus: "PENDING" }),
-    );
+    const retryBody = await retryRes?.json();
+    expect(retryBody.status).toBe("PENDING");
+    expect(updatePaySpy).not.toHaveBeenCalled();
 
     const invalidRes = await handlePaymentsFetchApi(
       new Request("http://localhost:3001/api/admin/payments/pay_pending_1/reconcile", {
@@ -114,13 +166,28 @@ describe("Admin Integration Audit Regression Tests", () => {
       query: vi.fn(async (sql: string, params: any[] = []) => {
         executedQueries.push({ sql, params });
         if (sql.includes("UPDATE products SET")) {
-          return { rowCount: 1, rows: [{ id: "prod_1", slug: "hex-nut", name: "Hex Nut", price: 50 }] };
+          return {
+            rowCount: 1,
+            rows: [{ id: "prod_1", slug: "hex-nut", name: "Hex Nut", price: 50 }],
+          };
         }
         if (sql.includes("DELETE FROM product_variants")) {
           return { rowCount: 1, rows: [] };
         }
         if (sql.includes("SELECT id, price")) {
-          return { rowCount: 1, rows: [{ id: "var_keep", price: 50, mrp: 60, name: "Keep", sku: "KEEP-1", pack_size: "1 Piece" }] };
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                id: "var_keep",
+                price: 50,
+                mrp: 60,
+                name: "Keep",
+                sku: "KEEP-1",
+                pack_size: "1 Piece",
+              },
+            ],
+          };
         }
         return { rowCount: 1, rows: [] };
       }),
@@ -136,8 +203,12 @@ describe("Admin Integration Audit Regression Tests", () => {
     expect(delQ).toBeDefined();
     expect(delQ?.params).toEqual(["prod_1", ["var_drop"]]);
 
-    const selQ = executedQueries.find((q) => q.sql.includes("FROM product_variants") && q.sql.includes("LOWER(sku)"));
-    expect(selQ?.sql).toMatch(/WHERE product_id = \$1 AND \(\(\$2::varchar IS NOT NULL AND id = \$2\) OR \(\$3::varchar IS NOT NULL AND LOWER\(sku\) = LOWER\(\$3\)\)\)/);
+    const selQ = executedQueries.find(
+      (q) => q.sql.includes("FROM product_variants") && q.sql.includes("LOWER(sku)"),
+    );
+    expect(selQ?.sql).toMatch(
+      /WHERE product_id = \$1 AND \(\(\$2::varchar IS NOT NULL AND id = \$2\) OR \(\$3::varchar IS NOT NULL AND LOWER\(sku\) = LOWER\(\$3\)\)\)/,
+    );
   });
 
   it("blocks unmocked live Supabase queries during ordinary Vitest runs unless RUN_LIVE_DB_TESTS=true", async () => {

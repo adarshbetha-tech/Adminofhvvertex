@@ -50,7 +50,9 @@ describe("Admin Catalog Sync: Mock Data, Image Paths & Catalog Write Endpoints",
               mrp: 16,
               status: "ACTIVE",
               imageUrl: "/images/products/pan-head-screw.jpg",
-              variants: [{ id: "var-1", name: "M4 - 1 Piece", sku: "PHS-1", price: 1, stockQuantity: 100 }],
+              variants: [
+                { id: "var-1", name: "M4 - 1 Piece", sku: "PHS-1", price: 1, stockQuantity: 100 },
+              ],
             },
           ],
         }),
@@ -103,7 +105,9 @@ describe("Admin Catalog Sync: Mock Data, Image Paths & Catalog Write Endpoints",
       name: "Pan Head Screw",
       price: 42,
       imageUrl: "/images/products/plain-washer.jpg",
-      variants: [{ id: "var-1", name: "M4 - 1 Piece", sku: "PHS-1", price: 42, stockQuantity: 100 }],
+      variants: [
+        { id: "var-1", name: "M4 - 1 Piece", sku: "PHS-1", price: 42, stockQuantity: 100 },
+      ],
     } as any);
 
     const authRes = await handleCatalogFetchApi(

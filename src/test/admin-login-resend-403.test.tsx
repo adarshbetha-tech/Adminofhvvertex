@@ -18,8 +18,7 @@ describe("HV VERTEX Admin — Resend 403 Domain Error & Login Security", () => {
   });
 
   it("Admin loginUser and AdminLogin surface Resend 403 error instead of falling back to frontend-dev", async () => {
-    const resend403Msg =
-      "Resend error (403): The hvvertex.in domain is not verified.";
+    const resend403Msg = "Resend error (403): The hvvertex.in domain is not verified.";
 
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,

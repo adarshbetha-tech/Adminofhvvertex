@@ -358,11 +358,12 @@ describe("Phase 3.2: Admin Customer Messages DB Integration", () => {
       }),
     );
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ success: false, error: "Database unavailable." }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      }),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ success: false, error: "Database unavailable." }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
 
     await expect(adminApi.getAdminMessages()).rejects.toThrow(/Database unavailable/i);
@@ -374,11 +375,12 @@ describe("Phase 3.2: Admin Customer Messages DB Integration", () => {
     );
     await expect(adminApi.deleteAdminMessage("msg_1")).rejects.toThrow(/Database unavailable/i);
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ success: false, error: "Forbidden" }), {
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-      }),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ success: false, error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
     await expect(adminApi.getAdminMessages()).rejects.toMatchObject({ status: 403 });
   });
@@ -398,51 +400,53 @@ describe("Phase 3.2: Admin Customer Messages DB Integration", () => {
       },
     ];
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input?.url || "";
-      const method = init?.method || "GET";
-      expect(init?.credentials).toBe("include");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input: any, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input?.url || "";
+        const method = init?.method || "GET";
+        expect(init?.credentials).toBe("include");
 
-      if (url.includes("/api/admin/messages/msg_ui_1") && method === "PATCH") {
-        const payload = JSON.parse(String(init?.body || "{}"));
-        dbRecords[0] = {
-          ...dbRecords[0]!,
-          status: payload.status || dbRecords[0]!.status,
-          ...(payload.replyText
-            ? {
-                reply: {
-                  text: payload.replyText,
-                  sentAt: "2026-12-10T11:00:00.000Z",
-                },
-              }
-            : {}),
-        } as any;
+        if (url.includes("/api/admin/messages/msg_ui_1") && method === "PATCH") {
+          const payload = JSON.parse(String(init?.body || "{}"));
+          dbRecords[0] = {
+            ...dbRecords[0]!,
+            status: payload.status || dbRecords[0]!.status,
+            ...(payload.replyText
+              ? {
+                  reply: {
+                    text: payload.replyText,
+                    sentAt: "2026-12-10T11:00:00.000Z",
+                  },
+                }
+              : {}),
+          } as any;
+          return new Response(JSON.stringify({ success: true, contactMessage: dbRecords[0] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
         return new Response(
-          JSON.stringify({ success: true, contactMessage: dbRecords[0] }),
+          JSON.stringify({
+            success: true,
+            count: dbRecords.length,
+            total: dbRecords.length,
+            messages: dbRecords,
+            counts: {
+              totalAll: dbRecords.length,
+              newCount: dbRecords.filter((r) => r.status === "NEW").length,
+              readCount: 0,
+              inReviewCount: dbRecords.filter((r) => r.status === "IN_REVIEW").length,
+              repliedCount: 0,
+              resolvedCount: dbRecords.filter((r) => r.status === "RESOLVED").length,
+              archivedCount: 0,
+            },
+            pagination: { page: 1, limit: 20, totalItems: dbRecords.length, totalPages: 1 },
+          }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
-      }
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          count: dbRecords.length,
-          total: dbRecords.length,
-          messages: dbRecords,
-          counts: {
-            totalAll: dbRecords.length,
-            newCount: dbRecords.filter((r) => r.status === "NEW").length,
-            readCount: 0,
-            inReviewCount: dbRecords.filter((r) => r.status === "IN_REVIEW").length,
-            repliedCount: 0,
-            resolvedCount: dbRecords.filter((r) => r.status === "RESOLVED").length,
-            archivedCount: 0,
-          },
-          pagination: { page: 1, limit: 20, totalItems: dbRecords.length, totalPages: 1 },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    });
+      });
 
     render(
       <ToastProvider>
@@ -463,8 +467,7 @@ describe("Phase 3.2: Admin Customer Messages DB Integration", () => {
     await waitFor(() => {
       expect(
         fetchSpy.mock.calls.some(
-          ([u, i]) =>
-            String(u).includes("/api/admin/messages/msg_ui_1") && i?.method === "PATCH",
+          ([u, i]) => String(u).includes("/api/admin/messages/msg_ui_1") && i?.method === "PATCH",
         ),
       ).toBe(true);
     });

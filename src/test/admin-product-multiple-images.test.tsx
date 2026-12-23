@@ -93,7 +93,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -116,7 +116,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -150,7 +150,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -190,7 +190,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -231,7 +231,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -272,7 +272,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -314,7 +314,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -341,7 +341,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {
@@ -369,7 +369,7 @@ describe("HV VERTEX — Admin Product Synchronization & Multiple Image Upload", 
       render(
         <ToastProvider>
           <AdminProducts />
-        </ToastProvider>
+        </ToastProvider>,
       );
 
       await waitFor(() => {

@@ -4,18 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
-import {
-  getDbConfig,
-  createPoolConfig,
-  parseAndValidatePemCa,
-} from "../server/db/config";
+import { getDbConfig, createPoolConfig, parseAndValidatePemCa } from "../server/db/config";
 import { createSupabasePoolOptions } from "../server/db/tlsHelper.mjs";
-import {
-  getPool,
-  switchPoolToIp,
-  testConnection,
-  closePool,
-} from "../server/db";
+import { getPool, switchPoolToIp, testConnection, closePool } from "../server/db";
 
 function derLen(len: number): Buffer {
   if (len < 128) return Buffer.from([len]);
@@ -113,7 +104,10 @@ function createX509Pem(opts: {
     tlv(0x30, OID_ECDSA_SHA256),
     tlv(0x03, Buffer.concat([Buffer.from([0]), sig])),
   );
-  const b64 = der.toString("base64").match(/.{1,64}/g)!.join("\n");
+  const b64 = der
+    .toString("base64")
+    .match(/.{1,64}/g)!
+    .join("\n");
   return `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----`;
 }
 
@@ -258,7 +252,7 @@ describe("Phase 3.7I — Admin Supabase PostgreSQL TLS Verification", () => {
           {
             host: fallbackIp,
             port,
-            ...((ipPool as any).options.ssl),
+            ...(ipPool as any).options.ssl,
           },
           () => {
             expect(sock.authorized).toBe(true);
@@ -283,7 +277,8 @@ describe("Phase 3.7I — Admin Supabase PostgreSQL TLS Verification", () => {
     delete process.env["PGSSLMODE"];
     delete process.env["SUPABASE_SSL_CA"];
     process.env["DATABASE_PROVIDER"] = "local";
-    process.env["LOCAL_DATABASE_URL"] = "postgresql://hv_vertex_app@localhost:5432/hv_vertex_ecommerce";
+    process.env["LOCAL_DATABASE_URL"] =
+      "postgresql://hv_vertex_app@localhost:5432/hv_vertex_ecommerce";
 
     const localDefault = getDbConfig("local");
     expect(localDefault.ssl).toBeUndefined();
@@ -293,7 +288,9 @@ describe("Phase 3.7I — Admin Supabase PostgreSQL TLS Verification", () => {
     expect(localSsl.ssl?.rejectUnauthorized).toBe(true);
 
     // Shared standalone script helper enforces strict CA verification and strips conflicting sslmode
-    expect(() => createSupabasePoolOptions(MOCK_SUPABASE_URL)).toThrow(/SUPABASE_SSL_CA.*required/i);
+    expect(() => createSupabasePoolOptions(MOCK_SUPABASE_URL)).toThrow(
+      /SUPABASE_SSL_CA.*required/i,
+    );
     process.env["SUPABASE_SSL_CA"] = caPem;
     const scriptPoolOpts = createSupabasePoolOptions(`${MOCK_SUPABASE_URL}&sslmode=require`, {
       connectionTimeoutMillis: 15000,

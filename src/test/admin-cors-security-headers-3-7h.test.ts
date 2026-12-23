@@ -96,27 +96,27 @@ describe("Phase 3.7H — Admin CORS & Security Headers Hardening", () => {
   });
 
   describe("1. Admin Production & Development Origin Allowlist", () => {
-    it("allows intended Admin production origins https://hvvertex.in and https://admin.hvvertex.in", () => {
+    it("allows intended Admin production origin https://admin.hvvertex.in only", () => {
       process.env["NODE_ENV"] = "production";
 
-      for (const origin of ["https://hvvertex.in", "https://admin.hvvertex.in"]) {
-        expect(isAllowedOrigin(origin)).toBe(true);
-        expect(getAllowedOrigin(origin)).toBe(origin);
-        const headers = getCorsHeaders(
-          new Request("https://admin.hvvertex.in/api/admin/orders", {
-            headers: { Origin: origin, Host: "admin.hvvertex.in" },
-          }),
-        );
-        expect(headers["Access-Control-Allow-Origin"]).toBe(origin);
-        expect(headers["Access-Control-Allow-Credentials"]).toBe("true");
-        expect(headers["Vary"]).toBe("Origin");
-      }
+      const origin = "https://admin.hvvertex.in";
+      expect(isAllowedOrigin(origin)).toBe(true);
+      expect(getAllowedOrigin(origin)).toBe(origin);
+      const headers = getCorsHeaders(
+        new Request("https://admin.hvvertex.in/api/admin/orders", {
+          headers: { Origin: origin, Host: "admin.hvvertex.in" },
+        }),
+      );
+      expect(headers["Access-Control-Allow-Origin"]).toBe(origin);
+      expect(headers["Access-Control-Allow-Credentials"]).toBe("true");
+      expect(headers["Vary"]).toBe("Origin");
     });
 
-    it("rejects wildcard preview domains, legacy vertex.in, Host spoofing, arbitrary HTTPS, null, malformed, and lookalike origins", () => {
+    it("rejects storefront origin https://hvvertex.in, wildcard preview domains, legacy vertex.in, Host spoofing, arbitrary HTTPS, null, malformed, and lookalike origins", () => {
       process.env["NODE_ENV"] = "production";
 
       const rejectedOrigins = [
+        "https://hvvertex.in",
         "https://evil-attacker.com",
         "null",
         "",
@@ -190,7 +190,9 @@ describe("Phase 3.7H — Admin CORS & Security Headers Hardening", () => {
         }),
       );
       expect(allowedRes?.status).toBe(204);
-      expect(allowedRes?.headers.get("Access-Control-Allow-Origin")).toBe("https://admin.hvvertex.in");
+      expect(allowedRes?.headers.get("Access-Control-Allow-Origin")).toBe(
+        "https://admin.hvvertex.in",
+      );
       expect(allowedRes?.headers.get("Access-Control-Allow-Credentials")).toBe("true");
 
       const deniedRes = await handleFetchApi(
@@ -304,7 +306,9 @@ describe("Phase 3.7H — Admin CORS & Security Headers Hardening", () => {
         new Response("<html><body>Admin</body></html>", { status: 200 }),
         new Request("https://admin.hvvertex.in/login"),
       );
-      expect(ssrResp.headers.get("Strict-Transport-Security")).toBe("max-age=31536000; includeSubDomains");
+      expect(ssrResp.headers.get("Strict-Transport-Security")).toBe(
+        "max-age=31536000; includeSubDomains",
+      );
       expect(ssrResp.headers.get("X-Content-Type-Options")).toBe("nosniff");
     });
   });

@@ -93,7 +93,10 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
         session: { id: "s_adm" } as any,
         user: { id: "adm_1", email: "admin@hvvertex.in", role: "ADMIN" } as any,
       });
-      vi.spyOn(userRepo, "findUserById").mockResolvedValue({ id: "adm_1", email: "admin@hvvertex.in" } as any);
+      vi.spyOn(userRepo, "findUserById").mockResolvedValue({
+        id: "adm_1",
+        email: "admin@hvvertex.in",
+      } as any);
       vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValue({
         id: "clm_sep_1",
         orderId: "ord_sep_1",
@@ -119,7 +122,9 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
       const updateRefundSpy = vi
         .spyOn(refundRepo, "updateRefundStatus")
         .mockResolvedValue({ id: "rfnd_sep_1", status: "PENDING" } as any);
-      vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({ cfOrderId: "CF_ORD_1" } as any);
+      vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({
+        cfOrderId: "CF_ORD_1",
+      } as any);
       vi.spyOn(cashfreeClient, "createCashfreeRefund").mockResolvedValue({
         success: true,
         data: {
@@ -135,20 +140,24 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
       });
       vi.spyOn(claimsRepo, "updateDamageClaimStatus").mockResolvedValue({} as any);
 
-      const req = new Request("https://admin.hvvertex.in/api/admin/damage-claims/clm_sep_1/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ resolutionType: "REFUND_EXCEPTION", refundAmount: 300 }),
-      });
+      const req = new Request(
+        "https://admin.hvvertex.in/api/admin/damage-claims/clm_sep_1/approve",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resolutionType: "REFUND_EXCEPTION", refundAmount: 300 }),
+        },
+      );
 
       const res = await handlePaymentsFetchApi(req);
       expect(res?.status).toBe(200);
-      expect(idempLookupSpy).toHaveBeenCalledWith("ref_claim_clm_sep_1");
+      expect(idempLookupSpy).toHaveBeenCalledWith("ref_claim_clm_sep_1", expect.anything());
       expect(createRefundSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           cfRefundId: null,
           gatewayResponse: expect.objectContaining({ idempotencyKey: "ref_claim_clm_sep_1" }),
         }),
+        expect.anything(),
       );
       expect(updateRefundSpy).toHaveBeenCalledWith(
         expect.any(String),
@@ -156,6 +165,7 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
           cfRefundId: "CF_REAL_REF_999",
           gatewayResponse: expect.objectContaining({ idempotencyKey: "ref_claim_clm_sep_1" }),
         }),
+        expect.anything(),
       );
     });
   });
@@ -368,19 +378,68 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
         environment: "sandbox",
         customer: { id: "cust_1", fullName: "Test", email: "t@e.com", phone: "999" },
       } as any);
-      const updatePaymentSpy = vi.spyOn(paymentRepo, "updatePaymentStatus");
-      const querySpy = vi.spyOn(dbModule, "query").mockResolvedValue({ rowCount: 1, rows: [{ id: "pay-ord_100" }] } as any);
-      const updateOrderSpy = vi.spyOn(orderRepo, "updateOrderStatusInDb").mockResolvedValue({ success: true } as any);
-
-      const req = new Request("https://admin.hvvertex.in/api/admin/payments/pay-ord_100/reconcile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "VERIFY_OFFLINE_SETTLEMENT",
-          notes: "Cash collected",
-          settlementRef: "UTR-COD-555",
-        }),
+      const querySpy = vi.spyOn(dbModule, "query").mockImplementation(async (sql: string) => {
+        if (/FROM orders WHERE id = \$1 FOR UPDATE/i.test(sql)) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                id: "ord_100",
+                order_status: "PENDING",
+                payment_status: "PENDING",
+                total_amount: 500,
+                order_number: "ORD-100",
+                customer_id: "cust_1",
+                customer_email: "t@e.com",
+                coupon_code: null,
+                discount_amount: 0,
+                payment_method: "COD",
+                cf_order_id: null,
+                transaction_reference: "ORD-100",
+              },
+            ],
+          } as any;
+        }
+        if (/FROM payments WHERE order_id = \$1 ORDER BY id ASC FOR UPDATE/i.test(sql)) {
+          return { rowCount: 0, rows: [] } as any;
+        }
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              id: "pay-ord_100",
+              order_id: "ord_100",
+              method: "COD",
+              amount: 500,
+              status: "PAID",
+              transaction_ref: "UTR-COD-555",
+              currency: "INR",
+              gateway_name: "OFFLINE_COD",
+              environment: "sandbox",
+              created_at: new Date(),
+              updated_at: new Date(),
+            },
+          ],
+        } as any;
       });
+      const fakeClient = {
+        query: vi.fn(async (sql: string, params?: any[]) => querySpy(sql, params)),
+      } as any;
+      vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) => fn(fakeClient));
+      const updatePaymentSpy = vi.spyOn(paymentRepo, "updatePaymentStatus");
+
+      const req = new Request(
+        "https://admin.hvvertex.in/api/admin/payments/pay-ord_100/reconcile",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "VERIFY_OFFLINE_SETTLEMENT",
+            notes: "Cash collected",
+            settlementRef: "UTR-COD-555",
+          }),
+        },
+      );
 
       const res = await handlePaymentsFetchApi(req);
       expect(res?.status).toBe(200);
@@ -389,9 +448,9 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
         expect.stringMatching(/INSERT INTO payments/i),
         expect.arrayContaining(["ord_100", "UTR-COD-555"]),
       );
-      expect(updateOrderSpy).toHaveBeenCalledWith(
-        "ord_100",
-        expect.objectContaining({ paymentStatus: "PAID", transactionReference: "UTR-COD-555" }),
+      expect(querySpy).toHaveBeenCalledWith(
+        expect.stringMatching(/UPDATE orders SET\s+payment_status = 'PAID'/i),
+        expect.arrayContaining(["UTR-COD-555", "ord_100"]),
       );
     });
 
@@ -453,11 +512,21 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
       const mockClient = {
         query: vi.fn().mockResolvedValue({
           rowCount: 1,
-          rows: [{ id: "shp_1", order_id: "ord_1", status: "DELIVERED", created_at: new Date(), updated_at: new Date() }],
+          rows: [
+            {
+              id: "shp_1",
+              order_id: "ord_1",
+              status: "DELIVERED",
+              created_at: new Date(),
+              updated_at: new Date(),
+            },
+          ],
         }),
       };
       vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) => fn(mockClient));
-      const orderUpdateSpy = vi.spyOn(orderRepo, "updateOrderStatusInDb").mockResolvedValue({ success: true } as any);
+      const orderUpdateSpy = vi
+        .spyOn(orderRepo, "updateOrderStatusInDb")
+        .mockResolvedValue({ success: true } as any);
 
       const res = await shipmentRepo.updateShipmentStatus("shp_1", "DELIVERED");
       expect(res?.status).toBe("DELIVERED");
@@ -472,11 +541,21 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
       const mockClient = {
         query: vi.fn().mockResolvedValue({
           rowCount: 1,
-          rows: [{ id: "shp_2", order_id: "ord_2", status: "OUT_FOR_DELIVERY", created_at: new Date(), updated_at: new Date() }],
+          rows: [
+            {
+              id: "shp_2",
+              order_id: "ord_2",
+              status: "OUT_FOR_DELIVERY",
+              created_at: new Date(),
+              updated_at: new Date(),
+            },
+          ],
         }),
       };
       vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) => fn(mockClient));
-      const orderUpdateSpy = vi.spyOn(orderRepo, "updateOrderStatusInDb").mockResolvedValue({ success: true } as any);
+      const orderUpdateSpy = vi
+        .spyOn(orderRepo, "updateOrderStatusInDb")
+        .mockResolvedValue({ success: true } as any);
 
       const res = await shipmentRepo.updateShipmentStatus("shp_2", "OUT_FOR_DELIVERY");
       expect(res?.status).toBe("OUT_FOR_DELIVERY");
@@ -498,7 +577,10 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
         session: { id: "s_adm" } as any,
         user: { id: "adm_1", email: "admin@hvvertex.in", role: "ADMIN" } as any,
       });
-      vi.spyOn(userRepo, "findUserById").mockResolvedValue({ id: "adm_1", email: "admin@hvvertex.in" } as any);
+      vi.spyOn(userRepo, "findUserById").mockResolvedValue({
+        id: "adm_1",
+        email: "admin@hvvertex.in",
+      } as any);
       vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValue({
         id: "clm_bad",
         orderId: "ord_bad",
@@ -512,11 +594,14 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
       vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValue(0);
 
       for (const badVal of ["abc", 0, -50]) {
-        const req = new Request("https://admin.hvvertex.in/api/admin/damage-claims/clm_bad/approve", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resolutionType: "REFUND_EXCEPTION", refundAmount: badVal }),
-        });
+        const req = new Request(
+          "https://admin.hvvertex.in/api/admin/damage-claims/clm_bad/approve",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ resolutionType: "REFUND_EXCEPTION", refundAmount: badVal }),
+          },
+        );
         const res = await handlePaymentsFetchApi(req);
         expect(res?.status).toBe(400);
       }
@@ -544,7 +629,10 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
         ],
       } as any);
 
-      const res = await quoteRepo.convertQuoteToOrder("rfq_conv_1", { id: "adm_1", email: "a@hv.in" });
+      const res = await quoteRepo.convertQuoteToOrder("rfq_conv_1", {
+        id: "adm_1",
+        email: "a@hv.in",
+      });
       expect(res.success).toBe(false);
       expect(res.error).toMatch(/already.*converted/i);
     });
@@ -584,7 +672,17 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
         if (sql.includes("FROM products")) {
           return {
             rowCount: 1,
-            rows: [{ id: "prod_1", name: "Bolt", slug: "bolt", price: 10, unit: "1 Piece", images: "[]", category_name: "Bolts" }],
+            rows: [
+              {
+                id: "prod_1",
+                name: "Bolt",
+                slug: "bolt",
+                price: 10,
+                unit: "1 Piece",
+                images: "[]",
+                category_name: "Bolts",
+              },
+            ],
           } as any;
         }
         return { rowCount: 0, rows: [] } as any;
@@ -595,7 +693,16 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
           if (sql.includes("UPDATE products SET")) {
             return {
               rowCount: 1,
-              rows: [{ id: "prod_1", name: "Bolt", slug: "bolt", price: 10, unit: "1 Piece", images: "[]" }],
+              rows: [
+                {
+                  id: "prod_1",
+                  name: "Bolt",
+                  slug: "bolt",
+                  price: 10,
+                  unit: "1 Piece",
+                  images: "[]",
+                },
+              ],
             };
           }
           if (sql.includes("INSERT INTO product_variants")) {

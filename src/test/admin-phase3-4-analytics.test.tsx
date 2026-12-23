@@ -250,7 +250,12 @@ describe("Phase 3.4: Reports & Sales Analytics Backend Integration", () => {
       if (text.includes("ORDER BY total_spent DESC")) {
         return {
           rows: [
-            { name: "Apex Industrial", email: "proc@apex.in", order_count: 12, total_spent: "48500.00" },
+            {
+              name: "Apex Industrial",
+              email: "proc@apex.in",
+              order_count: 12,
+              total_spent: "48500.00",
+            },
           ],
           rowCount: 1,
         } as any;
@@ -290,7 +295,14 @@ describe("Phase 3.4: Reports & Sales Analytics Backend Integration", () => {
       }
       if (text.includes("DATE_TRUNC('year'") || text.includes("DATE_TRUNC('day'")) {
         return {
-          rows: [{ bucket_key: "2026", revenue: "213393.58", paid_revenue: "116763.88", order_count: 560 }],
+          rows: [
+            {
+              bucket_key: "2026",
+              revenue: "213393.58",
+              paid_revenue: "116763.88",
+              order_count: 560,
+            },
+          ],
           rowCount: 1,
         } as any;
       }
@@ -425,9 +437,7 @@ describe("Phase 3.4: Reports & Sales Analytics Backend Integration", () => {
     expect(filteredBody.dateRange.endAt).toBe("2026-11-30T23:59:59.999Z");
     expect(
       capturedParams.some(
-        (p) =>
-          p[0] === "2026-11-01T00:00:00.000Z" &&
-          p[1] === "2026-11-30T23:59:59.999Z",
+        (p) => p[0] === "2026-11-01T00:00:00.000Z" && p[1] === "2026-11-30T23:59:59.999Z",
       ),
     ).toBe(true);
   });
@@ -607,12 +617,59 @@ describe("Phase 3.4: Reports & Sales Analytics Backend Integration", () => {
         codRevenue: 22150,
         codShare: 10.38,
       },
-      refunds: { totalRefunds: 91, successfulRefunds: 88, pendingRefunds: 2, totalRefundedAmount: 94598, pendingRefundAmount: 503 },
-      customers: { totalRegisteredCustomers: 120, b2bCustomers: 4, orderingCustomersInRange: 39, repeatCustomersInRange: 17 },
-      categorySales: [{ categoryName: "Fasteners", unitsSold: 1200, revenue: 180000, sharePercent: 84.35 }],
-      topSelling: [{ id: "p1", name: "M6 Hex Bolt", sku: "BLT-M6", categoryName: "Fasteners", unitsSold: 1200, revenue: 180000, averagePrice: 150, sharePercent: 84.35 }],
-      leastSelling: [{ id: "p2", name: "Spring Washer", sku: "WSH-M3", categoryName: "Fasteners", unitsSold: 0, revenue: 0, averagePrice: 0, sharePercent: 0 }],
-      productSales: [{ id: "p1", name: "M6 Hex Bolt", sku: "BLT-M6", categoryName: "Fasteners", unitsSold: 1200, revenue: 180000, orderCount: 40, averagePrice: 150, sharePercent: 84.35 }],
+      refunds: {
+        totalRefunds: 91,
+        successfulRefunds: 88,
+        pendingRefunds: 2,
+        totalRefundedAmount: 94598,
+        pendingRefundAmount: 503,
+      },
+      customers: {
+        totalRegisteredCustomers: 120,
+        b2bCustomers: 4,
+        orderingCustomersInRange: 39,
+        repeatCustomersInRange: 17,
+      },
+      categorySales: [
+        { categoryName: "Fasteners", unitsSold: 1200, revenue: 180000, sharePercent: 84.35 },
+      ],
+      topSelling: [
+        {
+          id: "p1",
+          name: "M6 Hex Bolt",
+          sku: "BLT-M6",
+          categoryName: "Fasteners",
+          unitsSold: 1200,
+          revenue: 180000,
+          averagePrice: 150,
+          sharePercent: 84.35,
+        },
+      ],
+      leastSelling: [
+        {
+          id: "p2",
+          name: "Spring Washer",
+          sku: "WSH-M3",
+          categoryName: "Fasteners",
+          unitsSold: 0,
+          revenue: 0,
+          averagePrice: 0,
+          sharePercent: 0,
+        },
+      ],
+      productSales: [
+        {
+          id: "p1",
+          name: "M6 Hex Bolt",
+          sku: "BLT-M6",
+          categoryName: "Fasteners",
+          unitsSold: 1200,
+          revenue: 180000,
+          orderCount: 40,
+          averagePrice: 150,
+          sharePercent: 84.35,
+        },
+      ],
       productPagination: { page: 1, limit: 10, totalItems: 127, totalPages: 13 },
       allProductSalesCount: 127,
       categoriesList: ["Fasteners"],

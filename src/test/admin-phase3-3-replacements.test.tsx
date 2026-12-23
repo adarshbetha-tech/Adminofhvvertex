@@ -273,7 +273,12 @@ describe("Phase 3.3: Admin Replacements & Damage Claims DB Integration", () => {
       id === "clm_live_101"
         ? existingClaim
         : id === "clm_refunded"
-          ? { ...existingClaim, id: "clm_refunded", status: "REFUNDED", resolutionType: "REFUND_EXCEPTION" }
+          ? {
+              ...existingClaim,
+              id: "clm_refunded",
+              status: "REFUNDED",
+              resolutionType: "REFUND_EXCEPTION",
+            }
           : null,
     );
     vi.spyOn(claimsRepo, "findReplacementByClaimId").mockResolvedValue(null);
@@ -452,7 +457,7 @@ describe("Phase 3.3: Admin Replacements & Damage Claims DB Integration", () => {
 
   it("5. Sanitizes database errors on GET, PATCH, and dispatch without exposing raw DB messages", async () => {
     setupAuthMocks();
-    const dbErr = new Error("FATAL: relation \"damage_claims\" password mismatch at 10.0.0.5");
+    const dbErr = new Error('FATAL: relation "damage_claims" password mismatch at 10.0.0.5');
 
     vi.spyOn(claimsRepo, "listEnrichedDamageClaims").mockRejectedValue(dbErr);
     vi.spyOn(claimsRepo, "findDamageClaimById").mockRejectedValue(dbErr);

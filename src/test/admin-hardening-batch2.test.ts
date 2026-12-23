@@ -63,7 +63,8 @@ describe("Admin Hardening — RBAC, Health Details & Error Sanitization", () => 
   beforeEach(() => {
     vi.restoreAllMocks();
     process.env["DATABASE_PROVIDER"] = "local";
-    process.env["DATABASE_URL"] ||= "postgresql://postgres:postgres@localhost:5432/hv_vertex_ecommerce";
+    process.env["DATABASE_URL"] ||=
+      "postgresql://postgres:postgres@localhost:5432/hv_vertex_ecommerce";
   });
 
   afterEach(() => {
@@ -71,10 +72,14 @@ describe("Admin Hardening — RBAC, Health Details & Error Sanitization", () => 
   });
 
   it("requires ADMIN role on GET /api/inventory/movements and GET /api/inventory/low-stock", async () => {
-    const anonMovements = await handleFetchApi(new Request("http://localhost:3001/api/inventory/movements"));
+    const anonMovements = await handleFetchApi(
+      new Request("http://localhost:3001/api/inventory/movements"),
+    );
     expect(anonMovements!.status).toBe(403);
 
-    const anonLowStock = await handleFetchApi(new Request("http://localhost:3001/api/inventory/low-stock"));
+    const anonLowStock = await handleFetchApi(
+      new Request("http://localhost:3001/api/inventory/low-stock"),
+    );
     expect(anonLowStock!.status).toBe(403);
 
     mockCustomerSession();

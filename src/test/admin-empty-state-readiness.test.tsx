@@ -50,7 +50,8 @@ describe("HV VERTEX Admin — Storage Version Migration & Admin Empty States", (
     }
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
 
       if (url.includes("/api/admin/products")) {
         return new Response(
@@ -145,9 +146,7 @@ describe("HV VERTEX Admin — Storage Version Migration & Admin Empty States", (
 
     getLowStockThreshold();
     expect(localStorage.getItem("vx-admin-store-version")).toBe("4");
-    const migrated = JSON.parse(
-      localStorage.getItem("vertex_standalone_admin_store") || "{}",
-    );
+    const migrated = JSON.parse(localStorage.getItem("vertex_standalone_admin_store") || "{}");
     expect(
       Array.isArray(migrated.orders) &&
         migrated.orders.some((o: { id?: string }) => o.id === "STALE-ORDER"),

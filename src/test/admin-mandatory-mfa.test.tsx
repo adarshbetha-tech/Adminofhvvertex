@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import AdminLogin from "@/admin/pages/Login";
-import { getStoredSession, setStoredSession, loginUser, verifyMfaLogin } from "@/admin/services/authApi";
+import {
+  getStoredSession,
+  setStoredSession,
+  loginUser,
+  verifyMfaLogin,
+} from "@/admin/services/authApi";
 import { handleLoginStep1, handleVerify2Fa } from "@/server/authServerApi";
 import * as userRepo from "@/server/db/repositories/userRepository";
 import * as otpRepo from "@/server/db/repositories/otpRepository";
@@ -91,7 +96,7 @@ describe("HV VERTEX — Admin Login: Mandatory Two-Step Verification", () => {
       const inlineError = screen.getByTestId("admin-mfa-inline-error");
       expect(inlineError).toBeInTheDocument();
       expect(inlineError.textContent).toContain(
-        "Two-step verification is required for Admin Portal access. Please enable it to continue."
+        "Two-step verification is required for Admin Portal access. Please enable it to continue.",
       );
     });
 
@@ -122,7 +127,7 @@ describe("HV VERTEX — Admin Login: Mandatory Two-Step Verification", () => {
       const inlineError = screen.getByTestId("admin-mfa-inline-error");
       expect(inlineError).toBeInTheDocument();
       expect(inlineError.textContent).toContain(
-        "Two-step verification is required for Admin Portal access. Please enable it to continue."
+        "Two-step verification is required for Admin Portal access. Please enable it to continue.",
       );
       expect(onLoginSuccess).not.toHaveBeenCalled();
       expect(getStoredSession()).toBeNull();
@@ -229,9 +234,9 @@ describe("HV VERTEX — Admin Login: Mandatory Two-Step Verification", () => {
 
     it("verifyMfaLogin rejects invalid codes without writing to session storage", async () => {
       globalThis.fetch = mockAdminFetchSuccess();
-      await expect(
-        verifyMfaLogin({ code: "999999" })
-      ).rejects.toThrow(/Invalid verification code/i);
+      await expect(verifyMfaLogin({ code: "999999" })).rejects.toThrow(
+        /Invalid verification code/i,
+      );
 
       expect(getStoredSession()).toBeNull();
     });

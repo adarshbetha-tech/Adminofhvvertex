@@ -40,7 +40,8 @@ describe("Admin Telemetry Queries, Pagination & Timeout Isolation", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     process.env["DATABASE_PROVIDER"] = "local";
-    process.env["DATABASE_URL"] ||= "postgresql://postgres:postgres@localhost:5432/hv_vertex_ecommerce";
+    process.env["DATABASE_URL"] ||=
+      "postgresql://postgres:postgres@localhost:5432/hv_vertex_ecommerce";
   });
 
   afterEach(async () => {
@@ -128,9 +129,7 @@ describe("Admin Telemetry Queries, Pagination & Timeout Isolation", () => {
 
     const stats = await orderRepo.getDashboardStatsAdmin();
 
-    const recentCustomerSql = sqlLog.find(
-      (s) => s.includes("FROM users") && s.includes("LIMIT 5"),
-    );
+    const recentCustomerSql = sqlLog.find((s) => s.includes("FROM users") && s.includes("LIMIT 5"));
     expect(recentCustomerSql).toBeDefined();
     expect(recentCustomerSql).toContain("full_name");
     expect(recentCustomerSql).not.toMatch(/SELECT[^;]*\bname\b/);
@@ -340,9 +339,7 @@ describe("Admin Telemetry Queries, Pagination & Timeout Isolation", () => {
       .spyOn(addressRepo, "getAddressesByUserIds")
       .mockResolvedValue(new Map());
     const perUserAddrSpy = vi.spyOn(addressRepo, "getAddressesByUserId");
-    const ordersBatchSpy = vi
-      .spyOn(orderRepo, "findOrdersForCustomersBatch")
-      .mockResolvedValue([]);
+    const ordersBatchSpy = vi.spyOn(orderRepo, "findOrdersForCustomersBatch").mockResolvedValue([]);
     const getAllOrdersSpy = vi.spyOn(orderRepo, "getAllOrdersAdmin");
 
     vi.spyOn(pool, "query").mockImplementation(async (arg: any) => {

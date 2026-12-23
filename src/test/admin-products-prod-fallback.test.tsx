@@ -44,7 +44,8 @@ describe("HV VERTEX — getAdminProducts Production Error Handling", () => {
 
     let productCalls = 0;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/categories")) {
         return new Response(JSON.stringify({ success: true, categories: [] }), {
           status: 200,

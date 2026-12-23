@@ -137,16 +137,18 @@ describe("Phase 2: Admin Authentication Security Hardening", () => {
     expect(verifyData.user.role).toBe("ADMIN");
 
     // Client loginUser + verifyMfaLogin + getCurrentUser include credentials: "include"
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url: any, init?: RequestInit) => {
-      expect(init?.credentials).toBe("include");
-      if (url === "/api/auth/me") {
-        return new Response(JSON.stringify({ success: true, user: verifyData.user }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ success: true }), { status: 200 });
-    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url: any, init?: RequestInit) => {
+        expect(init?.credentials).toBe("include");
+        if (url === "/api/auth/me") {
+          return new Response(JSON.stringify({ success: true, user: verifyData.user }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      });
 
     const current = await authApi.getCurrentUser();
     expect(current.user.email).toBe(ADMIN_EMAIL);
@@ -265,11 +267,12 @@ describe("Phase 2: Admin Authentication Security Hardening", () => {
       status: "ACTIVE" as const,
     });
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ success: false, error: "Authentication required." }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      }),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ success: false, error: "Authentication required." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
 
     await expect(authApi.getCurrentUser()).rejects.toMatchObject({ status: 401 });
@@ -342,20 +345,25 @@ describe("Phase 2: Admin Authentication Security Hardening", () => {
     expect(meResp?.status).toBe(403);
 
     // Frontend rejects non-ADMIN /api/auth/me payload and 403 admin API responses
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(
-        JSON.stringify({ success: true, user: { id: "cust-1", email: CUSTOMER_EMAIL, role: "CUSTOMER" } }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            user: { id: "cust-1", email: CUSTOMER_EMAIL, role: "CUSTOMER" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
     );
     await expect(authApi.getCurrentUser()).rejects.toMatchObject({ status: 403 });
     expect(authApi.getStoredSession()).toBeNull();
 
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ success: false, error: "Forbidden" }), {
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-      }),
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ success: false, error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
     );
     await expect(adminApi.getAdminCustomers()).rejects.toSatisfy(
       (e: unknown) => adminApi.isAdminAuthError(e) && (e as { status: number }).status === 403,
@@ -526,7 +534,10 @@ describe("Phase 2: Admin Authentication Security Hardening", () => {
     const logoutResp = await handleFetchApi(
       new Request("https://admin.hvvertex.in/api/auth/logout", {
         method: "POST",
-        headers: { Cookie: `vertex_admin_session_token=${liveToken}` },
+        headers: {
+          Origin: "https://admin.hvvertex.in",
+          Cookie: `vertex_admin_session_token=${liveToken}`,
+        },
       }),
     );
     expect(logoutResp?.status).toBe(200);
@@ -552,9 +563,9 @@ describe("Phase 2: Admin Authentication Security Hardening", () => {
       role: "ADMIN" as const,
       status: "ACTIVE" as const,
     });
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ success: true }), { status: 200 }),
-    );
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
     await authApi.logoutUser();
     expect(fetchSpy).toHaveBeenCalledWith(
       "/api/auth/logout",
@@ -702,10 +713,10 @@ describe("Phase 2: Admin Authentication Security Hardening", () => {
         );
       }
       if (url === "/api/auth/change-password") {
-        return new Response(
-          JSON.stringify({ success: false, error: "Authentication required." }),
-          { status: 401, headers: { "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ success: false, error: "Authentication required." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
       }
       return new Response(JSON.stringify({ success: false }), { status: 404 });
     });
