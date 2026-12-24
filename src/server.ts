@@ -8,6 +8,41 @@ import { handleFetchApi } from "./server/ordersApi";
 import { applySecurityHeaders } from "./server/middleware/securityHeaders";
 import { setRuntimeEnv } from "./server/db/config";
 import { verifyAdminDatabaseStartup } from "./server/db/startupCheck";
+import { closePool } from "./server/db/index";
+
+const SHUTDOWN_HOOK_KEY = "__hvAdminGracefulShutdownRegistered";
+
+export function registerGracefulShutdownHooks(options?: { force?: boolean }): boolean {
+  if (typeof process === "undefined" || typeof process.once !== "function") {
+    return false;
+  }
+  if (process.env["VITEST"] === "true" && !options?.force) {
+    return false;
+  }
+  const g = globalThis as Record<string, unknown>;
+  if (g[SHUTDOWN_HOOK_KEY] && !options?.force) {
+    return false;
+  }
+  g[SHUTDOWN_HOOK_KEY] = true;
+
+  const handleSignal = (signal: string) => {
+    void closePool()
+      .catch((err) => {
+        console.warn(`[AdminServer] Graceful pool shutdown error (${signal}):`, err);
+      })
+      .finally(() => {
+        if (!options?.force && typeof process.exit === "function") {
+          process.exit(0);
+        }
+      });
+  };
+
+  process.once("SIGTERM", () => handleSignal("SIGTERM"));
+  process.once("SIGINT", () => handleSignal("SIGINT"));
+  return true;
+}
+
+registerGracefulShutdownHooks();
 
 const cspNonceStorage = new AsyncLocalStorage<string>();
 (globalThis as any).__hvGetCspNonce = () => cspNonceStorage.getStore();

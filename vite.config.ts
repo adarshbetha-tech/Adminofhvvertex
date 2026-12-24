@@ -30,6 +30,9 @@ export default async (env: any) => {
     tanstackStart: {
       server: { entry: "server" },
     },
+    nitro: {
+      preset: process.env["NITRO_PRESET"] || "node-server",
+    },
   });
 
   const config = await configFn(env);
