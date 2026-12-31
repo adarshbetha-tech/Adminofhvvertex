@@ -261,7 +261,11 @@ export async function readClaimEvidenceBuffer(input: {
       cfg: { ...cfg, bucket },
       key,
     });
-    const res = await fetch(signed.url, { method: "GET", headers: signed.headers });
+    const res = await fetch(signed.url, {
+      method: "GET",
+      signal: AbortSignal.timeout(15_000),
+      headers: signed.headers,
+    });
     if (!res.ok) return null;
     const arr = await res.arrayBuffer();
     return {
@@ -328,7 +332,11 @@ export async function readRfqAttachmentBuffer(input: {
       cfg: { ...cfg, bucket },
       key,
     });
-    const res = await fetch(signed.url, { method: "GET", headers: signed.headers });
+    const res = await fetch(signed.url, {
+      method: "GET",
+      signal: AbortSignal.timeout(15_000),
+      headers: signed.headers,
+    });
     if (!res.ok) return null;
     const arr = await res.arrayBuffer();
     return {

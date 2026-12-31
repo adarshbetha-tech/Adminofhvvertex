@@ -56,10 +56,13 @@ export function generateVerificationCode(): string {
 }
 
 /**
- * Computes a secure SHA-256 hash of a verification code for safe storage at rest.
+ * Computes a salted SHA-256 hash of a verification code for safe storage at rest.
+ * Format: s256:<random-16-byte-hex-salt>:<sha256-hex(salt + ":" + code)>
  */
 export function hashVerificationCode(code: string): string {
-  return createHash("sha256").update(code.trim()).digest("hex");
+  const salt = randomBytes(16).toString("hex");
+  const digest = createHash("sha256").update(`${salt}:${code.trim()}`).digest("hex");
+  return `s256:${salt}:${digest}`;
 }
 
 /**
@@ -78,12 +81,24 @@ export function generateSessionToken(): string {
 
 /**
  * Constant-time comparison between submitted code and stored hash.
+ * Supports salted format `s256:<salt>:<digest>` and legacy unsalted 64-hex SHA-256 hashes.
  */
 export function verifyVerificationCode(submittedCode: string, storedHash: string): boolean {
   if (!submittedCode || !storedHash) return false;
-  const submittedHash = hashVerificationCode(submittedCode);
-  const bufA = Buffer.from(submittedHash, "utf-8");
-  const bufB = Buffer.from(storedHash, "utf-8");
+  const trimmedCode = submittedCode.trim();
+  let candidateDigest: string;
+  let expectedDigest: string;
+  if (storedHash.startsWith("s256:")) {
+    const parts = storedHash.split(":");
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return false;
+    candidateDigest = createHash("sha256").update(`${parts[1]}:${trimmedCode}`).digest("hex");
+    expectedDigest = parts[2];
+  } else {
+    candidateDigest = createHash("sha256").update(trimmedCode).digest("hex");
+    expectedDigest = storedHash;
+  }
+  const bufA = Buffer.from(candidateDigest, "utf-8");
+  const bufB = Buffer.from(expectedDigest, "utf-8");
   if (bufA.length !== bufB.length) return false;
   return timingSafeEqual(bufA, bufB);
 }

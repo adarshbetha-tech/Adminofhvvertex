@@ -1,5 +1,5 @@
 import { query, withTransaction } from "../index";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { createOrderInDb } from "./orderRepository";
 import { sendRfqConfirmationEmail, sendQuotationNotificationEmail } from "../../email/emailService";
 
@@ -228,7 +228,7 @@ export async function createQuoteRequest(input: CreateQuoteInput): Promise<Store
   }
 
   const id = `rfq_${Date.now()}_${randomUUID().slice(0, 8)}`;
-  const rfqNumber = `RFQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+  const rfqNumber = `RFQ-${new Date().getFullYear()}-${randomInt(100000, 1000000)}`;
   const now = new Date();
   const quantity = Math.max(1, Number(input.quantity || 1));
   const technicalSpecs = (input.technicalSpecs || input.productDetails || "").trim() || null;
@@ -658,6 +658,7 @@ export async function convertQuoteToOrder(
         packSize: `${quote.quotedQuantity || quote.quantity} units bulk pack`,
       },
     ],
+    allowCustomSkuPrice: true,
     shippingFee: quote.shippingFee,
     taxAmount: quote.taxAmount,
     totalAmount: quote.quotedAmount,

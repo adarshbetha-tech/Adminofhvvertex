@@ -51,6 +51,12 @@ describe("Admin Phase 2 Closure Parity (Timeout Safety, Monotonicity & Lock-Firs
         if (/FROM orders .* FOR UPDATE/i.test(sql)) {
           return { rowCount: 1, rows: [orderRow] };
         }
+        if (/FROM order_items WHERE id = \$1/i.test(sql)) {
+          return { rowCount: 1, rows: [{ quantity: 5 }] };
+        }
+        if (/COALESCE\(SUM\(quantity\), 0\)/i.test(sql)) {
+          return { rowCount: 1, rows: [{ total_qty: 1 }] };
+        }
         return { rowCount: 0, rows: [] };
       }),
     });
@@ -123,6 +129,8 @@ describe("Admin Phase 2 Closure Parity (Timeout Safety, Monotonicity & Lock-Firs
     vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValueOnce({
       id: "clm_to_1",
       orderId: "ord_to_c",
+      orderItemId: "oi_to_1",
+      quantity: 1,
       status: "PENDING",
     } as any);
     vi.spyOn(orderRepo, "findOrderById").mockResolvedValueOnce({

@@ -492,6 +492,66 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         }
 
         const confirmedCf = cfRefund.data!;
+        const returnedCfOrderId = String(confirmedCf.orderId || "").trim();
+        const returnedRefundAmount = Number(confirmedCf.refundAmount);
+        const orderMismatch =
+          returnedCfOrderId &&
+          step1Result.gatewayOrderId &&
+          returnedCfOrderId !== String(step1Result.gatewayOrderId) &&
+          String((confirmedCf.rawResponse as any)?.order_id || "").trim() !==
+            String(step1Result.gatewayOrderId);
+        const amountMismatch =
+          Number.isFinite(returnedRefundAmount) &&
+          returnedRefundAmount > 0 &&
+          Math.abs(returnedRefundAmount - step1Result.refundAmount) > 0.01;
+        if (orderMismatch || amountMismatch) {
+          const mismatchReason = orderMismatch
+            ? `Cashfree refund response order mismatch (expected ${step1Result.gatewayOrderId}).`
+            : `Cashfree refund response amount mismatch (expected ₹${step1Result.refundAmount}, got ₹${returnedRefundAmount}).`;
+          await withTransaction(async (client) => {
+            await refundRepo.updateRefundStatus(
+              refundId!,
+              {
+                status: "PENDING",
+                cfRefundId: confirmedCf.cfRefundId || null,
+                failureReason: mismatchReason,
+                gatewayResponse: {
+                  ...(confirmedCf.rawResponse || {}),
+                  idempotencyKey,
+                  inFlight: false,
+                  mismatch: true,
+                  reviewRequired: true,
+                  expectedAmount: step1Result.refundAmount,
+                  returnedRefundAmount,
+                },
+              },
+              client,
+            );
+          }).catch(() => {});
+          await auditLogRepo
+            .recordAuditLog({
+              action: "CANCELLATION_REFUND_MISMATCH",
+              entityType: "CANCELLATION_REQUEST",
+              entityId: preCancelReq.id,
+              actorId: auth.user.id,
+              actorEmail: auth.user.email,
+              actorRole: auth.user.role,
+              details: {
+                orderId: preOrder.id,
+                refundId,
+                expectedAmount: step1Result.refundAmount,
+                returnedRefundAmount,
+                mismatchReason,
+              },
+            })
+            .catch(() => {});
+          return jsonResponse(502, {
+            success: false,
+            reviewRequired: true,
+            refundId,
+            error: mismatchReason,
+          });
+        }
         refundStatusResult = confirmedCf.refundStatus;
 
         const step3Res = await withTransaction(async (client) => {
@@ -547,7 +607,8 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
                   : lockOrdRes.rows?.[0]?.payment_status || step1Result.lockedPayStatus,
               cancellationReason: preCancelReq.reason,
               adminNotes: `Cancellation request approved by admin ${auth.user.email}.`,
-            },
+              ...(refundStatusResult === "SUCCESS" ? { _allowManualPaymentStatus: true } : {}),
+            } as any,
             client,
           );
           if (!orderUpdate.success) {
@@ -583,7 +644,8 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
                 refundStatusResult === "SUCCESS" ? "REFUNDED" : step1Result.lockedPayStatus,
               cancellationReason: preCancelReq.reason,
               adminNotes: `Cancellation request approved by admin ${auth.user.email}.`,
-            },
+              ...(refundStatusResult === "SUCCESS" ? { _allowManualPaymentStatus: true } : {}),
+            } as any,
             client,
           );
           if (!orderUpdate.success) {
@@ -655,18 +717,38 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       const body = await request.json().catch(() => ({}));
       const adminNotes = String(body.notes || body.reason || "Rejected by administrator").trim();
 
-      const cancelReq = await claimsRepo.findCancellationById(cancelId);
-      if (!cancelReq) {
-        return jsonResponse(404, { success: false, error: "Cancellation request not found." });
-      }
-
       const validAdminId = await resolveDbUserId(auth.user);
-
-      await claimsRepo.updateCancellationStatus(cancelReq.id, {
-        status: "REJECTED",
-        reviewedBy: validAdminId,
-        adminNotes,
+      const cancelLock = await withTransaction(async (client) => {
+        const lockRes = await client.query<{ id: string; status: string }>(
+          "SELECT id, status FROM cancellation_requests WHERE id = $1 LIMIT 1 FOR UPDATE;",
+          [cancelId],
+        );
+        if (!lockRes.rowCount || !lockRes.rows[0]) {
+          return { ok: false as const, status: 404, error: "Cancellation request not found." };
+        }
+        const curCancelStatus = String(lockRes.rows[0].status || "").toUpperCase();
+        if (curCancelStatus === "APPROVED" || curCancelStatus === "REJECTED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `Cancellation request is already in terminal state '${curCancelStatus}'.`,
+          };
+        }
+        await claimsRepo.updateCancellationStatus(
+          lockRes.rows[0].id,
+          {
+            status: "REJECTED",
+            reviewedBy: validAdminId,
+            adminNotes,
+          },
+          client,
+        );
+        return { ok: true as const, id: lockRes.rows[0].id };
       });
+      if (!cancelLock.ok) {
+        return jsonResponse(cancelLock.status, { success: false, error: cancelLock.error });
+      }
+      const cancelReq = { id: cancelLock.id };
 
       await auditLogRepo
         .recordAuditLog({
@@ -854,55 +936,163 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const claim = await claimsRepo.findDamageClaimById(claimId);
-      if (!claim) {
-        return jsonResponse(404, { success: false, error: "Damage claim not found." });
-      }
-
-      const nextStatus = normalizedStatus ?? claim.status;
-      if (claim.status === "REFUNDED" && nextStatus !== "REFUNDED") {
-        return jsonResponse(409, {
-          success: false,
-          error: "Damage claim has already been settled with a refund exception.",
-        });
-      }
-
-      const nextResolution =
-        normalizedResolution ??
-        (nextStatus === "APPROVED" || nextStatus === "REPLACED"
-          ? "REPLACEMENT"
-          : nextStatus === "REJECTED"
-            ? "REJECTED"
-            : (claim.resolutionType ?? undefined));
-
       const validAdminId = await resolveDbUserId(auth.user);
 
-      let replacement: claimsRepo.StoredReplacement | null = null;
-      if (nextStatus === "APPROVED") {
-        const existingReplacement = await claimsRepo.findReplacementByClaimId(claim.id);
-        if (existingReplacement) {
-          replacement = existingReplacement;
-        } else {
-          replacement = await claimsRepo.createReplacement({
-            id: `rep_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
-            claimId: claim.id,
-            orderId: claim.orderId,
-            orderItemId: claim.orderItemId,
-            customerId: claim.customerId,
-            quantity: claim.quantity,
-            adminNotes: normalizedNotes || "Replacement approved for warehouse dispatch.",
-          });
-        }
-      } else {
-        replacement = await claimsRepo.findReplacementByClaimId(claim.id);
-      }
+      // F-06: Wrap damage-claim PATCH in transactional FOR UPDATE lock + monotonic state machine
+      const ALLOWED_CLAIM_TRANSITIONS: Record<string, string[]> = {
+        PENDING: ["PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED"],
+        UNDER_REVIEW: ["UNDER_REVIEW", "APPROVED", "REJECTED"],
+        APPROVED: ["APPROVED", "REPLACED", "REFUNDED"],
+        REPLACED: ["REPLACED"],
+        REFUNDED: ["REFUNDED"],
+        REJECTED: ["REJECTED"],
+      };
 
-      const updatedClaim = await claimsRepo.updateDamageClaimStatus(claim.id, {
-        status: nextStatus,
-        resolutionType: nextResolution ?? null,
-        adminNotes: normalizedNotes !== undefined ? normalizedNotes : (claim.adminNotes ?? null),
-        reviewedBy: validAdminId,
+      const txRes = await withTransaction(async (client) => {
+        const claimPreRes = await client.query<{ order_id: string }>(
+          `SELECT order_id FROM damage_claims WHERE id = $1 LIMIT 1;`,
+          [claimId],
+        );
+        if (claimPreRes.rowCount === 0 || !claimPreRes.rows[0]) {
+          return { ok: false as const, status: 404, error: "Damage claim not found." };
+        }
+        // Deterministic lock ordering: orders -> damage_claims
+        await client.query(`SELECT id FROM orders WHERE id = $1 FOR UPDATE;`, [
+          claimPreRes.rows[0].order_id,
+        ]);
+
+        const lockRes = await client.query<{
+          id: string;
+          status: string;
+          order_id: string;
+          order_item_id: string;
+          customer_id: string | null;
+          quantity: number;
+          resolution_type: string | null;
+          admin_notes: string | null;
+        }>(
+          `SELECT id, status, order_id, order_item_id, customer_id, quantity, resolution_type, admin_notes
+           FROM damage_claims WHERE id = $1 FOR UPDATE;`,
+          [claimId],
+        );
+        if (lockRes.rowCount === 0 || !lockRes.rows[0]) {
+          return { ok: false as const, status: 404, error: "Damage claim not found." };
+        }
+        const locked = lockRes.rows[0];
+        const currentStatus = String(locked.status || "PENDING").toUpperCase();
+        const nextStatus = normalizedStatus ?? currentStatus;
+        if (currentStatus === "REFUNDED" && nextStatus !== "REFUNDED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: "Damage claim has already been settled with a refund exception.",
+          };
+        }
+        const allowedNext = ALLOWED_CLAIM_TRANSITIONS[currentStatus] || [currentStatus];
+        if (!allowedNext.includes(nextStatus)) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `Invalid damage claim transition from '${currentStatus}' to '${nextStatus}'.`,
+          };
+        }
+
+        // F-06: Enforce ordered & cumulative quantity check when approving replacement via PATCH
+        if (nextStatus === "APPROVED") {
+          const oiRes = await client.query<{ quantity: number }>(
+            "SELECT quantity FROM order_items WHERE id = $1 LIMIT 1 FOR UPDATE;",
+            [locked.order_item_id],
+          );
+          if (!oiRes.rowCount || !oiRes.rows[0]) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: "Associated order item record not found for this damage claim.",
+            };
+          }
+          const orderedQty = Number(oiRes.rows[0].quantity) || 0;
+          const claimQty = Number(locked.quantity);
+          if (!Number.isInteger(claimQty) || claimQty <= 0 || claimQty > orderedQty) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Invalid claim quantity (${locked.quantity}) for ordered quantity (${orderedQty}).`,
+            };
+          }
+          const cumRes = await client.query<{ total_qty: number }>(
+            `SELECT COALESCE(SUM(quantity), 0)::int AS total_qty
+             FROM damage_claims
+             WHERE order_item_id = $1 AND status <> 'REJECTED';`,
+            [locked.order_item_id],
+          );
+          const totalClaimed = Number(cumRes.rows[0]?.total_qty || 0);
+          if (totalClaimed > orderedQty) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Cumulative claim quantity (${totalClaimed}) exceeds ordered quantity (${orderedQty}).`,
+            };
+          }
+        }
+
+        const nextResolution =
+          normalizedResolution ??
+          (nextStatus === "APPROVED" || nextStatus === "REPLACED"
+            ? "REPLACEMENT"
+            : nextStatus === "REJECTED"
+              ? "REJECTED"
+              : (locked.resolution_type ?? undefined));
+
+        let replacement: claimsRepo.StoredReplacement | null = null;
+        if (nextStatus === "APPROVED") {
+          const existingReplacement = await claimsRepo.findReplacementByClaimId(locked.id, client);
+          if (existingReplacement) {
+            replacement = existingReplacement;
+          } else {
+            replacement = await claimsRepo.createReplacement(
+              {
+                id: `rep_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
+                claimId: locked.id,
+                orderId: locked.order_id,
+                orderItemId: locked.order_item_id,
+                customerId: locked.customer_id ?? "",
+                quantity: locked.quantity,
+                adminNotes: normalizedNotes || "Replacement approved for warehouse dispatch.",
+              },
+              client,
+            );
+          }
+        } else {
+          replacement = await claimsRepo.findReplacementByClaimId(locked.id, client);
+        }
+
+        const updatedClaim = await claimsRepo.updateDamageClaimStatus(
+          locked.id,
+          {
+            status: nextStatus as any,
+            resolutionType: (nextResolution ?? null) as any,
+            adminNotes:
+              normalizedNotes !== undefined ? normalizedNotes : (locked.admin_notes ?? null),
+            reviewedBy: validAdminId,
+          },
+          client,
+        );
+
+        return {
+          ok: true as const,
+          claimId: locked.id,
+          updatedClaim,
+          replacement,
+          nextStatus,
+          nextResolution,
+        };
       });
+
+      if (!txRes.ok) {
+        return jsonResponse(txRes.status, { success: false, error: txRes.error });
+      }
+      const { updatedClaim, replacement, nextStatus, nextResolution } = txRes;
+      const claim = { id: txRes.claimId };
 
       const enrichedClaim =
         (await claimsRepo.findEnrichedDamageClaimById(claim.id)) || updatedClaim;
@@ -965,25 +1155,93 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
 
       // RULE 2: Replacement is default resolution
       if (resolutionType === "REPLACEMENT") {
-        const existingRep = await claimsRepo.findReplacementByClaimId(claim.id);
-        const replacement =
-          existingRep ||
-          (await claimsRepo.createReplacement({
-            id: `rep_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
-            claimId: claim.id,
-            orderId: claim.orderId,
-            orderItemId: claim.orderItemId,
-            customerId: claim.customerId,
-            quantity: claim.quantity,
-            adminNotes: adminNotes || "Replacement approved for damaged item.",
-          }));
-
-        await claimsRepo.updateDamageClaimStatus(claim.id, {
-          status: "APPROVED",
-          resolutionType: "REPLACEMENT",
-          adminNotes,
-          reviewedBy: validAdminId,
+        const repLock = await withTransaction(async (client) => {
+          // Deterministic lock ordering: orders -> damage_claims -> order_items
+          await client.query("SELECT id FROM orders WHERE id = $1 FOR UPDATE;", [claim.orderId]);
+          const lockRes = await client.query<{ status: string }>(
+            "SELECT status FROM damage_claims WHERE id = $1 LIMIT 1 FOR UPDATE;",
+            [claim.id],
+          );
+          if (!lockRes.rowCount || !lockRes.rows[0]) {
+            return { ok: false as const, status: 404, error: "Damage claim not found." };
+          }
+          const curRepStatus = String(lockRes.rows[0].status || "").toUpperCase();
+          if (
+            curRepStatus === "REJECTED" ||
+            curRepStatus === "REFUNDED" ||
+            curRepStatus === "REPLACED"
+          ) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Cannot approve replacement for claim in terminal state '${curRepStatus}'.`,
+            };
+          }
+          const oiRes = await client.query<{ quantity: number }>(
+            "SELECT quantity FROM order_items WHERE id = $1 LIMIT 1 FOR UPDATE;",
+            [claim.orderItemId],
+          );
+          if (!oiRes.rowCount || !oiRes.rows[0]) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: "Associated order item record not found for this damage claim.",
+            };
+          }
+          const orderedQty = Number(oiRes.rows[0].quantity) || 0;
+          const claimQty = Number(claim.quantity);
+          if (!Number.isInteger(claimQty) || claimQty <= 0 || claimQty > orderedQty) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Invalid claim quantity (${claim.quantity}) for ordered quantity (${orderedQty}).`,
+            };
+          }
+          const cumRes = await client.query<{ total_qty: number }>(
+            `SELECT COALESCE(SUM(quantity), 0)::int AS total_qty
+             FROM damage_claims
+             WHERE order_item_id = $1 AND status <> 'REJECTED';`,
+            [claim.orderItemId],
+          );
+          const totalClaimed = Number(cumRes.rows[0]?.total_qty || 0);
+          if (totalClaimed > orderedQty) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Cumulative claim quantity (${totalClaimed}) exceeds ordered quantity (${orderedQty}).`,
+            };
+          }
+          const existingRep = await claimsRepo.findReplacementByClaimId(claim.id, client);
+          const rep =
+            existingRep ||
+            (await claimsRepo.createReplacement(
+              {
+                id: `rep_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
+                claimId: claim.id,
+                orderId: claim.orderId,
+                orderItemId: claim.orderItemId,
+                customerId: claim.customerId,
+                quantity: claim.quantity,
+                adminNotes: adminNotes || "Replacement approved for damaged item.",
+              },
+              client,
+            ));
+          await claimsRepo.updateDamageClaimStatus(
+            claim.id,
+            {
+              status: "APPROVED",
+              resolutionType: "REPLACEMENT",
+              adminNotes,
+              reviewedBy: validAdminId,
+            },
+            client,
+          );
+          return { ok: true as const, replacement: rep };
         });
+        if (!repLock.ok) {
+          return jsonResponse(repLock.status, { success: false, error: repLock.error });
+        }
+        const replacement = repLock.replacement;
 
         await auditLogRepo
           .recordAuditLog({
@@ -1067,6 +1325,42 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
               : 0;
           const otherRefunded = Math.max(0, roundCurrency(totalRefunded - selfCommitted));
           const remainingBalance = Math.max(0, roundCurrency(totalPaid - otherRefunded));
+
+          // F-06: Fail closed when order_item_id is missing; validate claim.quantity and cumulative claimed qty.
+          const oiRes = await client.query<{ quantity: number }>(
+            "SELECT quantity FROM order_items WHERE id = $1 LIMIT 1 FOR UPDATE;",
+            [claim.orderItemId],
+          );
+          if (!oiRes.rowCount || !oiRes.rows[0]) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: "Associated order item record not found for this damage claim.",
+            };
+          }
+          const orderedQty = Number(oiRes.rows[0].quantity) || 0;
+          const claimQty = Number(claim.quantity);
+          if (!Number.isInteger(claimQty) || claimQty <= 0 || claimQty > orderedQty) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Invalid claim quantity (${claim.quantity}) for ordered quantity (${orderedQty}).`,
+            };
+          }
+          const cumRes = await client.query<{ total_qty: number }>(
+            `SELECT COALESCE(SUM(quantity), 0)::int AS total_qty
+             FROM damage_claims
+             WHERE order_item_id = $1 AND status <> 'REJECTED';`,
+            [claim.orderItemId],
+          );
+          const totalClaimed = Number(cumRes.rows[0]?.total_qty || 0);
+          if (totalClaimed > orderedQty) {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Cumulative claim quantity (${totalClaimed}) exceeds ordered quantity (${orderedQty}).`,
+            };
+          }
 
           const refundAmount = hasExplicitRefundAmount
             ? Number(body.refundAmount)
@@ -1275,6 +1569,66 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
           }
 
           const confirmedCfData = cfRes.data!;
+          const claimReturnedOrderId = String(confirmedCfData.orderId || "").trim();
+          const claimReturnedAmount = Number(confirmedCfData.refundAmount);
+          const claimOrderMismatch =
+            claimReturnedOrderId &&
+            claimReserve.gatewayOrderId &&
+            claimReturnedOrderId !== String(claimReserve.gatewayOrderId) &&
+            String((confirmedCfData.rawResponse as any)?.order_id || "").trim() !==
+              String(claimReserve.gatewayOrderId);
+          const claimAmountMismatch =
+            Number.isFinite(claimReturnedAmount) &&
+            claimReturnedAmount > 0 &&
+            Math.abs(claimReturnedAmount - refundAmount) > 0.01;
+          if (claimOrderMismatch || claimAmountMismatch) {
+            const mismatchReason = claimOrderMismatch
+              ? `Cashfree refund response order mismatch (expected ${claimReserve.gatewayOrderId}).`
+              : `Cashfree refund response amount mismatch (expected ₹${refundAmount}, got ₹${claimReturnedAmount}).`;
+            const updatedMismatch = await withTransaction(async (client) => {
+              return refundRepo.updateRefundStatus(
+                refundRecord.id,
+                {
+                  status: "PENDING",
+                  cfRefundId: confirmedCfData.cfRefundId || null,
+                  failureReason: mismatchReason,
+                  gatewayResponse: {
+                    ...(confirmedCfData.rawResponse || {}),
+                    idempotencyKey,
+                    inFlight: false,
+                    mismatch: true,
+                    reviewRequired: true,
+                    expectedAmount: refundAmount,
+                    returnedRefundAmount: claimReturnedAmount,
+                  },
+                },
+                client,
+              );
+            }).catch(() => null);
+            await auditLogRepo
+              .recordAuditLog({
+                action: "DAMAGE_CLAIM_REFUND_MISMATCH",
+                entityType: "DAMAGE_CLAIM",
+                entityId: claim.id,
+                actorId: auth.user.id,
+                actorEmail: auth.user.email,
+                actorRole: auth.user.role,
+                details: {
+                  orderId: order.id,
+                  refundId: refundRecord.id,
+                  expectedAmount: refundAmount,
+                  claimReturnedAmount,
+                  mismatchReason,
+                },
+              })
+              .catch(() => {});
+            return jsonResponse(502, {
+              success: false,
+              reviewRequired: true,
+              error: mismatchReason,
+              refund: updatedMismatch || refundRecord,
+            });
+          }
           const finalized = await withTransaction(async (client) => {
             await client.query(
               "SELECT id FROM orders WHERE id = $1 OR order_number = $1 LIMIT 1 FOR UPDATE;",
@@ -1376,17 +1730,46 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       ).trim();
       const validAdminId = await resolveDbUserId(auth.user);
 
-      const claim = await claimsRepo.findDamageClaimById(claimId);
-      if (!claim) {
-        return jsonResponse(404, { success: false, error: "Damage claim not found." });
-      }
-
-      await claimsRepo.updateDamageClaimStatus(claim.id, {
-        status: "REJECTED",
-        resolutionType: "REJECTED",
-        adminNotes,
-        reviewedBy: validAdminId,
+      const rejectClaimLock = await withTransaction(async (client) => {
+        const lockRes = await client.query<{ id: string; status: string }>(
+          "SELECT id, status FROM damage_claims WHERE id = $1 LIMIT 1 FOR UPDATE;",
+          [claimId],
+        );
+        if (!lockRes.rowCount || !lockRes.rows[0]) {
+          return { ok: false as const, status: 404, error: "Damage claim not found." };
+        }
+        const curClaimStatus = String(lockRes.rows[0].status || "").toUpperCase();
+        if (
+          curClaimStatus === "APPROVED" ||
+          curClaimStatus === "REFUNDED" ||
+          curClaimStatus === "REPLACED" ||
+          curClaimStatus === "REJECTED"
+        ) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `Damage claim is already in terminal state '${curClaimStatus}'.`,
+          };
+        }
+        await claimsRepo.updateDamageClaimStatus(
+          lockRes.rows[0].id,
+          {
+            status: "REJECTED",
+            resolutionType: "REJECTED",
+            adminNotes,
+            reviewedBy: validAdminId,
+          },
+          client,
+        );
+        return { ok: true as const, id: lockRes.rows[0].id };
       });
+      if (!rejectClaimLock.ok) {
+        return jsonResponse(rejectClaimLock.status, {
+          success: false,
+          error: rejectClaimLock.error,
+        });
+      }
+      const claim = { id: rejectClaimLock.id };
 
       await auditLogRepo
         .recordAuditLog({
@@ -1468,41 +1851,78 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
     }
 
     try {
-      const replacement = await claimsRepo.findReplacementById(replacementId);
-      if (!replacement) {
-        return jsonResponse(404, { success: false, error: "Replacement record not found." });
-      }
-      if (replacement.status === "CANCELLED") {
-        return jsonResponse(409, {
-          success: false,
-          error: "Cannot dispatch a cancelled replacement.",
-        });
-      }
-      if (replacement.status === "DELIVERED") {
-        return jsonResponse(409, {
-          success: false,
-          error: "Replacement package has already been delivered.",
-        });
-      }
-
       const validAdminId = await resolveDbUserId(auth.user);
       const dispatchNote =
         adminNotes || `Replacement dispatched via ${carrier} (AWB: ${trackingNumber})`;
 
-      const updated = await claimsRepo.updateReplacementStatus(replacement.id, {
-        status: "DISPATCHED",
-        carrier,
-        trackingNumber,
-        adminNotes: dispatchNote,
-        dispatchedAt: new Date().toISOString(),
+      // F-06: Lock replacement row FOR UPDATE to prevent concurrent double-dispatch
+      const dispatchTx = await withTransaction(async (client) => {
+        const lockRep = await client.query<{ id: string; claim_id: string; status: string }>(
+          "SELECT id, claim_id, status FROM replacements WHERE id = $1 FOR UPDATE;",
+          [replacementId],
+        );
+        if (lockRep.rowCount === 0 || !lockRep.rows[0]) {
+          return { ok: false as const, status: 404, error: "Replacement record not found." };
+        }
+        const rep = lockRep.rows[0];
+        const repStatus = String(rep.status || "").toUpperCase();
+        if (repStatus === "CANCELLED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: "Cannot dispatch a cancelled replacement.",
+          };
+        }
+        if (repStatus === "DELIVERED" || repStatus === "DISPATCHED") {
+          return {
+            ok: false as const,
+            status: 409,
+            error: `Replacement package has already been ${repStatus.toLowerCase()}.`,
+          };
+        }
+        // F-06: Ensure associated damage claim has not been refunded or rejected before dispatching
+        const claimLock = await client.query<{ status: string }>(
+          "SELECT status FROM damage_claims WHERE id = $1 LIMIT 1 FOR UPDATE;",
+          [rep.claim_id],
+        );
+        if (claimLock.rowCount && claimLock.rows[0]) {
+          const clStatus = String(claimLock.rows[0].status || "").toUpperCase();
+          if (clStatus === "REFUNDED" || clStatus === "REJECTED") {
+            return {
+              ok: false as const,
+              status: 409,
+              error: `Cannot dispatch replacement for damage claim in status '${clStatus}'.`,
+            };
+          }
+        }
+        const updated = await claimsRepo.updateReplacementStatus(
+          rep.id,
+          {
+            status: "DISPATCHED",
+            carrier,
+            trackingNumber,
+            adminNotes: dispatchNote,
+            dispatchedAt: new Date().toISOString(),
+          },
+          client,
+        );
+        await claimsRepo.updateDamageClaimStatus(
+          rep.claim_id,
+          {
+            status: "REPLACED",
+            resolutionType: "REPLACEMENT",
+            adminNotes: dispatchNote,
+            reviewedBy: validAdminId,
+          },
+          client,
+        );
+        return { ok: true as const, id: rep.id, claimId: rep.claim_id, updated };
       });
-
-      await claimsRepo.updateDamageClaimStatus(replacement.claimId, {
-        status: "REPLACED",
-        resolutionType: "REPLACEMENT",
-        adminNotes: dispatchNote,
-        reviewedBy: validAdminId,
-      });
+      if (!dispatchTx.ok) {
+        return jsonResponse(dispatchTx.status, { success: false, error: dispatchTx.error });
+      }
+      const { updated } = dispatchTx;
+      const replacement = { id: dispatchTx.id, claimId: dispatchTx.claimId };
 
       await auditLogRepo
         .recordAuditLog({
@@ -1566,11 +1986,15 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         ]);
 
         const lockedRefund = (await refundRepo.findRefundById(refundId, client)) || preRefund;
-        if (lockedRefund.status === "SUCCESS" || lockedRefund.status === "CANCELLED") {
+        if (
+          lockedRefund.status === "SUCCESS" ||
+          lockedRefund.status === "FAILED" ||
+          lockedRefund.status === "CANCELLED"
+        ) {
           return {
             ok: false as const,
             status: 409,
-            error: `Refund is already ${lockedRefund.status}.`,
+            error: `Refund is already in terminal state '${lockedRefund.status}'. Create a new refund attempt with a fresh idempotency key to retry.`,
           };
         }
 
@@ -1619,6 +2043,14 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
               "Cannot process Cashfree refund: no successfully paid payment exists for this order.",
           };
         }
+        if (!isOnlineCashfreeMethod(paymentRecord.method, paymentRecord.gatewayName)) {
+          return {
+            ok: false as const,
+            status: 409,
+            error:
+              "Cannot process Cashfree API refund for an offline/COD payment. Record an offline settlement instead.",
+          };
+        }
 
         const totalCommitted = roundCurrency(
           await refundRepo.getTotalRefundedAmountForOrder(lockedRefund.orderId, client),
@@ -1630,7 +2062,7 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         const otherCommitted = Math.max(0, roundCurrency(totalCommitted - selfCommitted));
         const remainingBalance = Math.max(0, roundCurrency(totalPaid - otherCommitted));
 
-        if (requestedAmount > remainingBalance + 0.01) {
+        if (Math.round(requestedAmount * 100) > Math.round(remainingBalance * 100)) {
           return {
             ok: false as const,
             status: 400,
@@ -1715,6 +2147,52 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
       }
 
       const rawGatewayStatus = String(cfRes.data.refundStatus || "PENDING").toUpperCase();
+      // Validate gateway response matches requested orderId and refundAmount (within 1 paise)
+      if (
+        cfRes.data.orderId &&
+        String(cfRes.data.orderId).trim() !== String(gatewayOrderId).trim()
+      ) {
+        await auditLogRepo
+          .recordAuditLog({
+            action: "REFUND_RESPONSE_MISMATCH",
+            entityType: "REFUND",
+            entityId: refund.id,
+            actorId: auth.user.id,
+            actorEmail: auth.user.email,
+            actorRole: auth.user.role,
+            details: {
+              orderId: refund.orderId,
+              expectedOrderId: gatewayOrderId,
+              reason: "orderId",
+            },
+          })
+          .catch(() => {});
+        return jsonResponse(502, {
+          success: false,
+          error: "Cashfree refund response orderId mismatch flagged for manual review.",
+        });
+      }
+      if (cfRes.data.refundAmount !== undefined && cfRes.data.refundAmount !== null) {
+        const returnedPaise = Math.round(Number(cfRes.data.refundAmount) * 100);
+        const requestedPaise = Math.round(requestedAmount * 100);
+        if (!Number.isFinite(returnedPaise) || Math.abs(returnedPaise - requestedPaise) > 0) {
+          await auditLogRepo
+            .recordAuditLog({
+              action: "REFUND_RESPONSE_MISMATCH",
+              entityType: "REFUND",
+              entityId: refund.id,
+              actorId: auth.user.id,
+              actorEmail: auth.user.email,
+              actorRole: auth.user.role,
+              details: { orderId: refund.orderId, requestedPaise, returnedPaise, reason: "amount" },
+            })
+            .catch(() => {});
+          return jsonResponse(502, {
+            success: false,
+            error: "Cashfree refund response amount mismatch flagged for manual review.",
+          });
+        }
+      }
       const finalStatus: "SUCCESS" | "PENDING" | "FAILED" | "CANCELLED" =
         rawGatewayStatus === "SUCCESS"
           ? "SUCCESS"
@@ -1725,7 +2203,9 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
               : "PENDING";
 
       const isFullRefund =
-        finalStatus === "SUCCESS" && otherCommitted + requestedAmount + 0.01 >= totalPaid;
+        finalStatus === "SUCCESS" &&
+        Math.round(otherCommitted * 100) + Math.round(requestedAmount * 100) >=
+          Math.round(totalPaid * 100);
 
       const updated = await withTransaction(async (client) => {
         await client.query(
@@ -1755,7 +2235,8 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
             {
               paymentStatus: "REFUNDED",
               adminNotes: `Full refund completed via Cashfree (${refund.id}).`,
-            },
+              _allowManualPaymentStatus: true,
+            } as any,
             client,
           );
         }
@@ -2252,13 +2733,19 @@ export async function handlePaymentsFetchApi(request: Request): Promise<Response
         return jsonResponse(404, { success: false, error: "Evidence binary unavailable." });
       }
       const safeName = (ev.originalName || "evidence").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const safeInlineImageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+      const rawMime = String(payload.mimeType || "")
+        .trim()
+        .toLowerCase();
+      const allowInline = safeInlineImageTypes.has(rawMime);
       return new Response(new Uint8Array(payload.buffer), {
         status: 200,
         headers: {
           ...getCorsHeaders(request),
-          "Content-Type": payload.mimeType,
-          "Content-Disposition": `inline; filename="${safeName}"`,
+          "Content-Type": allowInline ? rawMime : "application/octet-stream",
+          "Content-Disposition": `${allowInline ? "inline" : "attachment"}; filename="${safeName}"`,
           "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "sandbox",
           "Cache-Control": "private, no-store",
         },
       });

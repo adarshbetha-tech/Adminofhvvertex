@@ -1,6 +1,32 @@
 import { query, withTransaction } from "../index";
 import { randomUUID } from "node:crypto";
 
+export class ProductInUseError extends Error {
+  readonly code = "PRODUCT_IN_USE";
+  readonly status = 409;
+  constructor(
+    message = "Cannot hard-delete product because it is referenced by order history. Archive it (status='INACTIVE') instead.",
+  ) {
+    super(message);
+    this.name = "ProductInUseError";
+  }
+}
+
+export function assertValidCatalogPrice(rawPrice: unknown, label = "price"): number {
+  const num = Number(rawPrice);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid ${label}: must be a finite positive number greater than 0.`);
+  }
+  const rounded = Math.round(num * 100) / 100;
+  // Phase 30 (F-07): Broad ALLOW_ONE_RUPEE_PRICE bypass REMOVED — strictly reject placeholder prices <= INR 1.00.
+  if (rounded <= 1) {
+    throw new Error(
+      `Invalid ${label}: placeholder pricing <= INR 1.00 is rejected (Finding H-17/C-03).`,
+    );
+  }
+  return rounded;
+}
+
 export interface CategoryRecord {
   id: string;
   parentId?: string | null | undefined;
@@ -478,8 +504,11 @@ export async function createVariant(input: CreateVariantInput): Promise<VariantR
   }
   const id = input.id || `var_${randomUUID().slice(0, 8)}`;
   const now = new Date();
-  const price = Number(input.price) || 0;
-  const mrp = Number(input.mrp) || Math.round(price * 1.25);
+  const price = assertValidCatalogPrice(input.price, "variant price");
+  const mrp =
+    input.mrp !== undefined && input.mrp !== null
+      ? assertValidCatalogPrice(input.mrp, "variant mrp")
+      : Math.round(price * 1.25 * 100) / 100;
   const packSize = input.packSize || "Pack of 100";
   const packQuantity = input.packQuantity !== undefined ? Number(input.packQuantity) : 100;
 
@@ -534,10 +563,10 @@ export async function updateVariantPrice(
   if (existing.rowCount === 0) return null;
 
   const targetId = existing.rows[0].id;
-  const newPrice = Math.round(Number(price) * 100) / 100;
+  const newPrice = assertValidCatalogPrice(price, "variant price");
   const newMrp =
     mrp !== undefined
-      ? Math.round(Number(mrp) * 100) / 100
+      ? assertValidCatalogPrice(mrp, "variant mrp")
       : Math.max(Number(existing.rows[0].mrp) || 0, newPrice);
 
   const res = await query<any>(
@@ -571,8 +600,34 @@ export async function updateVariantPrice(
 }
 
 export async function deleteVariant(id: string): Promise<boolean> {
-  const res = await query("DELETE FROM product_variants WHERE id = $1;", [id]);
-  return (res.rowCount ?? 0) > 0;
+  // Phase 30 (F-08): Lock product_variants row FIRST for deterministic concurrency safety,
+  // then block ordered/reserved variants and delete unreferenced inventory + variant atomically.
+  return withTransaction(async (client) => {
+    const varLock = await client.query<{ id: string }>(
+      "SELECT id FROM product_variants WHERE id = $1 FOR UPDATE;",
+      [id],
+    );
+    if ((varLock.rowCount ?? 0) === 0) {
+      return false;
+    }
+    const orderRef = await client.query(
+      "SELECT 1 FROM order_items WHERE variant_id = $1 LIMIT 1;",
+      [id],
+    );
+    if ((orderRef.rowCount ?? 0) > 0) {
+      throw new Error("Cannot delete variant because it is referenced by existing order history.");
+    }
+    const invCheck = await client.query<{ quantity_reserved: number }>(
+      "SELECT quantity_reserved FROM inventory WHERE variant_id = $1 FOR UPDATE;",
+      [id],
+    );
+    if ((invCheck.rowCount ?? 0) > 0 && Number(invCheck.rows[0]?.quantity_reserved || 0) > 0) {
+      throw new Error("Cannot delete variant while inventory has active reserved stock.");
+    }
+    await client.query("DELETE FROM inventory WHERE variant_id = $1;", [id]);
+    const res = await client.query("DELETE FROM product_variants WHERE id = $1;", [id]);
+    return (res.rowCount ?? 0) > 0;
+  });
 }
 
 // ----------------------------------------------------
@@ -726,8 +781,11 @@ export async function createProduct(input: CreateProductInput): Promise<ProductR
   const brand = input.brand || "HV VERTEX";
   const material = input.material || "SS304";
   const status = input.status || "ACTIVE";
-  const price = Number(input.price) || 0;
-  const mrp = Number(input.mrp) || Math.round(price * 1.25);
+  const price = assertValidCatalogPrice(input.price, "product price");
+  const mrp =
+    input.mrp !== undefined && input.mrp !== null
+      ? assertValidCatalogPrice(input.mrp, "product mrp")
+      : Math.round(price * 1.25 * 100) / 100;
   const specs = input.specs || {};
 
   return withTransaction(async (client) => {
@@ -782,8 +840,16 @@ export async function createProduct(input: CreateProductInput): Promise<ProductR
     if (input.variants && input.variants.length > 0) {
       for (const vInput of input.variants) {
         const vId = vInput.id || `var_${randomUUID().slice(0, 8)}`;
-        const vPrice = Number(vInput.price) || price;
-        const vMrp = Number(vInput.mrp) || Math.round(vPrice * 1.25);
+        const vPrice = assertValidCatalogPrice(
+          vInput.price !== undefined && vInput.price !== null && String(vInput.price).trim() !== ""
+            ? vInput.price
+            : price,
+          "variant price",
+        );
+        const vMrp =
+          vInput.mrp !== undefined && vInput.mrp !== null && String(vInput.mrp).trim() !== ""
+            ? assertValidCatalogPrice(vInput.mrp, "variant mrp")
+            : Math.round(vPrice * 1.25);
         const packSize = vInput.packSize || input.unit || "Pack of 100";
         const packQty = vInput.packQuantity !== undefined ? Number(vInput.packQuantity) : 100;
 
@@ -924,11 +990,11 @@ export async function updateProduct(
   }
   if (updates.price !== undefined) {
     fields.push(`price = $${idx++}`);
-    values.push(Number(updates.price));
+    values.push(assertValidCatalogPrice(updates.price, "product price"));
   }
   if (updates.mrp !== undefined) {
     fields.push(`mrp = $${idx++}`);
-    values.push(Number(updates.mrp));
+    values.push(assertValidCatalogPrice(updates.mrp, "product mrp"));
   }
   if (updates.inStock !== undefined) {
     fields.push(`in_stock = $${idx++}`);
@@ -947,12 +1013,21 @@ export async function updateProduct(
 
     // Delete explicitly removed variants (when removed from Admin product edit UI)
     if (Array.isArray(updates.removedVariantIds) && updates.removedVariantIds.length > 0) {
-      await client.query(
-        `DELETE FROM product_variants
-         WHERE product_id = $1
-           AND id = ANY($2::varchar[]);`,
-        [id, updates.removedVariantIds],
-      );
+      try {
+        await client.query(
+          `DELETE FROM product_variants
+           WHERE product_id = $1
+             AND id = ANY($2::varchar[]);`,
+          [id, updates.removedVariantIds],
+        );
+      } catch (err: any) {
+        if (err?.code === "23503") {
+          throw new ProductInUseError(
+            "Cannot delete variant because it is referenced by existing order history. Archive the product or keep the variant.",
+          );
+        }
+        throw err;
+      }
     }
 
     // Persist explicit per-variant edits (prices, SKU, name, packSize, stock) when provided
@@ -966,23 +1041,20 @@ export async function updateProduct(
           [id, v.id || null, v.sku || null],
         );
         const vPrice =
-          v.price !== null &&
-          v.price !== undefined &&
-          Number.isFinite(Number(v.price)) &&
-          Number(v.price) > 0
-            ? Math.round(Number(v.price) * 100) / 100
+          v.price !== null && v.price !== undefined && String(v.price).trim() !== ""
+            ? assertValidCatalogPrice(v.price, "variant price")
             : undefined;
         const vMrp =
-          v.mrp !== null &&
-          v.mrp !== undefined &&
-          Number.isFinite(Number(v.mrp)) &&
-          Number(v.mrp) > 0
-            ? Math.round(Number(v.mrp) * 100) / 100
+          v.mrp !== null && v.mrp !== undefined && String(v.mrp).trim() !== ""
+            ? assertValidCatalogPrice(v.mrp, "variant mrp")
             : undefined;
 
         if (existingVarRes.rowCount && existingVarRes.rowCount > 0) {
           const ev = existingVarRes.rows[0];
-          const targetPrice = vPrice !== undefined ? vPrice : Number(ev.price);
+          const targetPrice =
+            vPrice !== undefined
+              ? assertValidCatalogPrice(vPrice, "variant price")
+              : Number(ev.price);
           const targetMrp = vMrp !== undefined ? vMrp : Math.max(Number(ev.mrp) || 0, targetPrice);
           await client.query(
             `UPDATE product_variants
@@ -1013,8 +1085,10 @@ export async function updateProduct(
           }
         } else if (v.sku && v.name) {
           const newVarId = v.id || `var_${randomUUID().slice(0, 8)}`;
-          const insertPrice =
-            vPrice !== undefined ? vPrice : Number(updates.price ?? existing.price ?? 1);
+          const insertPrice = assertValidCatalogPrice(
+            vPrice !== undefined ? vPrice : (updates.price ?? existing.price),
+            "variant price",
+          );
           const insertMrp = vMrp !== undefined ? vMrp : insertPrice;
           const packSize = (v.packSize || existing.unit || "1 Piece").trim();
           const packQty = packSize.toLowerCase().includes("1 piece")
@@ -1054,7 +1128,7 @@ export async function updateProduct(
       updates.price !== undefined &&
       Number.isFinite(Number(updates.price))
     ) {
-      const targetPrice = Math.round(Number(updates.price) * 100) / 100;
+      const targetPrice = assertValidCatalogPrice(updates.price, "product price");
       await client.query(
         `UPDATE product_variants
          SET price = $1,
@@ -1091,15 +1165,43 @@ export async function updateProductPrice(
   price: number,
   mrp?: number,
 ): Promise<ProductRecord | null> {
-  const newPrice = Math.round(Number(price) * 100) / 100;
+  const newPrice = assertValidCatalogPrice(price, "product price");
   const newMrp =
-    mrp !== undefined ? Math.round(Number(mrp) * 100) / 100 : Math.round(newPrice * 1.25);
+    mrp !== undefined
+      ? assertValidCatalogPrice(mrp, "product mrp")
+      : Math.round(newPrice * 1.25 * 100) / 100;
   return updateProduct(id, { price: newPrice, mrp: newMrp });
 }
 
-export async function deleteProduct(id: string): Promise<boolean> {
-  const res = await query("DELETE FROM products WHERE id = $1;", [id]);
+export async function archiveProduct(id: string): Promise<boolean> {
+  const res = await query(
+    `UPDATE products SET status = 'INACTIVE', in_stock = FALSE, updated_at = NOW() WHERE id = $1 RETURNING id;`,
+    [id],
+  );
   return (res.rowCount ?? 0) > 0;
+}
+
+export async function deleteProduct(id: string): Promise<boolean> {
+  // Refuse hard-delete if referenced by any order_items (Finding H-17); archive instead.
+  const refCheck = await query<{ cnt: number }>(
+    `SELECT COUNT(*)::int AS cnt
+     FROM order_items oi
+     LEFT JOIN product_variants pv ON pv.id = oi.variant_id
+     WHERE pv.product_id = $1 OR oi.product_id = $1;`,
+    [id],
+  );
+  if ((refCheck.rows?.[0]?.cnt ?? 0) > 0) {
+    throw new ProductInUseError();
+  }
+  try {
+    const res = await query("DELETE FROM products WHERE id = $1;", [id]);
+    return (res.rowCount ?? 0) > 0;
+  } catch (err: any) {
+    if (err?.code === "23503") {
+      throw new ProductInUseError();
+    }
+    throw err;
+  }
 }
 
 // ----------------------------------------------------

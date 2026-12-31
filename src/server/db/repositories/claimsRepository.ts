@@ -405,16 +405,20 @@ function mapEvidenceRow(row: any): StoredClaimEvidence {
 // 4. Replacements
 // -------------------------------------------------------------
 
-export async function createReplacement(input: {
-  id: string;
-  claimId: string;
-  orderId: string;
-  orderItemId: string;
-  customerId?: string | null | undefined;
-  quantity: number;
-  adminNotes?: string | null;
-}): Promise<StoredReplacement> {
-  const res = await query<any>(
+export async function createReplacement(
+  input: {
+    id: string;
+    claimId: string;
+    orderId: string;
+    orderItemId: string;
+    customerId?: string | null | undefined;
+    quantity: number;
+    adminNotes?: string | null;
+  },
+  externalClient?: PoolClient,
+): Promise<StoredReplacement> {
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     `INSERT INTO replacements (
       id, claim_id, order_id, order_item_id, customer_id, quantity, status, admin_notes, created_at, updated_at
     ) VALUES ($1, $2, $3, $4, $5, $6, 'PROCESSING', $7, NOW(), NOW())
@@ -438,8 +442,12 @@ export async function findReplacementById(id: string): Promise<StoredReplacement
   return mapReplacementRow(res.rows[0]);
 }
 
-export async function findReplacementByClaimId(claimId: string): Promise<StoredReplacement | null> {
-  const res = await query<any>("SELECT * FROM replacements WHERE claim_id = $1 LIMIT 1;", [
+export async function findReplacementByClaimId(
+  claimId: string,
+  externalClient?: PoolClient,
+): Promise<StoredReplacement | null> {
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>("SELECT * FROM replacements WHERE claim_id = $1 LIMIT 1;", [
     claimId,
   ]);
   if (res.rowCount === 0 || !res.rows[0]) return null;
@@ -468,8 +476,10 @@ export async function updateReplacementStatus(
     dispatchedAt?: string | null;
     deliveredAt?: string | null;
   },
+  externalClient?: PoolClient,
 ): Promise<StoredReplacement | null> {
-  const res = await query<any>(
+  const runner = externalClient ? externalClient.query.bind(externalClient) : query;
+  const res = await runner<any>(
     `UPDATE replacements SET
       status = $1,
       carrier = COALESCE($2, carrier),

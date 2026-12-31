@@ -235,7 +235,7 @@ export default function AdminProducts() {
     slug: "",
     categoryId: "",
     brand: "VERTEX",
-    hsnCode: "8542",
+    hsnCode: "",
     tag: "",
     imageUrl: "",
     description: "",
@@ -283,7 +283,7 @@ export default function AdminProducts() {
     slug: "",
     categoryId: "",
     brand: "VERTEX",
-    hsnCode: "8542",
+    hsnCode: "",
     tag: "",
     imageUrl: "",
     description: "",
@@ -434,7 +434,7 @@ export default function AdminProducts() {
       const rawMrp = r["mrp"] || r["list_price"] || "";
       const rawStock = r[stockCol!];
       const rawDesc = r["description"] || r["desc"] || "";
-      const rawHsn = r["hsncode"] || r["hsn_code"] || r["hsn"] || "8542";
+      const rawHsn = String(r["hsncode"] || r["hsn_code"] || r["hsn"] || "").trim();
       const rawBrand = r["brand"] || "HV Vertex";
       const rawUnit = r["unit"] || r["packsize"] || r["pack_size"] || "Unit";
 
@@ -445,6 +445,11 @@ export default function AdminProducts() {
       }
       if (!rawSku || !rawSku.trim()) {
         errors.push("Missing SKU code");
+      }
+      if (!rawHsn) {
+        errors.push("Missing HSN code (explicit verified classification required)");
+      } else if (!/^\d{4,8}$/.test(rawHsn)) {
+        errors.push(`Invalid HSN code '${rawHsn}' (expected 4 to 8 numeric digits)`);
       }
 
       const cleanSku = (rawSku || "").trim();
@@ -457,8 +462,12 @@ export default function AdminProducts() {
       }
 
       const numPrice = Number(rawPrice);
-      if (isNaN(numPrice) || numPrice < 0) {
-        errors.push(`Invalid price value '${rawPrice}' (must be a non-negative number)`);
+      if (!Number.isFinite(numPrice) || numPrice <= 0) {
+        errors.push(`Invalid price value '${rawPrice}' (must be a positive number)`);
+      } else if (numPrice === 1) {
+        errors.push(
+          "Price INR 1.00 is blocked in catalog imports (Finding H-17/C-03). Provide verified product pricing.",
+        );
       }
 
       const numStock = Number(rawStock);
@@ -1150,7 +1159,7 @@ export default function AdminProducts() {
           slug: "",
           categoryId: categories[0]?.id || "",
           brand: "VERTEX",
-          hsnCode: "8542",
+          hsnCode: "",
           tag: "",
           imageUrl: "",
           description: "",
@@ -1203,7 +1212,7 @@ export default function AdminProducts() {
       slug: product.slug || "",
       categoryId: initialCatId,
       brand: product.brand || "VERTEX",
-      hsnCode: product.hsnCode || "8542",
+      hsnCode: product.hsnCode || "",
       tag: product.tag || "",
       imageUrl: product.imageUrl || "",
       description: product.description || "",
@@ -1609,7 +1618,7 @@ export default function AdminProducts() {
       slug: newSlug,
       categoryId: product.categoryId || categories[0]?.id || "",
       brand: product.brand || "VERTEX",
-      hsnCode: product.hsnCode || "8542",
+      hsnCode: product.hsnCode || "",
       tag: product.tag || "",
       imageUrl: product.imageUrl || "",
       description: product.description || "",
@@ -2137,12 +2146,14 @@ export default function AdminProducts() {
       {
         id: "hsnCode",
         header: "HSN Code",
-        accessorFn: (row) => row.hsnCode || "8542",
+        accessorFn: (row) => row.hsnCode || "Unassigned",
         cell: (ctx) => {
           const p = ctx.row.original;
           return (
             <div>
-              <div className="text-xs font-medium text-foreground">HSN: {p.hsnCode || "8542"}</div>
+              <div className="text-xs font-medium text-foreground">
+                HSN: {p.hsnCode || "Unassigned"}
+              </div>
               <div className="text-xs text-muted-foreground">{p.unit || "Unit"}</div>
             </div>
           );
@@ -2818,7 +2829,7 @@ export default function AdminProducts() {
                   <div>
                     <div className="text-xs text-muted-foreground">HSN Classification</div>
                     <div className="mt-0.5 font-semibold text-foreground">
-                      HSN: {inspectingProduct.hsnCode || "8542"}
+                      HSN: {inspectingProduct.hsnCode || "Unassigned"}
                     </div>
                   </div>
                   <div>

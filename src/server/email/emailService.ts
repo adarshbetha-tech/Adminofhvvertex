@@ -157,6 +157,7 @@ export async function checkResendDomainStatus(targetDomain: string = "hvvertex.i
   try {
     const res = await fetch("https://api.resend.com/domains", {
       method: "GET",
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${config.apiKey}`,
         "Content-Type": "application/json",
@@ -1208,6 +1209,7 @@ export async function sendViaResend(options: TransactionalEmailInput): Promise<E
 
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -1305,7 +1307,12 @@ export async function sendViaSmtp(options: TransactionalEmailInput): Promise<Ema
   }
 
   try {
-    const from = (options.from || config.from || config.user || "").trim();
+    const from = (
+      options.from ||
+      config.from ||
+      config.user ||
+      (customTransporter ? "no-reply@test.local" : "")
+    ).trim();
     if (!from) {
       return {
         success: false,
@@ -1789,7 +1796,7 @@ export async function sendPaymentSuccessEmail(options: {
 
   const html = `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>${subject}</title></head>
+<head><meta charset="UTF-8"><title>${escapeHtml(subject)}</title></head>
 <body style="margin: 0; padding: 0; background-color: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding: 40px 16px;">
     <tr>
@@ -1808,14 +1815,14 @@ export async function sendPaymentSuccessEmail(options: {
                 <p style="margin: 4px 0 0 0; font-size: 13px; color: #05893E;">Your payment has been verified by Cashfree Payment Gateway.</p>
               </div>
               <p style="font-size: 15px; color: #334155; margin-bottom: 20px;">
-                Hello <strong>${options.customerName}</strong>,<br>
-                Thank you for your business. We have received your payment for Order <strong>#${options.orderNumber}</strong>.
+                Hello <strong>${escapeHtml(options.customerName)}</strong>,<br>
+                Thank you for your business. We have received your payment for Order <strong>#${escapeHtml(options.orderNumber)}</strong>.
               </p>
               <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px;">
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Order Number:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">#${options.orderNumber}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Order Number:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">#${escapeHtml(options.orderNumber)}</td></tr>
                 <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Amount Paid:</td><td style="padding: 10px 0; text-align: right; font-weight: 700; color: #16A34A;">INR ${options.amount.toFixed(2)}</td></tr>
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Payment Method:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${options.paymentMethod}</td></tr>
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Transaction Reference / UTR:</td><td style="padding: 10px 0; text-align: right; font-family: monospace; font-size: 12px;">${options.transactionReference}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Payment Method:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${escapeHtml(options.paymentMethod)}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Transaction Reference / UTR:</td><td style="padding: 10px 0; text-align: right; font-family: monospace; font-size: 12px;">${escapeHtml(options.transactionReference)}</td></tr>
               </table>
               <p style="font-size: 13px; color: #64748b; margin-top: 24px;">Your order has been queued for warehouse packing. You will receive dispatch tracking updates via email and SMS.</p>
             </td>
@@ -1874,7 +1881,7 @@ export async function sendPaymentFailedEmail(options: {
 
   const html = `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>${subject}</title></head>
+<head><meta charset="UTF-8"><title>${escapeHtml(subject)}</title></head>
 <body style="margin: 0; padding: 0; background-color: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding: 40px 16px;">
     <tr>
@@ -1893,12 +1900,12 @@ export async function sendPaymentFailedEmail(options: {
                 <p style="margin: 4px 0 0 0; font-size: 13px; color: #b91c1c;">Your transaction was not completed. No money was deducted.</p>
               </div>
               <p style="font-size: 15px; color: #334155; margin-bottom: 16px;">
-                Hello <strong>${options.customerName}</strong>,<br>
-                The online payment for Order <strong>#${options.orderNumber}</strong> (INR ${options.amount.toFixed(2)}) was not completed.
+                Hello <strong>${escapeHtml(options.customerName)}</strong>,<br>
+                The online payment for Order <strong>#${escapeHtml(options.orderNumber)}</strong> (INR ${options.amount.toFixed(2)}) was not completed.
               </p>
-              ${options.failureReason ? `<p style="font-size: 13px; color: #64748b; background: #f8fafc; padding: 12px; border-radius: 6px;">Details: ${options.failureReason}</p>` : ""}
+              ${options.failureReason ? `<p style="font-size: 13px; color: #64748b; background: #f8fafc; padding: 12px; border-radius: 6px;">Details: ${escapeHtml(options.failureReason)}</p>` : ""}
               <p style="font-size: 14px; color: #334155; margin-top: 20px;">
-                You can retry payment or choose an alternate payment method (such as Cash on Delivery) by visiting your <a href="${getSiteUrl()}/orders" style="color: #16A34A; text-decoration: underline;">Orders Page</a>.
+                You can retry payment or choose an alternate payment method (such as Cash on Delivery) by visiting your <a href="${escapeHtml(getSiteUrl())}/orders" style="color: #16A34A; text-decoration: underline;">Orders Page</a>.
               </p>
             </td>
           </tr>
@@ -1954,7 +1961,7 @@ export async function sendRfqConfirmationEmail(options: {
 
   const html = `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>${subject}</title></head>
+<head><meta charset="UTF-8"><title>${escapeHtml(subject)}</title></head>
 <body style="margin: 0; padding: 0; background-color: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding: 40px 16px;">
     <tr>
@@ -1970,15 +1977,15 @@ export async function sendRfqConfirmationEmail(options: {
             <td style="padding: 32px;">
               <div style="background-color: #f0fdf4; border-left: 4px solid #16A34A; border-radius: 4px; padding: 14px 16px; margin-bottom: 24px;">
                 <strong style="color: #15803d; font-size: 15px;">Inquiry Successfully Registered</strong>
-                <p style="margin: 4px 0 0 0; font-size: 13px; color: #166534;">Your inquiry #${options.rfqNumber} has been logged in our system.</p>
+                <p style="margin: 4px 0 0 0; font-size: 13px; color: #166534;">Your inquiry #${escapeHtml(options.rfqNumber)} has been logged in our system.</p>
               </div>
               <p style="font-size: 15px; color: #334155; margin-bottom: 20px;">
-                Hello <strong>${options.customerName}</strong>,<br>
+                Hello <strong>${escapeHtml(options.customerName)}</strong>,<br>
                 We have received your commercial quote request. Our engineering and estimation team is reviewing your requirements.
               </p>
               <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px;">
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">RFQ Number:</td><td style="padding: 10px 0; text-align: right; font-weight: 700; color: #16A34A;">${options.rfqNumber}</td></tr>
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Product:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${options.productName}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">RFQ Number:</td><td style="padding: 10px 0; text-align: right; font-weight: 700; color: #16A34A;">${escapeHtml(options.rfqNumber)}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Product:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${escapeHtml(options.productName)}</td></tr>
                 <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Requested Quantity:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${options.quantity}</td></tr>
                 <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Status:</td><td style="padding: 10px 0; text-align: right; font-weight: 600; color: #d97706;">UNDER REVIEW</td></tr>
               </table>
@@ -2050,7 +2057,7 @@ export async function sendQuotationNotificationEmail(options: {
 
   const html = `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>${subject}</title></head>
+<head><meta charset="UTF-8"><title>${escapeHtml(subject)}</title></head>
 <body style="margin: 0; padding: 0; background-color: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding: 40px 16px;">
     <tr>
@@ -2066,25 +2073,25 @@ export async function sendQuotationNotificationEmail(options: {
             <td style="padding: 32px;">
               <div style="background-color: #f0fdf4; border-left: 4px solid #16A34A; border-radius: 4px; padding: 14px 16px; margin-bottom: 24px;">
                 <strong style="color: #15803d; font-size: 15px;">Official Quotation Issued</strong>
-                <p style="margin: 4px 0 0 0; font-size: 13px; color: #166534;">Your custom price quotation #${options.rfqNumber} is ready for review.</p>
+                <p style="margin: 4px 0 0 0; font-size: 13px; color: #166534;">Your custom price quotation #${escapeHtml(options.rfqNumber)} is ready for review.</p>
               </div>
               <p style="font-size: 15px; color: #334155; margin-bottom: 20px;">
-                Dear <strong>${options.customerName}</strong>,<br>
+                Dear <strong>${escapeHtml(options.customerName)}</strong>,<br>
                 Please find our technical and commercial pricing for your requested items below:
               </p>
               <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px;">
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">RFQ Reference:</td><td style="padding: 10px 0; text-align: right; font-weight: 700; color: #16A34A;">${options.rfqNumber}</td></tr>
-                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Product Description:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${options.productName}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">RFQ Reference:</td><td style="padding: 10px 0; text-align: right; font-weight: 700; color: #16A34A;">${escapeHtml(options.rfqNumber)}</td></tr>
+                <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Product Description:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${escapeHtml(options.productName)}</td></tr>
                 <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Quoted Quantity:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">${options.quantity} units</td></tr>
                 <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Quoted Unit Price:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">INR ${options.quotedPrice.toFixed(2)}</td></tr>
                 <tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Delivery Charges:</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">INR ${options.shippingFee.toFixed(2)}</td></tr>
                 ${options.taxAmount > 0 ? `<tr style="border-bottom: 1px solid #e2e8f0;"><td style="padding: 10px 0; color: #64748b;">Taxes (GST):</td><td style="padding: 10px 0; text-align: right; font-weight: 600;">INR ${options.taxAmount.toFixed(2)}</td></tr>` : ""}
                 <tr style="border-top: 2px solid #0f172a; font-size: 16px;"><td style="padding: 14px 0; font-weight: 700;">Total Quoted Value:</td><td style="padding: 14px 0; text-align: right; font-weight: 800; color: #16A34A;">INR ${options.totalAmount.toFixed(2)}</td></tr>
               </table>
-              ${options.validityDate ? `<p style="font-size: 13px; color: #64748b; margin-top: 8px;"><strong>Quotation Validity:</strong> ${options.validityDate}</p>` : ""}
-              ${options.adminNotes ? `<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-top: 16px; font-size: 13px; color: #475569;"><strong>Notes / Terms:</strong><br>${options.adminNotes}</div>` : ""}
+              ${options.validityDate ? `<p style="font-size: 13px; color: #64748b; margin-top: 8px;"><strong>Quotation Validity:</strong> ${escapeHtml(options.validityDate)}</p>` : ""}
+              ${options.adminNotes ? `<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-top: 16px; font-size: 13px; color: #475569;"><strong>Notes / Terms:</strong><br>${escapeHtml(options.adminNotes)}</div>` : ""}
               <div style="margin-top: 28px; text-align: center;">
-                <a href="${getSiteUrl()}/account" style="display: inline-block; background-color: #16A34A; color: #ffffff; padding: 12px 28px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 14px;">
+                <a href="${escapeHtml(getSiteUrl())}/account" style="display: inline-block; background-color: #16A34A; color: #ffffff; padding: 12px 28px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 14px;">
                   View & Accept Quotation
                 </a>
               </div>

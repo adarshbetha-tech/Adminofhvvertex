@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { adminQuery, normalizeAdminPagination, query, withTransaction } from "../index";
 import type { OrderLineItem, StoredOrder, OrderStatusUpdates } from "../../ordersApi";
 import { releaseStockForOrder, confirmDeductionForOrder } from "./inventoryRepository";
+import { releaseCouponRedemptionForOrderTx } from "./couponRepository";
 import { isOneRupeeCategory } from "../../../lib/pricing";
 
 export interface CreateOrderDbInput {
@@ -42,6 +43,7 @@ export interface CreateOrderDbInput {
   paymentMethod?: string | undefined;
   transactionReference?: string | undefined;
   notes?: string | undefined;
+  allowCustomSkuPrice?: boolean | undefined;
 }
 
 function normalizeOrderStatus(
@@ -231,8 +233,7 @@ export async function createOrderInDb(input: CreateOrderDbInput): Promise<{
   }
 
   const orderId = input.id || `ord_${Date.now()}_${randomUUID().slice(0, 6)}`;
-  const orderNumber =
-    input.orderNumber || `HV-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+  const orderNumber = input.orderNumber || `HV-${randomBytes(4).toString("hex").toUpperCase()}`;
   const now = new Date();
 
   try {
@@ -318,6 +319,12 @@ export async function createOrderInDb(input: CreateOrderDbInput): Promise<{
           variantName = catItem.variant_name;
           packSize = "1 Piece";
         } else {
+          if (!input.allowCustomSkuPrice) {
+            return {
+              success: false,
+              error: `Unknown SKU '${it.sku}'. Only catalog SKUs or approved quotation conversions may be ordered.`,
+            };
+          }
           unitPrice = unitPrice > 0 ? unitPrice : 1.0;
         }
 
@@ -836,7 +843,7 @@ export async function updateOrderStatusInDb(
         };
       }
 
-      // Business rule: Shipped and Delivered orders cannot be cancelled
+      // Preserve explicit friendly messages for cancelling shipped/delivered orders
       if (candidate === "CANCELLED") {
         if (existing.orderStatus === "SHIPPED") {
           return { success: false, error: "Cannot cancel order: Order has already been shipped." };
@@ -848,13 +855,72 @@ export async function updateOrderStatusInDb(
           };
         }
       }
+
+      // Enforce monotonic order status transitions (CANCELLED and DELIVERED are terminal)
+      const ALLOWED_ORDER_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
+        PENDING: ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"],
+        CONFIRMED: ["CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"],
+        PROCESSING: ["PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"],
+        SHIPPED: ["SHIPPED", "DELIVERED"],
+        DELIVERED: ["DELIVERED"],
+        CANCELLED: ["CANCELLED"],
+      };
+      const allowedNext = ALLOWED_ORDER_STATUS_TRANSITIONS[existing.orderStatus] || [
+        existing.orderStatus,
+      ];
+      if (!allowedNext.includes(candidate)) {
+        return {
+          success: false,
+          error: `Invalid order status transition from '${existing.orderStatus}' to '${candidate}'.`,
+        };
+      }
       nextStatus = candidate;
     }
 
     let nextPaymentStatus = existing.paymentStatus;
+    const existingPayUpper = String(existing.paymentStatus || "").toUpperCase();
+    // F-04: Derive payment state strictly from persisted DB row — never trust caller-supplied paymentStatus
+    // to bypass refund processing when cancelling a PAID order.
+    if (
+      nextStatus === "CANCELLED" &&
+      existing.orderStatus !== "CANCELLED" &&
+      existingPayUpper === "PAID"
+    ) {
+      const requestedPayUpper = updates.paymentStatus
+        ? normalizePaymentStatus(updates.paymentStatus)
+        : null;
+      // F-04: Fail CLOSED by default — only explicit trusted internal refund-completion callers may pass _allowManualPaymentStatus: true.
+      const allowRefundedCancel =
+        requestedPayUpper === "REFUNDED" && (updates as any)._allowManualPaymentStatus === true;
+      if (!allowRefundedCancel) {
+        return {
+          success: false,
+          error:
+            "Cannot cancel PAID order without refund processing; order payment_status is already PAID.",
+        };
+      }
+    }
     if (updates.paymentStatus) {
       const candidatePay = normalizePaymentStatus(updates.paymentStatus);
       const lockedPayUpper = String(existing.paymentStatus || "").toUpperCase();
+      // F-04: Default closed (=== true) so omitted flags never grant manual PAID/REFUNDED overrides.
+      const allowManualPaymentStatus = (updates as any)._allowManualPaymentStatus === true;
+      const isOnlineOrder = /cashfree|upi|card|netbanking|online/i.test(
+        String(existing.paymentMethod || ""),
+      );
+
+      if (
+        !allowManualPaymentStatus &&
+        isOnlineOrder &&
+        candidatePay !== lockedPayUpper &&
+        (candidatePay === "PAID" || candidatePay === "REFUNDED")
+      ) {
+        return {
+          success: false,
+          error:
+            "Cannot manually set paymentStatus to PAID or REFUNDED on an online order. Use payment reconciliation or the refund workflow.",
+        };
+      }
 
       if (lockedPayUpper === "REFUNDED") {
         nextPaymentStatus = "REFUNDED";
@@ -909,6 +975,7 @@ export async function updateOrderStatusInDb(
         existing.id,
         updates.cancellationReason || "Order cancellation requested",
       );
+      await releaseCouponRedemptionForOrderTx(client, existing.id);
     }
 
     if (nextStatus === "DELIVERED" && existing.orderStatus !== "DELIVERED") {
@@ -950,7 +1017,7 @@ export async function updateOrderStatusInDb(
           action: nextStatus === "CANCELLED" ? "ORDER_CANCELLED" : "ORDER_STATUS_UPDATE",
           entityType: "ORDER",
           entityId: existing.id,
-          actorEmail: existing.customerEmail,
+          actorEmail: (updates as any)._actorEmail || "admin@system",
           details: {
             orderNumber: existing.orderNumber,
             previousStatus: existing.orderStatus,
@@ -985,7 +1052,7 @@ export async function seedOrdersIfEmpty(fallbackOrders: StoredOrder[]): Promise<
         productName: it.productName || it.name || "Fastener Product",
         variantId: it.variantId,
         variantName: it.variantName || it.variant,
-        sku: it.sku || `SKU-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+        sku: it.sku || `SKU-${randomBytes(3).toString("hex").toUpperCase()}`,
         packSize: it.packSize || it.variant || "Pack of 100",
         quantity: it.quantity || 1,
         unitPrice: it.unitPrice ?? it.price ?? 0,

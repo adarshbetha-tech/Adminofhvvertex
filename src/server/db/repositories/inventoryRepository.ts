@@ -19,6 +19,7 @@ export interface InventoryRecord {
   totalStock: number;
   reorderThreshold: number;
   stockStatus: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+  stockConversionStatus?: "NOT_AFFECTED" | "NEEDS_RECONCILIATION" | "VERIFIED";
   updatedAt: string;
 }
 
@@ -118,6 +119,12 @@ function mapInventoryRow(row: any, customThreshold?: number): InventoryRecord {
     totalStock,
     reorderThreshold: threshold,
     stockStatus,
+    ...(row.stock_conversion_status
+      ? {
+          stockConversionStatus: String(row.stock_conversion_status).toUpperCase() as
+            "NOT_AFFECTED" | "NEEDS_RECONCILIATION" | "VERIFIED",
+        }
+      : {}),
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
   };
 }

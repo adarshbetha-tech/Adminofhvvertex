@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { handlePaymentsFetchApi } from "@/server/paymentsApi";
 import * as claimsRepo from "@/server/db/repositories/claimsRepository";
+import * as dbIndex from "@/server/db/index";
 import * as sessionRepo from "@/server/db/repositories/sessionRepository";
 import * as userRepo from "@/server/db/repositories/userRepository";
 import * as auditLogRepo from "@/server/db/repositories/auditLogRepository";
@@ -269,6 +270,57 @@ describe("Phase 3.3: Admin Replacements & Damage Claims DB Integration", () => {
     setupAuthMocks();
     const existingClaim = makeSampleEnrichedClaim();
 
+    vi.spyOn(dbIndex, "withTransaction").mockImplementation(async (fn: any) =>
+      fn({
+        query: async (sql: string, params: any[]) => {
+          if (/SELECT order_id FROM damage_claims/i.test(sql)) {
+            const id = params[0];
+            if (id === "clm_live_101" || id === "clm_refunded") {
+              return { rowCount: 1, rows: [{ order_id: existingClaim.orderId }] };
+            }
+            return { rowCount: 0, rows: [] };
+          }
+          if (/FROM order_items WHERE id = \$1/i.test(sql)) {
+            return { rowCount: 1, rows: [{ quantity: 5 }] };
+          }
+          if (/COALESCE\(SUM\(quantity\), 0\)/i.test(sql)) {
+            return { rowCount: 1, rows: [{ total_qty: existingClaim.quantity }] };
+          }
+          if (/FROM damage_claims WHERE id = \$1 FOR UPDATE/i.test(sql)) {
+            const id = params[0];
+            const found =
+              id === "clm_live_101"
+                ? existingClaim
+                : id === "clm_refunded"
+                  ? {
+                      ...existingClaim,
+                      id: "clm_refunded",
+                      status: "REFUNDED",
+                      resolutionType: "REFUND_EXCEPTION",
+                    }
+                  : null;
+            return found
+              ? {
+                  rowCount: 1,
+                  rows: [
+                    {
+                      id: found.id,
+                      status: found.status,
+                      order_id: found.orderId,
+                      order_item_id: found.orderItemId,
+                      customer_id: found.customerId,
+                      quantity: found.quantity,
+                      resolution_type: found.resolutionType ?? null,
+                      admin_notes: found.adminNotes ?? null,
+                    },
+                  ],
+                }
+              : { rowCount: 0, rows: [] };
+          }
+          return { rowCount: 0, rows: [] };
+        },
+      }),
+    );
     vi.spyOn(claimsRepo, "findDamageClaimById").mockImplementation(async (id: string) =>
       id === "clm_live_101"
         ? existingClaim
@@ -385,6 +437,21 @@ describe("Phase 3.3: Admin Replacements & Damage Claims DB Integration", () => {
           }
         : null,
     );
+    vi.spyOn(dbIndex, "withTransaction").mockImplementation(async (fn: any) =>
+      fn({
+        query: async (sql: string, params: any[]) => {
+          if (/FROM replacements WHERE id = \$1 FOR UPDATE/i.test(sql)) {
+            return params[0] === "rep_created_101"
+              ? {
+                  rowCount: 1,
+                  rows: [{ id: "rep_created_101", claim_id: "clm_live_101", status: "PROCESSING" }],
+                }
+              : { rowCount: 0, rows: [] };
+          }
+          return { rowCount: 0, rows: [] };
+        },
+      }),
+    );
     const updateRepSpy = vi.spyOn(claimsRepo, "updateReplacementStatus").mockResolvedValue({
       id: "rep_created_101",
       claimId: "clm_live_101",
@@ -452,6 +519,7 @@ describe("Phase 3.3: Admin Replacements & Damage Claims DB Integration", () => {
     expect(updateClaimSpy).toHaveBeenCalledWith(
       "clm_live_101",
       expect.objectContaining({ status: "REPLACED", resolutionType: "REPLACEMENT" }),
+      expect.anything(),
     );
   });
 
@@ -459,6 +527,7 @@ describe("Phase 3.3: Admin Replacements & Damage Claims DB Integration", () => {
     setupAuthMocks();
     const dbErr = new Error('FATAL: relation "damage_claims" password mismatch at 10.0.0.5');
 
+    vi.spyOn(dbIndex, "withTransaction").mockRejectedValue(dbErr);
     vi.spyOn(claimsRepo, "listEnrichedDamageClaims").mockRejectedValue(dbErr);
     vi.spyOn(claimsRepo, "findDamageClaimById").mockRejectedValue(dbErr);
     vi.spyOn(claimsRepo, "findReplacementById").mockRejectedValue(dbErr);

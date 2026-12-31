@@ -168,8 +168,21 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         return jsonResponse(403, { success: false, error: auth.error });
       }
 
-      const deleted = await catalogRepo.deleteCategory(categoryIdOrSlug);
-      return jsonResponse(deleted ? 200 : 404, { success: deleted, deleted });
+      try {
+        const deleted = await catalogRepo.deleteCategory(categoryIdOrSlug);
+        return jsonResponse(deleted ? 200 : 404, { success: deleted, deleted });
+      } catch (err: any) {
+        if (err?.code === "23503") {
+          return jsonResponse(409, {
+            success: false,
+            error: "Cannot delete category because it is referenced by existing products.",
+          });
+        }
+        return jsonResponse(500, {
+          success: false,
+          error: logAndSanitizeError("CatalogApi", err, "Failed to delete category."),
+        });
+      }
     }
 
     return jsonResponse(405, { success: false, error: "Method not allowed on /api/categories" });
@@ -347,8 +360,23 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         return jsonResponse(403, { success: false, error: auth.error });
       }
 
-      const deleted = await catalogRepo.deleteProduct(productIdOrSlug);
-      return jsonResponse(deleted ? 200 : 404, { success: deleted, deleted });
+      try {
+        const deleted = await catalogRepo.deleteProduct(productIdOrSlug);
+        return jsonResponse(deleted ? 200 : 404, { success: deleted, deleted });
+      } catch (err: any) {
+        if (err?.code === "PRODUCT_IN_USE" || err?.code === "23503") {
+          return jsonResponse(409, {
+            success: false,
+            code: "PRODUCT_IN_USE",
+            error:
+              "Cannot hard-delete product because it is referenced by order history. Archive it (status='INACTIVE') instead.",
+          });
+        }
+        return jsonResponse(500, {
+          success: false,
+          error: logAndSanitizeError("CatalogApi", err, "Failed to delete product."),
+        });
+      }
     }
 
     return jsonResponse(405, { success: false, error: "Method not allowed on /api/products" });
@@ -433,8 +461,21 @@ export async function handleCatalogFetchApi(request: Request): Promise<Response 
         return jsonResponse(403, { success: false, error: auth.error });
       }
 
-      const deleted = await catalogRepo.deleteVariant(variantIdOrSku);
-      return jsonResponse(deleted ? 200 : 404, { success: deleted, deleted });
+      try {
+        const deleted = await catalogRepo.deleteVariant(variantIdOrSku);
+        return jsonResponse(deleted ? 200 : 404, { success: deleted, deleted });
+      } catch (err: any) {
+        if (err?.code === "23503") {
+          return jsonResponse(409, {
+            success: false,
+            error: "Cannot delete variant because it is referenced by existing orders or records.",
+          });
+        }
+        return jsonResponse(500, {
+          success: false,
+          error: logAndSanitizeError("CatalogApi", err, "Failed to delete variant."),
+        });
+      }
     }
 
     return jsonResponse(405, { success: false, error: "Method not allowed on /api/variants" });

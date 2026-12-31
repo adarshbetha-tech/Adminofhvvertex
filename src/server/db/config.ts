@@ -22,7 +22,15 @@ let localEnvLoadedOnce = false;
  * Warns on duplicate keys (never printing values) because the last occurrence wins.
  */
 export function loadLocalEnv(): void {
-  if (process.env["VITEST"] === "true" && localEnvLoadedOnce) {
+  // Never auto-load local .env files in production runtime; rely on injected env vars.
+  if (
+    String(process.env["NODE_ENV"] || "")
+      .trim()
+      .toLowerCase() === "production"
+  ) {
+    return;
+  }
+  if (localEnvLoadedOnce) {
     return;
   }
   localEnvLoadedOnce = true;

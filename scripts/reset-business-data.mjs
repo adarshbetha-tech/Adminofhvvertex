@@ -287,6 +287,28 @@ async function run() {
       process.exit(1);
     }
 
+    if (
+      String(process.env.NODE_ENV || "")
+        .trim()
+        .toLowerCase() === "production"
+    ) {
+      console.error("REFUSED: reset-business-data.mjs cannot run with NODE_ENV=production.");
+      process.exit(1);
+    }
+
+    const confirmHostArg =
+      process.argv.find((a) => a.startsWith("--confirm-host="))?.slice("--confirm-host=".length) ??
+      "";
+    if (
+      !confirmHostArg ||
+      confirmHostArg.trim().toLowerCase() !== String(targetHost).toLowerCase()
+    ) {
+      console.error(
+        `REFUSED: --apply requires exact --confirm-host=${targetHost} matching the target database host.`,
+      );
+      process.exit(1);
+    }
+
     const expectedRaw = process.env.SUPABASE_DATABASE_URL || process.env.DATABASE_URL || "";
     const expectedParsed = parseUrlSafe(expectedRaw);
     if (!expectedParsed || targetHost !== expectedParsed.hostname) {
@@ -320,8 +342,36 @@ async function run() {
       console.error("ERROR: --restore requires a 14-digit UTC timestamp (e.g. 20261203125000).");
       process.exit(1);
     }
+    if (
+      String(process.env["NODE_ENV"] || "")
+        .trim()
+        .toLowerCase() === "production"
+    ) {
+      console.error("REFUSED: --restore cannot run when NODE_ENV=production.");
+      process.exit(1);
+    }
+    const confirmedHostArg = process.argv.find((a) => a.startsWith("--confirm-host="));
+    const confirmedHost = confirmedHostArg
+      ? confirmedHostArg.slice("--confirm-host=".length).trim()
+      : "";
+    if (!confirmedHost || confirmedHost.toLowerCase() !== String(targetHost || "").toLowerCase()) {
+      console.error("REFUSED: --restore requires --confirm-host=<exact-target-host>.");
+      process.exit(1);
+    }
     console.log(`\nRestore Target  : provider=${provider} host=${targetMaskedHost} db=${targetDb}`);
     console.log(`Backup Stamp    : ${restoreTimestamp}`);
+    if (process.stdin.isTTY) {
+      const answer = await askConfirmation(
+        `Type RESTORE ${restoreTimestamp} to overwrite tables from backup: `,
+      );
+      if (answer !== `RESTORE ${restoreTimestamp}`) {
+        console.log("Aborted by operator. No database changes made.");
+        process.exit(1);
+      }
+    } else if (!hasNonInteractiveYes) {
+      console.error("REFUSED: Non-interactive --restore requires --yes confirmation.");
+      process.exit(1);
+    }
   }
 
   const pool = new pg.Pool(
@@ -399,6 +449,8 @@ async function run() {
         if (!existingSet.has(table)) continue;
         const backupName = `reset_backup_${ts}_${table}`;
         await client.query(`CREATE TABLE "${backupName}" AS SELECT * FROM "${table}";`);
+        await client.query(`ALTER TABLE "${backupName}" ENABLE ROW LEVEL SECURITY;`);
+        await client.query(`REVOKE ALL ON TABLE "${backupName}" FROM PUBLIC, anon, authenticated;`);
         const { rows: cnt } = await client.query(
           `SELECT COUNT(*)::int AS cnt FROM "${backupName}";`,
         );
@@ -448,14 +500,15 @@ async function run() {
         });
       }
 
-      // 4. Reset any non-migration sequence if present
+      // 4. Reset any non-migration sequence if present (validate identifier safely)
       const seqRes = await client.query(
         `SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' AND sequencename <> 'schema_migrations_id_seq';`,
       );
       for (const s of seqRes.rows) {
-        await client
-          .query(`SELECT setval(pg_get_serial_sequence('public', $1), 1, false);`, [s.sequencename])
-          .catch(() => {});
+        const seqName = String(s.sequencename || "");
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(seqName)) continue;
+        const qualified = `"public"."${seqName}"`;
+        await client.query(`SELECT setval($1::regclass, 1, false);`, [qualified]).catch(() => {});
       }
 
       await client.query("COMMIT");

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -34,13 +35,18 @@ import {
   isAllowedOrigin,
   createOptionsPreflightResponse,
   validateCookieCsrfRequest,
+  isTrustProxyEnabled,
   buildStandardRequestFromNode as buildSharedStandardRequestFromNode,
   resolveNodeRequestProtocol,
   getClientIp,
   logAndSanitizeError,
 } from "./middleware/authMiddleware";
 import { normalizeAdminPagination, testConnection } from "./db";
-import { checkAndConsumeRateLimit, createRateLimitResponse } from "./middleware/rateLimit";
+import {
+  checkAndConsumeRateLimit,
+  checkAndConsumeRateLimitAsync,
+  createRateLimitResponse,
+} from "./middleware/rateLimit";
 import * as orderRepo from "./db/repositories/orderRepository";
 import * as paymentRepo from "./db/repositories/paymentRepository";
 import { handleCatalogFetchApi } from "./catalogApi";
@@ -305,7 +311,7 @@ export function createOrder(raw: RawOrderInput): {
   if (!raw) return { success: false, error: "No order data provided" };
 
   const id = String(
-    raw.id || raw.orderNumber || "HV-" + Math.random().toString(36).substring(2, 10).toUpperCase(),
+    raw.id || raw.orderNumber || `HV-${randomBytes(4).toString("hex").toUpperCase()}`,
   );
   const orders = readAllOrders();
 
@@ -583,7 +589,7 @@ export async function handleCreateOrderAsync(raw: RawOrderInput): Promise<{
   });
 
   const orderId = String(
-    raw.id || raw.orderNumber || "HV-" + Math.random().toString(36).substring(2, 10).toUpperCase(),
+    raw.id || raw.orderNumber || `HV-${randomBytes(4).toString("hex").toUpperCase()}`,
   );
 
   try {
@@ -709,13 +715,15 @@ export function buildSessionCookieHeader(
   const isProd = (process.env["NODE_ENV"] || "").toLowerCase().trim() === "production";
   let isHttps = isProd;
   if (!isHttps && reqOrRequest) {
+    const trustProxy = isTrustProxyEnabled();
     if (reqOrRequest instanceof Request) {
       isHttps =
         reqOrRequest.url.startsWith("https://") ||
-        reqOrRequest.headers.get("x-forwarded-proto") === "https";
+        (trustProxy && reqOrRequest.headers.get("x-forwarded-proto") === "https");
     } else {
       const proto = reqOrRequest.headers?.["x-forwarded-proto"];
-      isHttps = proto === "https" || Boolean((reqOrRequest.socket as any)?.encrypted);
+      isHttps =
+        (trustProxy && proto === "https") || Boolean((reqOrRequest.socket as any)?.encrypted);
     }
   }
   return `vertex_admin_session_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}${isHttps ? "; Secure" : ""}`;
@@ -725,13 +733,15 @@ export function buildClearSessionCookieHeader(reqOrRequest?: Request | IncomingM
   const isProd = (process.env["NODE_ENV"] || "").toLowerCase().trim() === "production";
   let isHttps = isProd;
   if (!isHttps && reqOrRequest) {
+    const trustProxy = isTrustProxyEnabled();
     if (reqOrRequest instanceof Request) {
       isHttps =
         reqOrRequest.url.startsWith("https://") ||
-        reqOrRequest.headers.get("x-forwarded-proto") === "https";
+        (trustProxy && reqOrRequest.headers.get("x-forwarded-proto") === "https");
     } else {
       const proto = reqOrRequest.headers?.["x-forwarded-proto"];
-      isHttps = proto === "https" || Boolean((reqOrRequest.socket as any)?.encrypted);
+      isHttps =
+        (trustProxy && proto === "https") || Boolean((reqOrRequest.socket as any)?.encrypted);
     }
   }
   return `vertex_admin_session_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isHttps ? "; Secure" : ""}`;
@@ -1045,7 +1055,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
     });
   };
 
-  // 0. Database Health Check (Vite)
+  // 0. Liveness & Database Health Check (Vite)
+  if (pathname === "/api/health" && req.method === "GET") {
+    sendJson(200, { status: "ok", service: "admin" });
+    return true;
+  }
   if (pathname === "/api/health/db" && req.method === "GET") {
     (async () => {
       try {
@@ -1065,16 +1079,24 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
   // 0a. Email Service Health & Status Check
   if (pathname === "/api/health/email" && req.method === "GET") {
     (async () => {
-      const standardReq = buildSharedStandardRequestFromNode(req, {
-        defaultHost: "localhost:3001",
-      });
-      const auth = await requireAdmin(standardReq);
-      if (!auth.authenticated) {
-        sendJson(200, { status: "ok" });
-        return;
+      try {
+        const standardReq = buildSharedStandardRequestFromNode(req, {
+          defaultHost: "localhost:3001",
+        });
+        const auth = await requireAdmin(standardReq);
+        const status = getEmailProviderStatus();
+        const ready = Boolean(
+          (status.smtpConfigured && !status.smtpQuotaCircuitBreakerActive) ||
+          status.resendConfigured,
+        );
+        if (!auth.authenticated) {
+          sendJson(ready ? 200 : 503, { status: ready ? "ok" : "unavailable" });
+          return;
+        }
+        sendJson(ready ? 200 : 503, { success: ready, ...status });
+      } catch {
+        sendJson(503, { status: "unavailable" });
       }
-      const status = getEmailProviderStatus();
-      sendJson(200, { success: true, ...status });
     })();
     return true;
   }
@@ -1228,9 +1250,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
         const result = await handleLoginStep1(body, clientIp);
         const statusCode = result.success
           ? 200
-          : result.error?.includes("Administrator")
-            ? 403
-            : 401;
+          : (result as any).statusCode === 503
+            ? 503
+            : result.error?.includes("Administrator")
+              ? 403
+              : 401;
         sendJson(statusCode, result);
       });
       return true;
@@ -1251,9 +1275,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
         }
         const statusCode = result.success
           ? 200
-          : result.error?.includes("Administrator")
-            ? 403
-            : 401;
+          : (result as any).statusCode === 503
+            ? 503
+            : result.error?.includes("Administrator")
+              ? 403
+              : 401;
         sendJson(statusCode, result);
       });
       return true;
@@ -1269,8 +1295,13 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
       res.setTimeout?.(60_000);
       readBodyJson(async (err, body) => {
         if (err) return sendJson(400, { success: false, error: "Invalid JSON payload." });
-        const result = await handleResend2Fa(body, clientIp);
-        sendJson(result.success ? 200 : 400, result);
+        const result = await handleResend2Fa(body, clientIp, { skipOuterRateLimit: true });
+        const statusCode = result.success
+          ? 200
+          : [400, 401, 403, 429, 500, 503].includes(Number(result.statusCode))
+            ? Number(result.statusCode)
+            : 400;
+        sendJson(statusCode, result);
       });
       return true;
     }
@@ -1298,7 +1329,12 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
       readBodyJson(async (err, body) => {
         if (err) return sendJson(400, { success: false, error: "Invalid JSON payload." });
         const result = await handleForgotPassword(body, clientIp);
-        sendJson(result.success ? 200 : 400, result);
+        const statusCode = result.success
+          ? 200
+          : [400, 401, 403, 429, 500, 503].includes(Number((result as any).statusCode))
+            ? Number((result as any).statusCode)
+            : 400;
+        sendJson(statusCode, result);
       });
       return true;
     }
@@ -1313,7 +1349,8 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
       readBodyJson(async (err, body) => {
         if (err) return sendJson(400, { success: false, error: "Invalid JSON payload." });
         const result = await handleResetPassword(body);
-        sendJson(result.success ? 200 : 400, result);
+        const statusCode = result.success ? 200 : (result as any).statusCode === 503 ? 503 : 400;
+        sendJson(statusCode, result);
       });
       return true;
     }
@@ -1327,7 +1364,7 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
             sendJson(auth.status, { success: false, error: auth.error });
             return;
           }
-          const rl = checkAndConsumeRateLimit("admin_change_password", clientIp);
+          const rl = await checkAndConsumeRateLimitAsync("admin_change_password", clientIp);
           if (!rl.allowed) {
             res.setHeader?.("Retry-After", String(Math.max(1, rl.retryAfterSeconds ?? 60)));
             sendJson(429, { success: false, error: "Too many requests. Please try again later." });
@@ -1559,7 +1596,11 @@ export function handleViteMiddleware(req: IncomingMessage, res: ServerResponse):
                 error: "Invalid JSON payload.",
               });
             try {
-              const dbPatch = await orderRepo.updateOrderStatusInDb(orderId, body);
+              const dbPatch = await orderRepo.updateOrderStatusInDb(orderId, {
+                ...body,
+                _allowManualPaymentStatus: false,
+                _actorEmail: auth.user.email,
+              });
               if (dbPatch.success) {
                 await auditLogRepo
                   .recordAuditLog({
@@ -1655,7 +1696,10 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
     });
   };
 
-  // 0. Database Health Check (SSR / Nitro)
+  // 0. Liveness & Database Health Check (SSR / Nitro)
+  if (url.pathname === "/api/health" && request.method === "GET") {
+    return jsonResponse(200, { status: "ok", service: "admin" });
+  }
   if (url.pathname === "/api/health/db" && request.method === "GET") {
     try {
       const dbHealth = await testConnection();
@@ -1671,12 +1715,19 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
 
   // 0a. Email Service Health & Status Check
   if (url.pathname === "/api/health/email" && request.method === "GET") {
-    const auth = await requireAdmin(request);
-    if (!auth.authenticated) {
-      return jsonResponse(200, { status: "ok" });
+    try {
+      const auth = await requireAdmin(request);
+      const status = getEmailProviderStatus();
+      const ready = Boolean(
+        (status.smtpConfigured && !status.smtpQuotaCircuitBreakerActive) || status.resendConfigured,
+      );
+      if (!auth.authenticated) {
+        return jsonResponse(ready ? 200 : 503, { status: ready ? "ok" : "unavailable" });
+      }
+      return jsonResponse(ready ? 200 : 503, { success: ready, ...status });
+    } catch {
+      return jsonResponse(503, { status: "unavailable" });
     }
-    const status = getEmailProviderStatus();
-    return jsonResponse(200, { success: true, ...status });
   }
 
   // 0a1. Admin Dashboard Live Statistics (/api/admin/dashboard-stats)
@@ -1763,14 +1814,26 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
     }
 
     if (url.pathname === "/api/auth/login-step1" && request.method === "POST") {
-      const rl = checkAndConsumeRateLimit("admin_login_step1", clientIp);
+      const rl = await checkAndConsumeRateLimitAsync("admin_login_step1", clientIp);
       if (!rl.allowed) {
+        if (rl.unavailable) {
+          return jsonResponse(503, {
+            success: false,
+            error: "Authentication service temporarily unavailable. Please try again.",
+          });
+        }
         return createRateLimitResponse(rl.retryAfterSeconds, getCorsHeaders(request));
       }
       try {
         const body = await request.json();
         const res = await handleLoginStep1(body, clientIp);
-        const statusCode = res.success ? 200 : res.error?.includes("Administrator") ? 403 : 401;
+        const statusCode = res.success
+          ? 200
+          : [400, 401, 403, 429, 500, 503].includes(Number((res as any).statusCode))
+            ? Number((res as any).statusCode)
+            : res.error?.includes("Administrator")
+              ? 403
+              : 401;
         return jsonResponse(statusCode, res);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
@@ -1778,8 +1841,14 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
     }
 
     if (url.pathname === "/api/auth/verify-2fa" && request.method === "POST") {
-      const rl = checkAndConsumeRateLimit("admin_verify_2fa", clientIp);
+      const rl = await checkAndConsumeRateLimitAsync("admin_verify_2fa", clientIp);
       if (!rl.allowed) {
+        if (rl.unavailable) {
+          return jsonResponse(503, {
+            success: false,
+            error: "Authentication service temporarily unavailable. Please try again.",
+          });
+        }
         return createRateLimitResponse(rl.retryAfterSeconds, getCorsHeaders(request));
       }
       try {
@@ -1790,7 +1859,13 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
               "Set-Cookie": buildSessionCookieHeader(res.token, request),
             }
           : undefined;
-        const statusCode = res.success ? 200 : res.error?.includes("Administrator") ? 403 : 401;
+        const statusCode = res.success
+          ? 200
+          : (res as any).statusCode === 503
+            ? 503
+            : res.error?.includes("Administrator")
+              ? 403
+              : 401;
         return jsonResponse(statusCode, res, headers);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
@@ -1798,14 +1873,25 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
     }
 
     if (url.pathname === "/api/auth/resend-2fa" && request.method === "POST") {
-      const rl = checkAndConsumeRateLimit("admin_resend_2fa", clientIp);
+      const rl = await checkAndConsumeRateLimitAsync("admin_resend_2fa", clientIp);
       if (!rl.allowed) {
+        if (rl.unavailable) {
+          return jsonResponse(503, {
+            success: false,
+            error: "Authentication service temporarily unavailable. Please try again.",
+          });
+        }
         return createRateLimitResponse(rl.retryAfterSeconds, getCorsHeaders(request));
       }
       try {
         const body = await request.json();
-        const res = await handleResend2Fa(body, clientIp);
-        return jsonResponse(res.success ? 200 : 400, res);
+        const res = await handleResend2Fa(body, clientIp, { skipOuterRateLimit: true });
+        const statusCode = res.success
+          ? 200
+          : [400, 401, 403, 429, 500, 503].includes(Number(res.statusCode))
+            ? Number(res.statusCode)
+            : 400;
+        return jsonResponse(statusCode, res);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
       }
@@ -1827,28 +1913,50 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
     }
 
     if (url.pathname === "/api/auth/forgot-password" && request.method === "POST") {
-      const rl = checkAndConsumeRateLimit("admin_forgot_password", clientIp);
+      const rl = await checkAndConsumeRateLimitAsync("admin_forgot_password", clientIp);
       if (!rl.allowed) {
+        if (rl.unavailable) {
+          return jsonResponse(503, {
+            success: false,
+            error: "Authentication service temporarily unavailable. Please try again.",
+          });
+        }
         return createRateLimitResponse(rl.retryAfterSeconds, getCorsHeaders(request));
       }
       try {
         const body = await request.json();
         const res = await handleForgotPassword(body, clientIp);
-        return jsonResponse(res.success ? 200 : 400, res);
+        const statusCode = res.success
+          ? 200
+          : [400, 401, 403, 429, 500, 503].includes(Number((res as any).statusCode))
+            ? Number((res as any).statusCode)
+            : 400;
+        return jsonResponse(statusCode, res);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
       }
     }
 
     if (url.pathname === "/api/auth/reset-password" && request.method === "POST") {
-      const rl = checkAndConsumeRateLimit("admin_reset_password", clientIp);
+      const rl = await checkAndConsumeRateLimitAsync("admin_reset_password", clientIp);
       if (!rl.allowed) {
+        if (rl.unavailable) {
+          return jsonResponse(503, {
+            success: false,
+            error: "Authentication service temporarily unavailable. Please try again.",
+          });
+        }
         return createRateLimitResponse(rl.retryAfterSeconds, getCorsHeaders(request));
       }
       try {
         const body = await request.json();
         const res = await handleResetPassword(body);
-        return jsonResponse(res.success ? 200 : 400, res);
+        const statusCode = res.success
+          ? 200
+          : [400, 401, 403, 429, 500, 503].includes(Number((res as any).statusCode))
+            ? Number((res as any).statusCode)
+            : 400;
+        return jsonResponse(statusCode, res);
       } catch {
         return jsonResponse(400, { success: false, error: "Invalid JSON payload." });
       }
@@ -1859,7 +1967,7 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       if (!auth.authenticated) {
         return createAuthErrorResponse(auth, request);
       }
-      const rl = checkAndConsumeRateLimit("admin_change_password", clientIp);
+      const rl = await checkAndConsumeRateLimitAsync("admin_change_password", clientIp);
       if (!rl.allowed) {
         return createRateLimitResponse(rl.retryAfterSeconds, getCorsHeaders(request));
       }
@@ -2040,7 +2148,11 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
       }
       try {
         const body = await request.json();
-        const dbPatch = await orderRepo.updateOrderStatusInDb(orderId, body);
+        const dbPatch = await orderRepo.updateOrderStatusInDb(orderId, {
+          ...body,
+          _allowManualPaymentStatus: false,
+          _actorEmail: auth.user.email,
+        });
         if (dbPatch.success) {
           await auditLogRepo
             .recordAuditLog({
@@ -2057,6 +2169,9 @@ export async function handleFetchApi(request: Request, env?: unknown): Promise<R
         }
         if (dbPatch.error && dbPatch.error.includes("Cannot cancel")) {
           return jsonResponse(422, dbPatch);
+        }
+        if (dbPatch.error && /not found/i.test(dbPatch.error)) {
+          return jsonResponse(404, dbPatch);
         }
         return jsonResponse(400, dbPatch);
       } catch (err: unknown) {

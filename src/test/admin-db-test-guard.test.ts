@@ -113,7 +113,7 @@ describe("Phase 11 — Local PostgreSQL Test Database Guard Hardening", () => {
 
   it("3. rejects testConnection('supabase') before connecting or instantiating a pool", async () => {
     process.env["SUPABASE_DATABASE_URL"] =
-      "postgresql://postgres:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres";
+      "postgresql://fake_test_user:dummy_pass@aws-0-example.pooler.supabase.invalid:6543/postgres";
     await expect(testConnection("supabase")).rejects.toThrow(/provider="supabase"/i);
     expect(poolConstructorSpy).not.toHaveBeenCalled();
     expect(poolQuerySpy).not.toHaveBeenCalled();

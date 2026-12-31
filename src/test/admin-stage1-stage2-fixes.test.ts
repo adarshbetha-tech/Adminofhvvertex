@@ -27,7 +27,15 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
     vi.spyOn(dbModule, "query").mockResolvedValue({ rowCount: 0, rows: [] } as any);
     vi.spyOn(dbModule, "adminQuery").mockResolvedValue({ rowCount: 0, rows: [] } as any);
     vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) =>
-      fn({ query: vi.fn().mockResolvedValue({ rowCount: 0, rows: [] }) }),
+      fn({
+        query: vi.fn(async (sql: string) => {
+          if (/FROM order_items WHERE id = \$1/i.test(sql))
+            return { rowCount: 1, rows: [{ quantity: 5 }] };
+          if (/COALESCE\(SUM\(quantity\), 0\)/i.test(sql))
+            return { rowCount: 1, rows: [{ total_qty: 1 }] };
+          return { rowCount: 0, rows: [] };
+        }),
+      }),
     );
   });
 
@@ -584,6 +592,7 @@ describe("Stage 1 & Stage 2 Admin Fixes", () => {
       vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValue({
         id: "clm_bad",
         orderId: "ord_bad",
+        orderItemId: "oi_bad",
         quantity: 1,
         status: "PENDING_INSPECTION",
       } as any);

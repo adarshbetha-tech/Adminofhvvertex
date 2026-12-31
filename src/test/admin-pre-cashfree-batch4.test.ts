@@ -302,6 +302,8 @@ describe("Pre-Cashfree Phase 4 & 6 Admin Payment, Refund, Auth & Hardening Remed
       vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValueOnce({
         id: "pay_1",
         cfOrderId: "CF-1",
+        method: "CASHFREE",
+        gatewayName: "CASHFREE",
       } as any);
       vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValueOnce(500);
       vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValueOnce(600);
@@ -324,6 +326,8 @@ describe("Pre-Cashfree Phase 4 & 6 Admin Payment, Refund, Auth & Hardening Remed
       vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValueOnce({
         id: "pay_1",
         cfOrderId: "CF-1",
+        method: "CASHFREE",
+        gatewayName: "CASHFREE",
       } as any);
       vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValueOnce(500);
       vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValueOnce(200);
@@ -367,6 +371,8 @@ describe("Pre-Cashfree Phase 4 & 6 Admin Payment, Refund, Auth & Hardening Remed
       vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValueOnce({
         id: "pay_1",
         cfOrderId: "CF-1",
+        method: "CASHFREE",
+        gatewayName: "CASHFREE",
       } as any);
       vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValueOnce(500);
       vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValueOnce(200);
@@ -418,6 +424,12 @@ describe("Pre-Cashfree Phase 4 & 6 Admin Payment, Refund, Auth & Hardening Remed
                 ],
               };
             }
+            if (/FROM order_items WHERE id = \$1/i.test(sql)) {
+              return { rowCount: 1, rows: [{ quantity: 5 }] };
+            }
+            if (/COALESCE\(SUM\(quantity\), 0\)/i.test(sql)) {
+              return { rowCount: 1, rows: [{ total_qty: 1 }] };
+            }
             return { rowCount: 0, rows: [] };
           }),
         } as any),
@@ -427,6 +439,8 @@ describe("Pre-Cashfree Phase 4 & 6 Admin Payment, Refund, Auth & Hardening Remed
       vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValueOnce({
         id: "clm_upi",
         orderId: "ord_upi_1",
+        orderItemId: "oi_upi_1",
+        quantity: 1,
         status: "PENDING_INSPECTION",
       } as any);
       vi.spyOn(orderRepo, "findOrderById").mockResolvedValueOnce({

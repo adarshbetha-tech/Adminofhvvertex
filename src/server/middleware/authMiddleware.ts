@@ -87,39 +87,88 @@ export function buildStandardRequestFromNode(
 }
 
 /**
- * Resolves the client IP address safely.
- * Trusts X-Forwarded-For only when TRUST_PROXY=true.
+ * Parses a comma-separated list of trusted proxy IPs from TRUSTED_PROXY_IPS.
+ */
+function getTrustedProxyIpSet(): Set<string> {
+  const raw = process.env["TRUSTED_PROXY_IPS"] || "";
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+/**
+ * Walks X-Forwarded-For from right to left skipping explicitly configured TRUSTED_PROXY_IPS
+ * so spoofed leftmost client entries are never trusted (Finding H-05).
+ */
+function resolveRightmostUntrustedHop(
+  xffHeader: string,
+  trustedProxies: Set<string>,
+): string | null {
+  const hops = xffHeader
+    .split(",")
+    .map((h) => h.trim())
+    .filter((h) => /^[0-9a-fA-F.:]+$/.test(h));
+  if (hops.length === 0) return null;
+  if (trustedProxies.size === 0) {
+    return hops[hops.length - 1] || null;
+  }
+  for (let i = hops.length - 1; i >= 0; i--) {
+    const hop = hops[i]!;
+    if (!trustedProxies.has(hop.toLowerCase())) {
+      return hop;
+    }
+  }
+  return hops[0] || null;
+}
+
+/**
+ * Resolves the client IP address safely (Finding H-05).
+ * Trusts X-Forwarded-For only when TRUST_PROXY=true, walking right-to-left using TRUSTED_PROXY_IPS.
  */
 export function getClientIp(
   requestOrHeaders:
     Request | { headers: Record<string, any>; socket?: { remoteAddress?: string | undefined } },
 ): string {
   const trustProxy = (process.env["TRUST_PROXY"] || "").toLowerCase().trim() === "true";
+  const trustedProxies = getTrustedProxyIpSet();
 
   if (requestOrHeaders instanceof Request) {
     if (trustProxy) {
       const cfIp = requestOrHeaders.headers.get("cf-connecting-ip")?.trim();
-      if (cfIp) return cfIp;
+      if (cfIp && /^[0-9a-fA-F.:]+$/.test(cfIp) && trustedProxies.size > 0) return cfIp;
       const xff = requestOrHeaders.headers.get("x-forwarded-for");
       if (xff) {
-        const first = xff.split(",")[0]?.trim();
-        if (first) return first;
+        const resolved = resolveRightmostUntrustedHop(xff, trustedProxies);
+        if (resolved) return resolved;
       }
+      if (cfIp && /^[0-9a-fA-F.:]+$/.test(cfIp)) return cfIp;
     }
     return "127.0.0.1";
   }
 
   if (trustProxy) {
-    const cfRaw = requestOrHeaders.headers?.["cf-connecting-ip"];
-    const cfStr = Array.isArray(cfRaw) ? cfRaw[0] : cfRaw;
-    if (typeof cfStr === "string" && cfStr.trim()) {
-      return cfStr.trim();
-    }
-    const xff = requestOrHeaders.headers?.["x-forwarded-for"];
-    const xffStr = Array.isArray(xff) ? xff[0] : xff;
-    if (typeof xffStr === "string" && xffStr.trim()) {
-      const first = xffStr.split(",")[0]?.trim();
-      if (first) return first;
+    const socketIp = requestOrHeaders.socket?.remoteAddress?.trim() || "";
+    const isFromTrustedProxy =
+      trustedProxies.size === 0 || (socketIp && trustedProxies.has(socketIp.toLowerCase()));
+    if (isFromTrustedProxy) {
+      const cfRaw = requestOrHeaders.headers?.["cf-connecting-ip"];
+      const cfStr = Array.isArray(cfRaw) ? cfRaw[0] : cfRaw;
+      if (
+        typeof cfStr === "string" &&
+        /^[0-9a-fA-F.:]+$/.test(cfStr.trim()) &&
+        trustedProxies.size > 0
+      ) {
+        return cfStr.trim();
+      }
+      const xff = requestOrHeaders.headers?.["x-forwarded-for"];
+      const xffStr = Array.isArray(xff) ? xff[0] : xff;
+      if (typeof xffStr === "string") {
+        const resolved = resolveRightmostUntrustedHop(xffStr, trustedProxies);
+        if (resolved) return resolved;
+      }
     }
   }
   return requestOrHeaders.socket?.remoteAddress || "127.0.0.1";

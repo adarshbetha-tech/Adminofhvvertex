@@ -642,14 +642,96 @@ export async function handleAddressAuditFetchApi(request: Request): Promise<Resp
 
       try {
         const body = await request.json();
+        const ALLOWED_CLIENT_AUDIT_ACTIONS = new Set([
+          "CLIENT_VIEWED_DASHBOARD",
+          "CLIENT_EXPORTED_REPORT",
+          "CLIENT_VIEWED_ORDER",
+          "CLIENT_VIEWED_CUSTOMER",
+          "CLIENT_VIEWED_AUDIT_LOG",
+          "CLIENT_PRINTED_INVOICE",
+          "CLIENT_COPIED_REFERENCE",
+        ]);
+        const ALLOWED_CLIENT_AUDIT_ENTITY_TYPES = new Set([
+          "ORDER",
+          "PRODUCT",
+          "CUSTOMER",
+          "QUOTE",
+          "REPORT",
+          "AUDIT_LOG",
+          "SETTINGS",
+        ]);
+        const action = String(body?.action || "")
+          .trim()
+          .toUpperCase();
+        if (!ALLOWED_CLIENT_AUDIT_ACTIONS.has(action)) {
+          return jsonResponse(
+            400,
+            {
+              success: false,
+              error: `Audit action '${action || "EMPTY"}' is not permitted for client-submitted audit logs.`,
+            },
+            request,
+          );
+        }
+        const entityType = String(body?.entityType || "")
+          .trim()
+          .toUpperCase();
+        if (!ALLOWED_CLIENT_AUDIT_ENTITY_TYPES.has(entityType)) {
+          return jsonResponse(
+            400,
+            {
+              success: false,
+              error: `Audit entityType '${entityType || "EMPTY"}' is not permitted.`,
+            },
+            request,
+          );
+        }
+        const rawEntityId = body?.entityId;
+        let entityId: string | undefined;
+        if (
+          rawEntityId !== undefined &&
+          rawEntityId !== null &&
+          String(rawEntityId).trim() !== ""
+        ) {
+          const cleanEntityId = String(rawEntityId).trim();
+          if (cleanEntityId.length > 128 || !/^[a-zA-Z0-9_.:-]+$/.test(cleanEntityId)) {
+            return jsonResponse(
+              400,
+              { success: false, error: "Invalid entityId format or length." },
+              request,
+            );
+          }
+          entityId = cleanEntityId;
+        }
+        const rawDetails = body?.details;
+        let details: Record<string, unknown> | undefined;
+        if (rawDetails !== undefined && rawDetails !== null) {
+          if (typeof rawDetails !== "object" || Array.isArray(rawDetails)) {
+            return jsonResponse(
+              400,
+              { success: false, error: "Audit details must be a plain JSON object." },
+              request,
+            );
+          }
+          const serialized = JSON.stringify(rawDetails);
+          if (serialized.length > 4096) {
+            return jsonResponse(
+              400,
+              { success: false, error: "Audit details exceed maximum allowed size (4096 bytes)." },
+              request,
+            );
+          }
+          details = rawDetails as Record<string, unknown>;
+        }
+
         const recorded = await auditLogRepo.recordAuditLog({
-          action: body.action,
-          entityType: body.entityType,
-          entityId: body.entityId,
-          actorId: body.actorId || (auth.user ? auth.user.id : undefined),
-          actorEmail: body.actorEmail || auth.adminEmail || undefined,
-          actorRole: body.actorRole || auth.role || "ADMIN",
-          details: body.details,
+          action,
+          entityType,
+          entityId: entityId || "GLOBAL",
+          actorId: auth.user ? auth.user.id : undefined,
+          actorEmail: auth.user?.email || auth.adminEmail || undefined,
+          actorRole: auth.user?.role || auth.role || "ADMIN",
+          details,
         });
 
         return jsonResponse(201, { success: true, log: recorded }, request);

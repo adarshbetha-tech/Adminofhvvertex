@@ -92,6 +92,24 @@ export function isRetryableSqlState(err: any): boolean {
   return code === "40001" || code === "40P01";
 }
 
+function createManagedPool(targetProvider: DatabaseProvider, overrideHost?: string): Pool {
+  const config = createPoolConfig(targetProvider, overrideHost);
+  const instance = new Pool(config);
+  instance.on("error", (err: any) => {
+    if (isTransientConnectionError(err)) {
+      console.info(
+        `[PostgreSQL Pool (${targetProvider})]: Idle socket closed by remote pooler; client evicted safely (${err?.message || err})`,
+      );
+    } else {
+      console.error(
+        `[AdminDB Pool (${targetProvider})] Unexpected idle client error:`,
+        err?.message || err,
+      );
+    }
+  });
+  return instance;
+}
+
 /**
  * Re-configures the active PostgreSQL pool with a resolved direct IP to bypass DNS stalls.
  */
@@ -101,8 +119,7 @@ export function switchPoolToIp(targetProvider: DatabaseProvider, ip: string): Po
     poolInstance.end().catch(() => {});
     poolInstance = null;
   }
-  const config = createPoolConfig(targetProvider, ip);
-  poolInstance = new Pool(config);
+  poolInstance = createManagedPool(targetProvider, ip);
   activePoolProvider = targetProvider;
   (globalThis as any).__pgPoolInstance = poolInstance;
   (globalThis as any).__pgPoolProvider = activePoolProvider;
@@ -127,25 +144,10 @@ export function getPool(explicitProvider?: DatabaseProvider, overrideHost?: stri
     poolInstance = null;
   }
 
-  const config = createPoolConfig(targetProvider, overrideHost);
-  poolInstance = new Pool(config);
+  poolInstance = createManagedPool(targetProvider, overrideHost);
   activePoolProvider = targetProvider;
   (globalThis as any).__pgPoolInstance = poolInstance;
   (globalThis as any).__pgPoolProvider = activePoolProvider;
-
-  poolInstance.on("error", (err: any) => {
-    if (isTransientConnectionError(err)) {
-      // Remote host or pooler closed an idle socket. pg-pool automatically evicts this client.
-      console.info(
-        `[PostgreSQL Pool (${targetProvider})]: Idle socket closed by remote pooler; client evicted safely (${err.message})`,
-      );
-    } else {
-      console.error(
-        `[PostgreSQL Pool Error (${targetProvider})]: Unexpected client error:`,
-        err.message,
-      );
-    }
-  });
 
   return poolInstance;
 }

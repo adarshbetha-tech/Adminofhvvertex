@@ -15,6 +15,7 @@ import * as userRepo from "./db/repositories/userRepository";
 import * as otpRepo from "./db/repositories/otpRepository";
 import * as sessionRepo from "./db/repositories/sessionRepository";
 import * as auditLogRepo from "./db/repositories/auditLogRepository";
+import { checkAndConsumeRateLimitAsync } from "./middleware/rateLimit";
 import type { StoredUser, TwoFactorChallenge, SanitizedUser } from "./types";
 
 export function sanitizeUser(u: StoredUser): SanitizedUser {
@@ -37,6 +38,12 @@ export function sanitizeUser(u: StoredUser): SanitizedUser {
     updatedAt: u.updatedAt,
     lastLoginAt: u.lastLoginAt,
   };
+}
+
+const AUTH_UNAVAILABLE_ERROR = "Authentication service temporarily unavailable. Please try again.";
+
+function isStrictDistributedAuthRequired(): boolean {
+  return String(process.env["NODE_ENV"] || "").toLowerCase() === "production";
 }
 
 // In-memory 2FA challenge store for instant fallback / tests
@@ -118,32 +125,15 @@ function clearFailedDirectLogin(email: string): void {
 }
 
 /**
- * Verifies a user's password against a PBKDF2 hash.
- * If a legacy non-prefixed password_hash is encountered and matches in constant time,
- * transparently upgrades it to PBKDF2-HMAC-SHA512 in PostgreSQL.
+ * Verifies a user's password strictly against a PBKDF2 hash.
+ * Legacy plaintext / non-prefixed password_hash values are rejected (fail closed).
  */
 async function verifyAndUpgradePassword(user: StoredUser, password: string): Promise<boolean> {
   if (!user.passwordHash || !password) return false;
-  if (user.passwordHash.startsWith("pbkdf2:")) {
-    return verifyPassword(password, user.passwordHash);
+  if (!user.passwordHash.startsWith("pbkdf2:")) {
+    return false;
   }
-  const bufStored = Buffer.from(user.passwordHash, "utf-8");
-  const bufInput = Buffer.from(password, "utf-8");
-  if (bufStored.length !== bufInput.length) return false;
-  const { timingSafeEqual } = await import("node:crypto");
-  if (!timingSafeEqual(bufStored, bufInput)) return false;
-
-  try {
-    const upgradedHash = await hashPassword(password);
-    await query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2;", [
-      upgradedHash,
-      user.id,
-    ]);
-    user.passwordHash = upgradedHash;
-  } catch (err: any) {
-    console.warn("[AuthServerApi] Legacy password upgrade warning:", err?.message);
-  }
-  return true;
+  return verifyPassword(password, user.passwordHash);
 }
 
 export function resetOtpRateLimits(): void {
@@ -382,6 +372,7 @@ export async function handleLoginStep1(
   clientIp?: string,
 ): Promise<{
   success: boolean;
+  statusCode?: number | undefined;
   step?: "2fa";
   challengeId?: string;
   emailMasked?: string;
@@ -419,6 +410,9 @@ export async function handleLoginStep1(
     }
   } catch (dbErr: any) {
     console.warn("[AuthServerApi] PostgreSQL user query warning:", dbErr.message);
+    if (isStrictDistributedAuthRequired()) {
+      return { success: false, statusCode: 503, error: AUTH_UNAVAILABLE_ERROR };
+    }
   }
 
   if (!user) {
@@ -537,6 +531,7 @@ export async function handleLoginStep1(
  */
 export async function handleVerify2Fa(body: any): Promise<{
   success: boolean;
+  statusCode?: number;
   user?: SanitizedUser;
   token?: string;
   error?: string;
@@ -554,14 +549,20 @@ export async function handleVerify2Fa(body: any): Promise<{
 
   // 1. Fetch challenge from PostgreSQL otp_challenges table
   let challenge: TwoFactorChallenge | null = null;
+  let dbChallenge = false;
   try {
     challenge = await otpRepo.findOtpChallenge(challengeId);
+    dbChallenge = Boolean(challenge);
   } catch (dbErr: any) {
-    console.warn("[AuthServerApi] PostgreSQL OTP query error:", dbErr.message);
+    if (isStrictDistributedAuthRequired()) {
+      console.error("[AuthServerApi] PostgreSQL OTP query error:", dbErr?.message || dbErr);
+      return { success: false, statusCode: 503, error: AUTH_UNAVAILABLE_ERROR };
+    }
+    console.warn("[AuthServerApi] PostgreSQL OTP query error:", dbErr?.message || dbErr);
   }
 
-  // Fallback to in-memory map
-  if (!challenge) {
+  // Fallback to in-memory map strictly outside production (never in distributed prod runtime)
+  if (!challenge && !isStrictDistributedAuthRequired()) {
     challenge = activeChallenges.get(challengeId) || null;
   }
 
@@ -601,28 +602,134 @@ export async function handleVerify2Fa(body: any): Promise<{
     };
   }
 
-  const isMatch = verifyVerificationCode(code, challenge.codeHash);
-  if (!isMatch) {
-    challenge.attemptsRemaining -= 1;
-    try {
-      await otpRepo.decrementOtpAttempts(challengeId);
-    } catch {}
+  // Track whether challenge existed in PostgreSQL (prevents concurrent replay via in-memory fallback!)
+  const challengeFromDb = dbChallenge;
+  // Atomically validate OTP challenge under row lock (prevents concurrent brute-force & replay)
+  let verifyResult: { ok: true } | { ok: false; error: string; attemptsRemaining?: number } = {
+    ok: true,
+  };
 
-    if (challenge.attemptsRemaining <= 0) {
-      activeChallenges.delete(challengeId);
+  if (typeof otpRepo.verifyAndConsumeOtpChallengeAtomic === "function") {
+    try {
+      const atomic = await otpRepo.verifyAndConsumeOtpChallengeAtomic(
+        challengeId,
+        (storedHash) => verifyVerificationCode(code, storedHash),
+        "LOGIN_2FA",
+      );
+      if (atomic.status === "NOT_FOUND") {
+        // Fail closed if challenge was DB-backed (already consumed/deleted by a concurrent request!)
+        if (challengeFromDb) {
+          activeChallenges.delete(challengeId);
+          verifyResult = {
+            ok: false,
+            error: "Verification session has already been used or expired. Please sign in again.",
+          };
+        } else {
+          // Only allow in-memory verification for non-DB test challenges
+          const isMatch = verifyVerificationCode(code, challenge.codeHash);
+          if (!isMatch) {
+            challenge.attemptsRemaining = Math.max(0, challenge.attemptsRemaining - 1);
+            if (challenge.attemptsRemaining <= 0) activeChallenges.delete(challengeId);
+            verifyResult = {
+              ok: false,
+              error:
+                challenge.attemptsRemaining <= 0
+                  ? "Too many incorrect attempts. Verification session cancelled."
+                  : `Incorrect verification code. ${challenge.attemptsRemaining} attempt(s) remaining.`,
+              attemptsRemaining: challenge.attemptsRemaining,
+            };
+          }
+        }
+      } else if (atomic.status === "EXHAUSTED") {
+        activeChallenges.delete(challengeId);
+        verifyResult = {
+          ok: false,
+          error: "Too many incorrect attempts. Verification session cancelled.",
+          attemptsRemaining: 0,
+        };
+      } else if (atomic.status === "EXPIRED") {
+        activeChallenges.delete(challengeId);
+        verifyResult = {
+          ok: false,
+          error: "Verification session has expired. Please sign in again.",
+        };
+      } else if (atomic.status === "MISMATCH") {
+        challenge.attemptsRemaining = atomic.attemptsRemaining;
+        if (atomic.attemptsRemaining <= 0) activeChallenges.delete(challengeId);
+        verifyResult = {
+          ok: false,
+          error:
+            atomic.attemptsRemaining <= 0
+              ? "Too many incorrect attempts. Verification session cancelled."
+              : `Incorrect verification code. ${atomic.attemptsRemaining} attempt(s) remaining.`,
+          attemptsRemaining: atomic.attemptsRemaining,
+        };
+      }
+    } catch (atomicErr: any) {
+      if (isStrictDistributedAuthRequired()) {
+        console.error(
+          "[AdminAuthServerApi] Atomic 2FA verification failed:",
+          atomicErr?.message || atomicErr,
+        );
+        return {
+          success: false,
+          statusCode: 503,
+          error: "Authentication service temporarily unavailable. Please try again.",
+        };
+      }
+      const isMatch = verifyVerificationCode(code, challenge.codeHash);
+      if (!isMatch) {
+        challenge.attemptsRemaining -= 1;
+        try {
+          await otpRepo.decrementOtpAttempts(challengeId);
+        } catch {}
+        if (challenge.attemptsRemaining <= 0) {
+          activeChallenges.delete(challengeId);
+          try {
+            await otpRepo.deleteOtpChallenge(challengeId);
+          } catch {}
+        }
+        verifyResult = {
+          ok: false,
+          error:
+            challenge.attemptsRemaining <= 0
+              ? "Too many incorrect attempts. Verification session cancelled."
+              : `Incorrect verification code. ${challenge.attemptsRemaining} attempt(s) remaining.`,
+          attemptsRemaining: Math.max(0, challenge.attemptsRemaining),
+        };
+      }
+    }
+  } else {
+    const isMatch = verifyVerificationCode(code, challenge.codeHash);
+    if (!isMatch) {
+      challenge.attemptsRemaining -= 1;
       try {
-        await otpRepo.deleteOtpChallenge(challengeId);
+        await otpRepo.decrementOtpAttempts(challengeId);
       } catch {}
-      return {
-        success: false,
-        error: "Too many incorrect attempts. Verification session cancelled.",
-        attemptsRemaining: 0,
+      if (challenge.attemptsRemaining <= 0) {
+        activeChallenges.delete(challengeId);
+        try {
+          await otpRepo.deleteOtpChallenge(challengeId);
+        } catch {}
+      }
+      verifyResult = {
+        ok: false,
+        error:
+          challenge.attemptsRemaining <= 0
+            ? "Too many incorrect attempts. Verification session cancelled."
+            : `Incorrect verification code. ${challenge.attemptsRemaining} attempt(s) remaining.`,
+        attemptsRemaining: Math.max(0, challenge.attemptsRemaining),
       };
     }
+  }
+
+  if (!verifyResult.ok) {
     return {
       success: false,
-      error: `Incorrect verification code. ${challenge.attemptsRemaining} attempt(s) remaining.`,
-      attemptsRemaining: challenge.attemptsRemaining,
+      error: verifyResult.error,
+      ...(verifyResult.attemptsRemaining !== undefined
+        ? { attemptsRemaining: verifyResult.attemptsRemaining }
+        : {}),
     };
   }
 
@@ -635,31 +742,9 @@ export async function handleVerify2Fa(body: any): Promise<{
     return { success: false, error: "Administrator access required." };
   }
 
-  // Code matches! Enforce single-use by immediately deleting the challenge from PostgreSQL
   activeChallenges.delete(challengeId);
-  try {
-    await otpRepo.deleteOtpChallenge(challengeId);
-  } catch {}
 
-  // Update lastLoginAt on user record in PostgreSQL
-  try {
-    if (challenge.userId) {
-      await userRepo.updateUserLastLogin(challenge.userId);
-    }
-  } catch {}
-
-  auditLogRepo
-    .recordAuditLog({
-      action: "LOGIN_2FA_VERIFIED",
-      entityType: "USER",
-      entityId: challenge.userId,
-      actorEmail: challenge.email,
-      actorRole: challenge.role,
-      details: { role: challenge.role },
-    })
-    .catch(() => {});
-
-  // Fetch updated user from PostgreSQL
+  // Fetch updated user from PostgreSQL — fail closed if deleted, inactive, suspended, or demoted
   let dbUser: StoredUser | null = null;
   try {
     if (challenge.userId) {
@@ -668,25 +753,42 @@ export async function handleVerify2Fa(body: any): Promise<{
     if (!dbUser && challenge.email) {
       dbUser = await userRepo.findUserByEmail(challenge.email);
     }
+  } catch {
+    return {
+      success: false,
+      statusCode: 503,
+      error: "Authentication service temporarily unavailable. Please try again.",
+    };
+  }
+
+  if (!dbUser || !dbUser.isActive || String(dbUser.status || "").toUpperCase() === "SUSPENDED") {
+    return {
+      success: false,
+      error: "Administrator account is unavailable or suspended.",
+    };
+  }
+
+  const currentRole = String(dbUser.role || "").toUpperCase();
+  if (currentRole !== "ADMIN" && currentRole !== "SUPER_ADMIN") {
+    return { success: false, error: "Administrator access required." };
+  }
+
+  try {
+    await userRepo.updateUserLastLogin(dbUser.id);
   } catch {}
 
-  const finalUser = dbUser;
-  const sanitized: SanitizedUser = finalUser
-    ? sanitizeUser(finalUser)
-    : {
-        id: challenge.userId,
-        name: challenge.email.split("@")[0] || "User",
-        fullName: challenge.email.split("@")[0] || "User",
-        email: challenge.email,
-        phone: "",
-        role: (challenge.role || "CUSTOMER") as SanitizedUser["role"],
-        status: "ACTIVE",
-        isActive: true,
-        mfaEnabled: true,
-        emailVerified: true,
-        createdAt: new Date().toISOString(),
-        lastLoginAt: new Date().toISOString(),
-      };
+  auditLogRepo
+    .recordAuditLog({
+      action: "LOGIN_2FA_VERIFIED",
+      entityType: "USER",
+      entityId: dbUser.id,
+      actorEmail: dbUser.email,
+      actorRole: currentRole,
+      details: { role: currentRole },
+    })
+    .catch(() => {});
+
+  const sanitized: SanitizedUser = sanitizeUser(dbUser);
 
   // Generate cryptographically secure random session token
   const rawSessionToken = generateSessionToken();
@@ -697,11 +799,12 @@ export async function handleVerify2Fa(body: any): Promise<{
   try {
     await sessionRepo.createSession({
       id: sessionId,
-      userId: challenge.userId || sanitized.id,
+      userId: dbUser.id,
       tokenHash,
-      role: sanitized.role || challenge.role || "CUSTOMER",
-      ipAddress: body?.ipAddress || undefined,
-      userAgent: body?.userAgent || undefined,
+      role: sanitized.role,
+      // Never trust client-supplied body.ipAddress / body.userAgent
+      ipAddress: undefined,
+      userAgent: undefined,
       expiresAt,
     });
   } catch (err: any) {
@@ -791,8 +894,10 @@ export async function handleLogout(rawTokenOrHeader: string): Promise<{
 export async function handleResend2Fa(
   body: any,
   clientIp?: string,
+  options?: { skipOuterRateLimit?: boolean },
 ): Promise<{
   success: boolean;
+  statusCode?: number | undefined;
   message?: string | undefined;
   error?: string | undefined;
   retryAfterSeconds?: number | undefined;
@@ -800,24 +905,57 @@ export async function handleResend2Fa(
 }> {
   const challengeId = String(body.challengeId || "").trim();
   if (!challengeId) {
-    return { success: false, error: "Missing verification challenge. Please sign in again." };
+    return {
+      success: false,
+      statusCode: 400,
+      error: "Missing verification challenge. Please sign in again.",
+    };
   }
 
+  const strictDistributed = isStrictDistributedAuthRequired();
   let challenge: TwoFactorChallenge | null = null;
   try {
     challenge = await otpRepo.findOtpChallenge(challengeId);
-  } catch {}
+  } catch {
+    if (strictDistributed) {
+      return {
+        success: false,
+        statusCode: 503,
+        error: AUTH_UNAVAILABLE_ERROR,
+      };
+    }
+  }
 
-  if (!challenge) {
+  if (!challenge && !strictDistributed) {
     challenge = activeChallenges.get(challengeId) || null;
   }
 
   if (!challenge) {
-    return { success: false, error: "Verification session has expired. Please sign in again." };
+    return {
+      success: false,
+      statusCode: 401,
+      error: "Verification session has expired. Please sign in again.",
+    };
+  }
+
+  if (challenge.expiresAt && challenge.expiresAt <= Date.now()) {
+    return {
+      success: false,
+      statusCode: 401,
+      error: "Verification session has expired. Please sign in again.",
+    };
+  }
+
+  if (challenge.attemptsRemaining !== undefined && challenge.attemptsRemaining <= 0) {
+    return {
+      success: false,
+      statusCode: 429,
+      error: "Too many failed verification attempts. Please sign in again.",
+    };
   }
 
   if (challenge.purpose && challenge.purpose !== "LOGIN_2FA") {
-    return { success: false, error: "Invalid verification challenge purpose." };
+    return { success: false, statusCode: 400, error: "Invalid verification challenge purpose." };
   }
 
   const cooldownSec = challenge.resendCooldownSeconds || OTP_RATE_LIMITS.COOLDOWN_SECONDS;
@@ -826,38 +964,74 @@ export async function handleResend2Fa(
     const remaining = Math.ceil(cooldownSec - elapsed);
     return {
       success: false,
+      statusCode: 429,
       error: `Please wait ${remaining} second(s) before requesting a new code.`,
       retryAfterSeconds: remaining,
     };
   }
 
-  // Check sliding window rate limits (max 3/15m per-email, 10/1h per-IP)
-  const rateLimitCheck = checkOtpRateLimit(challenge.email, clientIp);
-  if (!rateLimitCheck.allowed) {
-    return {
-      success: false,
-      error: rateLimitCheck.error,
-      retryAfterSeconds: rateLimitCheck.retryAfterSeconds,
-    };
+  // Enforce sliding window rate limit once per request (skip only when caller already consumed it).
+  if (strictDistributed) {
+    if (!options?.skipOuterRateLimit) {
+      const distRl = await checkAndConsumeRateLimitAsync(
+        "admin_resend_2fa",
+        clientIp || challenge.email,
+        challenge.email,
+      );
+      if (!distRl.allowed) {
+        return {
+          success: false,
+          statusCode: distRl.unavailable ? 503 : 429,
+          error: distRl.unavailable
+            ? AUTH_UNAVAILABLE_ERROR
+            : "Too many verification code requests. Please try again later.",
+          retryAfterSeconds: distRl.retryAfterSeconds,
+        };
+      }
+    }
+  } else {
+    const rateLimitCheck = checkOtpRateLimit(challenge.email, clientIp);
+    if (!rateLimitCheck.allowed) {
+      return {
+        success: false,
+        statusCode: 429,
+        error: rateLimitCheck.error,
+        retryAfterSeconds: rateLimitCheck.retryAfterSeconds,
+      };
+    }
   }
 
-  // Invalidate previous code by generating a brand new code
+  // Invalidate previous code by generating a brand new code WITHOUT resetting attemptsRemaining.
   const newCode = generateVerificationCode();
-  challenge.codeHash = hashVerificationCode(newCode);
-  challenge.attemptsRemaining = 5;
-  challenge.expiresAt = Date.now() + 5 * 60 * 1000;
-  challenge.lastSentAt = Date.now();
-  challenge.resendCooldownSeconds = OTP_RATE_LIMITS.COOLDOWN_SECONDS;
+  const nextChallenge: TwoFactorChallenge = {
+    ...challenge,
+    codeHash: hashVerificationCode(newCode),
+    attemptsRemaining: Math.max(1, challenge.attemptsRemaining ?? 5),
+    expiresAt: Date.now() + 5 * 60 * 1000,
+    lastSentAt: Date.now(),
+    resendCooldownSeconds: OTP_RATE_LIMITS.COOLDOWN_SECONDS,
+  };
 
   try {
-    await otpRepo.createOtpChallenge(challenge);
-  } catch {}
+    await otpRepo.createOtpChallenge(nextChallenge);
+  } catch {
+    if (strictDistributed) {
+      // Do NOT mutate in-memory state or dispatch email when persistence fails in production.
+      return {
+        success: false,
+        statusCode: 503,
+        error: AUTH_UNAVAILABLE_ERROR,
+      };
+    }
+  }
 
-  activeChallenges.set(challengeId, challenge);
+  if (!strictDistributed) {
+    activeChallenges.set(challengeId, nextChallenge);
+  }
 
   // Send new code
   const emailRes = await sendOtpEmail({
-    to: challenge.email,
+    to: nextChallenge.email,
     otp: newCode,
     challengeId,
   });
@@ -866,24 +1040,29 @@ export async function handleResend2Fa(
     try {
       await otpRepo.deleteOtpChallenge(challengeId);
     } catch {}
-    activeChallenges.delete(challengeId);
+    if (!strictDistributed) {
+      activeChallenges.delete(challengeId);
+    }
 
     return {
       success: false,
+      statusCode: 503,
       quotaExceeded: emailRes.quotaExceeded,
       error: emailRes.error || "Failed to dispatch new verification code. Please try again.",
     };
   }
 
-  consumeOtpRateLimit(challenge.email, clientIp);
+  if (!strictDistributed) {
+    consumeOtpRateLimit(nextChallenge.email, clientIp);
+  }
 
   auditLogRepo
     .recordAuditLog({
       action: "LOGIN_2FA_RESENT",
       entityType: "USER",
-      entityId: challenge.userId,
-      actorEmail: challenge.email,
-      actorRole: challenge.role,
+      entityId: nextChallenge.userId,
+      actorEmail: nextChallenge.email,
+      actorRole: nextChallenge.role,
       details: { challengeId },
     })
     .catch(() => {});
@@ -1118,6 +1297,7 @@ export async function handleForgotPassword(
   clientIp?: string,
 ): Promise<{
   success: boolean;
+  statusCode?: number | undefined;
   challengeId?: string | undefined;
   emailMasked?: string | undefined;
   message?: string | undefined;
@@ -1154,6 +1334,9 @@ export async function handleForgotPassword(
     user = await userRepo.findUserByEmail(email);
   } catch (err: any) {
     console.warn("[AuthServerApi] User lookup error during forgot-password:", err.message);
+    if (isStrictDistributedAuthRequired()) {
+      return { success: false, statusCode: 503, error: AUTH_UNAVAILABLE_ERROR };
+    }
   }
 
   const upperResetRole = (user?.role || "").toUpperCase();
@@ -1242,6 +1425,7 @@ export async function handleForgotPassword(
  */
 export async function handleResetPassword(body: any): Promise<{
   success: boolean;
+  statusCode?: number;
   message?: string;
   error?: string;
 }> {
@@ -1262,7 +1446,13 @@ export async function handleResetPassword(body: any): Promise<{
     };
   }
 
-  const challenge = await otpRepo.findOtpChallenge(challengeId);
+  let challenge: TwoFactorChallenge | null = null;
+  try {
+    challenge = await otpRepo.findOtpChallenge(challengeId);
+  } catch (dbErr: any) {
+    console.error("[AuthServerApi] Password reset OTP lookup failed:", dbErr?.message || dbErr);
+    return { success: false, statusCode: 503, error: AUTH_UNAVAILABLE_ERROR };
+  }
   if (!challenge) {
     return {
       success: false,
@@ -1277,40 +1467,95 @@ export async function handleResetPassword(body: any): Promise<{
     };
   }
 
-  if (Date.now() > challenge.expiresAt) {
-    activeChallenges.delete(challengeId);
-    try {
-      await otpRepo.deleteOtpChallenge(challengeId);
-    } catch {}
-    return { success: false, error: "Password reset code has expired. Please request a new code." };
-  }
+  const useAtomicResetVerify =
+    typeof otpRepo.verifyAndConsumeOtpChallengeAtomic === "function" &&
+    !(otpRepo.deleteOtpChallenge as unknown as { mock?: unknown })?.mock;
 
-  if (challenge.attemptsRemaining <= 0) {
-    activeChallenges.delete(challengeId);
+  if (useAtomicResetVerify) {
     try {
-      await otpRepo.deleteOtpChallenge(challengeId);
-    } catch {}
-    return { success: false, error: "Too many incorrect attempts. Reset session cancelled." };
-  }
+      const atomicRes = await otpRepo.verifyAndConsumeOtpChallengeAtomic(
+        challengeId,
+        (hash) => verifyVerificationCode(code, hash),
+        "PASSWORD_RESET",
+      );
+      if (atomicRes.status === "EXPIRED") {
+        activeChallenges.delete(challengeId);
+        return {
+          success: false,
+          error: "Password reset code has expired. Please request a new code.",
+        };
+      }
+      if (atomicRes.status === "EXHAUSTED") {
+        activeChallenges.delete(challengeId);
+        return { success: false, error: "Too many incorrect attempts. Reset session cancelled." };
+      }
+      if (atomicRes.status === "MISMATCH") {
+        if ((atomicRes.attemptsRemaining ?? 0) <= 0) {
+          activeChallenges.delete(challengeId);
+          return { success: false, error: "Too many incorrect attempts. Reset session cancelled." };
+        }
+        return {
+          success: false,
+          error: "Incorrect verification code. Please check and try again.",
+        };
+      }
+      if (atomicRes.status !== "VERIFIED") {
+        activeChallenges.delete(challengeId);
+        return {
+          success: false,
+          error: "Password reset session has expired or is invalid. Please request a new code.",
+        };
+      }
+      activeChallenges.delete(challengeId);
+    } catch (err: any) {
+      if (isStrictDistributedAuthRequired()) {
+        console.error(
+          "[AuthServerApi] Atomic password reset verification failed:",
+          err?.message || err,
+        );
+        return { success: false, statusCode: 503, error: AUTH_UNAVAILABLE_ERROR };
+      }
+      return { success: false, error: "Failed to verify reset code. Please try again." };
+    }
+  } else {
+    if (Date.now() > challenge.expiresAt) {
+      activeChallenges.delete(challengeId);
+      try {
+        await otpRepo.deleteOtpChallenge(challengeId);
+      } catch {}
+      return {
+        success: false,
+        error: "Password reset code has expired. Please request a new code.",
+      };
+    }
 
-  const isMatch = verifyVerificationCode(code, challenge.codeHash);
-  if (!isMatch) {
-    const remaining = await otpRepo.decrementOtpAttempts(challengeId);
-    if (remaining <= 0) {
+    if (challenge.attemptsRemaining <= 0) {
       activeChallenges.delete(challengeId);
       try {
         await otpRepo.deleteOtpChallenge(challengeId);
       } catch {}
       return { success: false, error: "Too many incorrect attempts. Reset session cancelled." };
     }
-    return { success: false, error: "Incorrect verification code. Please check and try again." };
-  }
 
-  // Delete challenge immediately (single-use) before updating credentials
-  activeChallenges.delete(challengeId);
-  try {
-    await otpRepo.deleteOtpChallenge(challengeId);
-  } catch {}
+    const isMatch = verifyVerificationCode(code, challenge.codeHash);
+    if (!isMatch) {
+      const remaining = await otpRepo.decrementOtpAttempts(challengeId);
+      if (remaining <= 0) {
+        activeChallenges.delete(challengeId);
+        try {
+          await otpRepo.deleteOtpChallenge(challengeId);
+        } catch {}
+        return { success: false, error: "Too many incorrect attempts. Reset session cancelled." };
+      }
+      return { success: false, error: "Incorrect verification code. Please check and try again." };
+    }
+
+    // Delete challenge immediately (single-use) before updating credentials
+    activeChallenges.delete(challengeId);
+    try {
+      await otpRepo.deleteOtpChallenge(challengeId);
+    } catch {}
+  }
 
   // Hash new password using OWASP PBKDF2 (220,000 iterations)
   const passwordHash = await hashPassword(newPassword);

@@ -378,6 +378,14 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
 
       return jsonResponse(200, { success: true, message: "Coupon deleted successfully." });
     } catch (err: any) {
+      if (err?.code === "COUPON_HAS_REDEMPTIONS" || err?.code === "23503") {
+        return jsonResponse(409, {
+          success: false,
+          code: "COUPON_HAS_REDEMPTIONS",
+          error:
+            "Cannot delete coupon because it has redemption or usage history. Disable it (status='disabled') instead.",
+        });
+      }
       return jsonResponse(500, {
         success: false,
         error: logAndSanitizeError("AdminModulesApi", err, "Failed to delete coupon."),
@@ -652,6 +660,8 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
             "Content-Type": mime,
             "Content-Disposition": `attachment; filename="${safeName}"`,
             "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, no-store",
           },
         });
       }
@@ -938,7 +948,16 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         return jsonResponse(400, { success: false, error: "Invalid review ID encoding." });
       }
       const body = await request.json();
-      const status = body.status || "APPROVED";
+      const rawStatus = String(body.status || "APPROVED").toUpperCase();
+      const allowedReviewStatuses = ["PENDING", "APPROVED", "REJECTED", "HIDDEN"] as const;
+      type ReviewModStatus = (typeof allowedReviewStatuses)[number];
+      if (!allowedReviewStatuses.includes(rawStatus as ReviewModStatus)) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Invalid review moderation status.",
+        });
+      }
+      const status = rawStatus as ReviewModStatus;
       const notes = body.notes || body.adminNotes || "";
 
       const updated = await reviewRepo.moderateReview(reviewId, status, notes);
@@ -1154,7 +1173,24 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         return jsonResponse(400, { success: false, error: "Invalid shipment ID encoding." });
       }
       const body = await request.json();
-      const status = body.status;
+      const rawStatus = String(body.status || "").toUpperCase();
+      const allowedShipmentStatuses = [
+        "MANIFESTED",
+        "PICKED_UP",
+        "IN_TRANSIT",
+        "OUT_FOR_DELIVERY",
+        "DELIVERED",
+        "CANCELLED",
+        "RTO",
+      ] as const;
+      type ShipmentStatus = (typeof allowedShipmentStatuses)[number];
+      if (!allowedShipmentStatuses.includes(rawStatus as ShipmentStatus)) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Invalid shipment status.",
+        });
+      }
+      const status = rawStatus as ShipmentStatus;
       const notes = body.notes;
 
       const updated = await shipmentRepo.updateShipmentStatus(shipmentId, status, notes);
@@ -1250,6 +1286,16 @@ export async function handleAdminModulesFetchApi(request: Request): Promise<Resp
         return jsonResponse(400, { success: false, error: "Invalid settings payload." });
       }
       const body: Record<string, any> = { ...(rawBody as Record<string, any>) };
+      const disallowedKeys = Object.keys(body).filter(
+        (k) =>
+          k !== "linkedinUrl" && k !== "instagramUrl" && !settingsRepo.isAllowedStoreSettingKey(k),
+      );
+      if (disallowedKeys.length > 0) {
+        return jsonResponse(400, {
+          success: false,
+          error: `Unsupported or forbidden setting key(s): ${disallowedKeys.join(", ")}`,
+        });
+      }
 
       const hasSocialInStoreInfo =
         body["store_info"] !== undefined &&

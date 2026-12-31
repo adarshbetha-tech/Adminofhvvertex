@@ -1,4 +1,5 @@
 import { query, withTransaction } from "../index";
+import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 
 export type DiscountType = "percentage" | "fixed" | "free_shipping";
@@ -733,9 +734,55 @@ export async function extendCouponExpiry(
   return mapCouponRow(res.rows[0]);
 }
 
+export class CouponHasRedemptionsError extends Error {
+  readonly code = "COUPON_HAS_REDEMPTIONS";
+  readonly status = 409;
+  constructor(
+    message = "Cannot delete coupon because it has redemption or usage history. Disable it (status='disabled') instead.",
+  ) {
+    super(message);
+    this.name = "CouponHasRedemptionsError";
+  }
+}
+
+export async function releaseCouponRedemptionForOrderTx(
+  client: PoolClient,
+  orderId: string,
+): Promise<number> {
+  const cancelledRes = await client.query<{ id: string; coupon_id: string }>(
+    `UPDATE coupon_redemptions
+     SET redemption_status = 'CANCELLED'
+     WHERE order_id = $1 AND redemption_status = 'COMPLETED'
+     RETURNING id, coupon_id;`,
+    [orderId],
+  );
+
+  if (!cancelledRes.rowCount || cancelledRes.rowCount === 0) {
+    return 0;
+  }
+
+  for (const row of cancelledRes.rows) {
+    await client.query(
+      `UPDATE coupons
+       SET times_used = GREATEST(0, times_used - 1), updated_at = NOW()
+       WHERE id = $1;`,
+      [row.coupon_id],
+    );
+  }
+
+  return cancelledRes.rowCount;
+}
+
 export async function deleteCoupon(id: string): Promise<boolean> {
-  const res = await query("DELETE FROM coupons WHERE id = $1 RETURNING id;", [id]);
-  return (res.rowCount ?? 0) > 0;
+  try {
+    const res = await query("DELETE FROM coupons WHERE id = $1 RETURNING id;", [id]);
+    return (res.rowCount ?? 0) > 0;
+  } catch (err: any) {
+    if (err?.code === "23503") {
+      throw new CouponHasRedemptionsError();
+    }
+    throw err;
+  }
 }
 
 export async function toggleCouponStatus(

@@ -1,4 +1,5 @@
 import { getClientIp } from "./authMiddleware";
+import * as otpRepo from "../db/repositories/otpRepository";
 
 export interface RateLimitRule {
   max: number;
@@ -8,6 +9,7 @@ export interface RateLimitRule {
 export interface EndpointRateLimitResult {
   allowed: boolean;
   retryAfterSeconds?: number;
+  unavailable?: boolean;
 }
 
 export const ENDPOINT_RATE_LIMITS: Record<
@@ -137,6 +139,63 @@ export function checkAndConsumeRateLimit(
   }
 
   return { allowed: true };
+}
+
+/**
+ * PostgreSQL-backed sliding-window rate limiter across Admin instances (`auth_rate_limit_events`,
+ * Finding H-05). Fails closed in `NODE_ENV=production` when PostgreSQL is unavailable.
+ */
+export async function checkAndConsumeRateLimitAsync(
+  bucket: RateLimitBucket,
+  requestOrIp:
+    | Request
+    | { headers: Record<string, any>; socket?: { remoteAddress?: string | undefined } }
+    | string,
+  email?: string,
+): Promise<EndpointRateLimitResult> {
+  const rules = ENDPOINT_RATE_LIMITS[bucket];
+  const rawIp = typeof requestOrIp === "string" ? requestOrIp : getClientIp(requestOrIp);
+  const cleanIp = (rawIp || "").trim() || "127.0.0.1";
+  const cleanEmail = (email || "").trim().toLowerCase();
+
+  const dbRules: otpRepo.SlidingWindowLimitRule[] = [
+    {
+      scope: `admin_${bucket}_ip`,
+      bucketKey: cleanIp,
+      windowMs: rules.ip.windowMs,
+      maxAllowed: rules.ip.max,
+      reason: "IP_RATE_LIMIT",
+    },
+  ];
+  if (rules.email && cleanEmail) {
+    dbRules.push({
+      scope: `admin_${bucket}_email`,
+      bucketKey: cleanEmail,
+      windowMs: rules.email.windowMs,
+      maxAllowed: rules.email.max,
+      reason: "EMAIL_RATE_LIMIT",
+    });
+  }
+
+  try {
+    const dbRes = await otpRepo.checkAndConsumeSlidingWindowRateLimits(dbRules);
+    if (!dbRes.allowed) {
+      return { allowed: false, retryAfterSeconds: dbRes.retryAfterSeconds ?? 60 };
+    }
+    return { allowed: true };
+  } catch (err) {
+    if (
+      process.env["NODE_ENV"] === "production" &&
+      process.env["ALLOW_IN_MEMORY_RATE_LIMIT_FALLBACK"] !== "true"
+    ) {
+      console.error(
+        "[AdminRateLimit] Distributed PostgreSQL rate-limit store unavailable in production; failing closed:",
+        err instanceof Error ? err.message : String(err),
+      );
+      return { allowed: false, retryAfterSeconds: 30, unavailable: true };
+    }
+    return checkAndConsumeRateLimit(bucket, cleanIp, cleanEmail);
+  }
 }
 
 /**

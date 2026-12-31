@@ -12,6 +12,8 @@ import { closePool } from "./server/db/index";
 
 const SHUTDOWN_HOOK_KEY = "__hvAdminGracefulShutdownRegistered";
 
+const SHUTDOWN_HANDLERS_KEY = "__hvAdminShutdownHandlerRefs";
+
 export function registerGracefulShutdownHooks(options?: { force?: boolean }): boolean {
   if (typeof process === "undefined" || typeof process.once !== "function") {
     return false;
@@ -23,22 +25,63 @@ export function registerGracefulShutdownHooks(options?: { force?: boolean }): bo
   if (g[SHUTDOWN_HOOK_KEY] && !options?.force) {
     return false;
   }
+
+  const prev = g[SHUTDOWN_HANDLERS_KEY] as
+    | {
+        onSigterm: () => void;
+        onSigint: () => void;
+        onUnhandledRejection: (reason: unknown) => void;
+        onUncaughtException: (err: unknown) => void;
+      }
+    | undefined;
+  if (prev && typeof process.removeListener === "function") {
+    process.removeListener("SIGTERM", prev.onSigterm);
+    process.removeListener("SIGINT", prev.onSigint);
+    process.removeListener("unhandledRejection", prev.onUnhandledRejection);
+    process.removeListener("uncaughtException", prev.onUncaughtException);
+  }
   g[SHUTDOWN_HOOK_KEY] = true;
 
-  const handleSignal = (signal: string) => {
+  const drainAndExit = (label: string, exitCode: number) => {
     void closePool()
       .catch((err) => {
-        console.warn(`[AdminServer] Graceful pool shutdown error (${signal}):`, err);
+        console.warn(`[AdminServer] Graceful pool shutdown error (${label}):`, err);
       })
       .finally(() => {
         if (!options?.force && typeof process.exit === "function") {
-          process.exit(0);
+          process.exit(exitCode);
         }
       });
   };
 
-  process.once("SIGTERM", () => handleSignal("SIGTERM"));
-  process.once("SIGINT", () => handleSignal("SIGINT"));
+  const onSigterm = () => drainAndExit("SIGTERM", 0);
+  const onSigint = () => drainAndExit("SIGINT", 0);
+  const onUnhandledRejection = (reason: unknown) => {
+    console.error(
+      "[AdminServer] Unhandled promise rejection:",
+      reason instanceof Error ? reason.message : String(reason),
+    );
+  };
+  const onUncaughtException = (err: unknown) => {
+    console.error(
+      "[AdminServer] Uncaught exception:",
+      err instanceof Error ? err.message : String(err),
+    );
+    // Fatal exception MUST exit with non-zero code (1), never 0.
+    drainAndExit("uncaughtException", 1);
+  };
+
+  g[SHUTDOWN_HANDLERS_KEY] = {
+    onSigterm,
+    onSigint,
+    onUnhandledRejection,
+    onUncaughtException,
+  };
+
+  process.once("SIGTERM", onSigterm);
+  process.once("SIGINT", onSigint);
+  process.on("unhandledRejection", onUnhandledRejection);
+  process.once("uncaughtException", onUncaughtException);
   return true;
 }
 

@@ -70,11 +70,21 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({
       id: "pay_99",
       cfOrderId: "CF_REAL_99",
+      method: "CASHFREE",
+      gatewayName: "CASHFREE",
     } as any);
     vi.spyOn(paymentRepo, "getTotalPaidAmountForOrder").mockResolvedValue(250);
     vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValue(250);
     vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) =>
-      fn({ query: vi.fn().mockResolvedValue({ rowCount: 0, rows: [] }) }),
+      fn({
+        query: vi.fn(async (sql: string) => {
+          if (/FROM order_items WHERE id = \$1/i.test(sql))
+            return { rowCount: 1, rows: [{ quantity: 5 }] };
+          if (/COALESCE\(SUM\(quantity\), 0\)/i.test(sql))
+            return { rowCount: 1, rows: [{ total_qty: 1 }] };
+          return { rowCount: 0, rows: [] };
+        }),
+      }),
     );
     const updateRefundSpy = vi.spyOn(refundRepo, "updateRefundStatus").mockResolvedValue({
       id: "rfnd_1",
@@ -111,6 +121,8 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     vi.spyOn(claimsRepo, "findDamageClaimById").mockResolvedValue({
       id: "clm_1",
       orderId: "ord_qr_1",
+      orderItemId: "oi_qr_1",
+      quantity: 1,
       status: "PENDING_INSPECTION",
     } as any);
     vi.spyOn(orderRepo, "findOrderById").mockResolvedValue({
@@ -120,7 +132,15 @@ describe("Admin Master Audit Security & Synchronization Fixes", () => {
     vi.spyOn(refundRepo, "getTotalRefundedAmountForOrder").mockResolvedValue(0);
     vi.spyOn(refundRepo, "findRefundByIdempotencyKey").mockResolvedValue(null);
     vi.spyOn(dbModule, "withTransaction").mockImplementation(async (fn: any) =>
-      fn({ query: vi.fn().mockResolvedValue({ rowCount: 0, rows: [] }) }),
+      fn({
+        query: vi.fn(async (sql: string) => {
+          if (/FROM order_items WHERE id = \$1/i.test(sql))
+            return { rowCount: 1, rows: [{ quantity: 5 }] };
+          if (/COALESCE\(SUM\(quantity\), 0\)/i.test(sql))
+            return { rowCount: 1, rows: [{ total_qty: 1 }] };
+          return { rowCount: 0, rows: [] };
+        }),
+      }),
     );
     vi.spyOn(refundRepo, "createRefundRecord").mockResolvedValue({ id: "rfnd_qr" } as any);
     vi.spyOn(paymentRepo, "getSuccessfulPaymentForOrder").mockResolvedValue({

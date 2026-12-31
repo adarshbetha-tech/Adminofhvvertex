@@ -23,6 +23,12 @@ dist-ssr
 .dev.vars
 *.crt
 *.pem
+/backups/
+/backups-decrypted/
+/restored-backups/
+/data/
+*.enc
+*.enc.meta.json
 
 # Editor & OS
 .vscode/*

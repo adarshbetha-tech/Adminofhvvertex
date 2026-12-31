@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { getEnvVar } from "../db/config";
 
 export interface CashfreeConfig {
@@ -37,8 +38,17 @@ export interface CashfreeRefundResponse {
 let cashfreeEnvLoadedOnce = false;
 
 export function reloadCashfreeEnv(forceReload = false): void {
-  if (process.env["NODE_ENV"] === "production") return;
-  const isTest = process.env["NODE_ENV"] === "test" || Boolean(process.env["VITEST"]);
+  if (
+    String(process.env["NODE_ENV"] || "")
+      .trim()
+      .toLowerCase() === "production"
+  ) {
+    return;
+  }
+  const isTest =
+    String(process.env["NODE_ENV"] || "")
+      .trim()
+      .toLowerCase() === "test" || Boolean(process.env["VITEST"]);
   if (isTest) return;
   if (cashfreeEnvLoadedOnce && !forceReload) return;
   cashfreeEnvLoadedOnce = true;
@@ -412,8 +422,7 @@ export async function createCashfreeRefund(
     ) {
       return {
         success: false,
-        error:
-          "Cashfree credentials are not configured for SANDBOX mode. Please configure CASHFREE_SANDBOX_CLIENT_ID and CASHFREE_SANDBOX_CLIENT_SECRET in .env.",
+        error: "Cashfree gateway configuration failed security validation.",
       };
     }
     return {
@@ -426,11 +435,13 @@ export async function createCashfreeRefund(
     return { success: false, error: "Refund amount must be greater than zero." };
   }
 
-  const isProductionRuntime = process.env["NODE_ENV"] === "production";
+  const isProductionRuntime =
+    process.env["NODE_ENV"] === "production" || config.env === "production";
   const isTest =
     (process.env["NODE_ENV"] === "test" || Boolean(process.env["VITEST"])) &&
     !process.env["CF_LIVE_TEST"];
-  if (!isProductionRuntime && (!config.clientId || !config.clientSecret || isTest)) {
+  const allowSimulated = process.env["ALLOW_SIMULATED_PAYMENTS"] === "true";
+  if (!isProductionRuntime && config.env === "sandbox" && isTest && allowSimulated) {
     return {
       success: true,
       data: {
@@ -449,9 +460,14 @@ export async function createCashfreeRefund(
   if (!config.clientId || !config.clientSecret) {
     return {
       success: false,
-      error: "Cashfree credentials are not configured for production refund processing.",
+      error: "Cashfree credentials are not configured for refund processing.",
     };
   }
+
+  const refundIdempotencyKey = createHash("sha256")
+    .update(`cf_refund:${input.orderId}:${input.refundId}:${Number(input.refundAmount.toFixed(2))}`)
+    .digest("hex")
+    .slice(0, 36);
 
   const payload = {
     refund_amount: Number(input.refundAmount.toFixed(2)),
@@ -465,7 +481,10 @@ export async function createCashfreeRefund(
       `${config.baseUrl}/orders/${encodeURIComponent(input.orderId)}/refunds`,
       {
         method: "POST",
-        headers: getCashfreeHeaders(config),
+        headers: {
+          ...getCashfreeHeaders(config),
+          "x-idempotency-key": refundIdempotencyKey,
+        },
         body: JSON.stringify(payload),
       },
     );
